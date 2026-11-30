@@ -163,6 +163,8 @@ type MandateProposal struct {
 	DecisionNote    *string
 	ExecutionBasis  []byte
 	CreatedAt       time.Time
+	Kind            string
+	NoActionReason  *string
 }
 
 type MandateSession struct {
@@ -194,12 +196,13 @@ type MandateTenant struct {
 }
 
 type MandateVerdict struct {
-	TenantId   uuid.UUID
-	ProposalId uuid.UUID
-	Verdict    string
-	Reason     *string
-	Note       *string
-	DecidedBy  uuid.UUID
-	DecidedAt  time.Time
-	Payload    []byte
+	TenantId       uuid.UUID
+	ProposalId     uuid.UUID
+	Verdict        string
+	Reason         *string
+	Note           *string
+	DecidedBy      uuid.UUID
+	DecidedAt      time.Time
+	Payload        []byte
+	ExpectedAction *string
 }

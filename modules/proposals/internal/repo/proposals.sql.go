@@ -34,15 +34,17 @@ const countProposals = `-- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::boolean IS NULL OR dry_run = $2::boolean)
+    AND kind = coalesce($3::text, 'action')
 `
 
 type CountProposalsParams struct {
 	Status *string
 	DryRun *bool
+	Kind   *string
 }
 
 func (q *Queries) CountProposals(ctx context.Context, arg CountProposalsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countProposals, arg.Status, arg.DryRun)
+	row := q.db.QueryRow(ctx, countProposals, arg.Status, arg.DryRun, arg.Kind)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -133,7 +135,7 @@ func (q *Queries) ExpireProposal(ctx context.Context, id uuid.UUID) (int64, erro
 }
 
 const getByIdempotencyKey = `-- name: GetByIdempotencyKey :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
 `
 
 type GetByIdempotencyKeyParams struct {
@@ -170,12 +172,14 @@ func (q *Queries) GetByIdempotencyKey(ctx context.Context, arg GetByIdempotencyK
 		&i.DecisionNote,
 		&i.ExecutionBasis,
 		&i.CreatedAt,
+		&i.Kind,
+		&i.NoActionReason,
 	)
 	return i, err
 }
 
 const getProposal = `-- name: GetProposal :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals WHERE id = $1
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason FROM mandate.proposals WHERE id = $1
 `
 
 func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -207,12 +211,14 @@ func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposa
 		&i.DecisionNote,
 		&i.ExecutionBasis,
 		&i.CreatedAt,
+		&i.Kind,
+		&i.NoActionReason,
 	)
 	return i, err
 }
 
 const getProposalForUpdate = `-- name: GetProposalForUpdate :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason FROM mandate.proposals WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -244,6 +250,8 @@ func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (Manda
 		&i.DecisionNote,
 		&i.ExecutionBasis,
 		&i.CreatedAt,
+		&i.Kind,
+		&i.NoActionReason,
 	)
 	return i, err
 }
@@ -261,9 +269,9 @@ func (q *Queries) HasVerdict(ctx context.Context, proposalID uuid.UUID) (bool, e
 
 const insertProposal = `-- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance)
+    rationale, evidence, provenance, kind, no_action_reason)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9, $10,
-    $11::text, $12::jsonb, $13::jsonb)
+    $11::text, $12::jsonb, $13::jsonb, $14::text, $15)
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id
 `
@@ -282,6 +290,8 @@ type InsertProposalParams struct {
 	Rationale      string
 	Evidence       []byte
 	Provenance     []byte
+	Kind           string
+	NoActionReason *string
 }
 
 func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) (uuid.UUID, error) {
@@ -299,6 +309,8 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 		arg.Rationale,
 		arg.Evidence,
 		arg.Provenance,
+		arg.Kind,
+		arg.NoActionReason,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -306,16 +318,18 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 }
 
 const insertVerdict = `-- name: InsertVerdict :exec
-INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, decided_by)
-VALUES (mandate.current_tenant(), $1, $2, $3, $4, $5::jsonb, mandate.current_actor())
+INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, expected_action, decided_by)
+VALUES (mandate.current_tenant(), $1, $2, $3, $4, $5::jsonb,
+    $6, mandate.current_actor())
 `
 
 type InsertVerdictParams struct {
-	ProposalId uuid.UUID
-	Verdict    string
-	Reason     *string
-	Note       *string
-	Payload    []byte
+	ProposalId     uuid.UUID
+	Verdict        string
+	Reason         *string
+	Note           *string
+	Payload        []byte
+	ExpectedAction *string
 }
 
 // Who and when are the database's to set (verdicts_guard).
@@ -326,6 +340,7 @@ func (q *Queries) InsertVerdict(ctx context.Context, arg InsertVerdictParams) er
 		arg.Reason,
 		arg.Note,
 		arg.Payload,
+		arg.ExpectedAction,
 	)
 	return err
 }
@@ -364,19 +379,25 @@ func (q *Queries) LastSkips(ctx context.Context, subjectIds []uuid.UUID) ([]Last
 }
 
 const listDecided = `-- name: ListDecided :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals p
-WHERE (NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
-    OR (p.dry_run AND $1::text = 'all')
-    OR (p.dry_run AND $1::text = 'decided' AND (p.status = 'would_allow'
-        OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id))))
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason FROM mandate.proposals p
+WHERE (p.kind = 'action' OR $1::boolean)
+    AND ((NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
+        OR (p.dry_run AND $2::text = 'all')
+        OR (p.dry_run AND $2::text = 'decided' AND (p.status = 'would_allow'
+            OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id)))))
 ORDER BY coalesce(p.decided_at, p.created_at), p.id
 `
+
+type ListDecidedParams struct {
+	NoActions bool
+	DryRuns   string
+}
 
 // What people and mandates decided: not what was withdrawn or expired.
 // dry_runs 'decided' adds what a mandate would have allowed or a person
 // gave a verdict on; 'all' adds every dry run, whatever became of it.
-func (q *Queries) ListDecided(ctx context.Context, dryRuns string) ([]MandateProposal, error) {
-	rows, err := q.db.Query(ctx, listDecided, dryRuns)
+func (q *Queries) ListDecided(ctx context.Context, arg ListDecidedParams) ([]MandateProposal, error) {
+	rows, err := q.db.Query(ctx, listDecided, arg.NoActions, arg.DryRuns)
 	if err != nil {
 		return nil, err
 	}
@@ -410,6 +431,8 @@ func (q *Queries) ListDecided(ctx context.Context, dryRuns string) ([]MandatePro
 			&i.DecisionNote,
 			&i.ExecutionBasis,
 			&i.CreatedAt,
+			&i.Kind,
+			&i.NoActionReason,
 		); err != nil {
 			return nil, err
 		}
@@ -451,13 +474,15 @@ func (q *Queries) ListDueForExpiry(ctx context.Context, maxRows int32) ([]uuid.U
 }
 
 const listProposals = `-- name: ListProposals :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
     AND ($4::boolean IS NULL OR dry_run = $4::boolean)
-ORDER BY (CASE WHEN $5::boolean THEN created_at END) ASC, created_at DESC, id
-LIMIT $6
+    -- Proposals, unless records of no action are asked for.
+    AND kind = coalesce($5::text, 'action')
+ORDER BY (CASE WHEN $6::boolean THEN created_at END) ASC, created_at DESC, id
+LIMIT $7
 `
 
 type ListProposalsParams struct {
@@ -465,6 +490,7 @@ type ListProposalsParams struct {
 	AgentId     *uuid.UUID
 	RunId       *string
 	DryRun      *bool
+	Kind        *string
 	OldestFirst bool
 	MaxRows     int32
 }
@@ -475,6 +501,7 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 		arg.AgentId,
 		arg.RunId,
 		arg.DryRun,
+		arg.Kind,
 		arg.OldestFirst,
 		arg.MaxRows,
 	)
@@ -511,6 +538,8 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 			&i.DecisionNote,
 			&i.ExecutionBasis,
 			&i.CreatedAt,
+			&i.Kind,
+			&i.NoActionReason,
 		); err != nil {
 			return nil, err
 		}
@@ -581,19 +610,20 @@ func (q *Queries) PayloadAsProposed(ctx context.Context, arg PayloadAsProposedPa
 }
 
 const verdictsByProposals = `-- name: VerdictsByProposals :many
-SELECT proposal_id, verdict, reason, note, payload, decided_by, decided_at
+SELECT proposal_id, verdict, reason, note, payload, expected_action, decided_by, decided_at
 FROM mandate.verdicts
 WHERE proposal_id = ANY($1::uuid[])
 `
 
 type VerdictsByProposalsRow struct {
-	ProposalId uuid.UUID
-	Verdict    string
-	Reason     *string
-	Note       *string
-	Payload    []byte
-	DecidedBy  uuid.UUID
-	DecidedAt  time.Time
+	ProposalId     uuid.UUID
+	Verdict        string
+	Reason         *string
+	Note           *string
+	Payload        []byte
+	ExpectedAction *string
+	DecidedBy      uuid.UUID
+	DecidedAt      time.Time
 }
 
 func (q *Queries) VerdictsByProposals(ctx context.Context, proposalIds []uuid.UUID) ([]VerdictsByProposalsRow, error) {
@@ -611,6 +641,7 @@ func (q *Queries) VerdictsByProposals(ctx context.Context, proposalIds []uuid.UU
 			&i.Reason,
 			&i.Note,
 			&i.Payload,
+			&i.ExpectedAction,
 			&i.DecidedBy,
 			&i.DecidedAt,
 		); err != nil {

@@ -56,7 +56,11 @@ type Action struct {
 	// seconds.
 	DeliverSeconds int64 `protobuf:"varint,16,opt,name=deliver_seconds,json=deliverSeconds,proto3" json:"deliver_seconds,omitempty"`
 	// What a reviewer is shown of a proposal's payload.
-	Fields        []*Field `protobuf:"bytes,17,rep,name=fields,proto3" json:"fields,omitempty"`
+	Fields []*Field `protobuf:"bytes,17,rep,name=fields,proto3" json:"fields,omitempty"`
+	// Whether an agent may propose it here, as list_actions says: not
+	// removed, with a connector this server can use or not connected yet,
+	// and not named none, which means that no action fits.
+	Proposable    bool `protobuf:"varint,18,opt,name=proposable,proto3" json:"proposable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -208,6 +212,13 @@ func (x *Action) GetFields() []*Field {
 		return x.Fields
 	}
 	return nil
+}
+
+func (x *Action) GetProposable() bool {
+	if x != nil {
+		return x.Proposable
+	}
+	return false
 }
 
 // A value of the payload a reviewer is shown: where it is, what a person
@@ -626,7 +637,7 @@ var File_mandate_v1_actions_proto protoreflect.FileDescriptor
 const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"\x18mandate/v1/actions.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xec\x04\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8c\x05\n" +
 	"\x06Action\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12 \n" +
@@ -652,7 +663,10 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"removed_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tremovedAt\x12!\n" +
 	"\fbuiltin_only\x18\x0f \x01(\bR\vbuiltinOnly\x12'\n" +
 	"\x0fdeliver_seconds\x18\x10 \x01(\x03R\x0edeliverSeconds\x12)\n" +
-	"\x06fields\x18\x11 \x03(\v2\x11.mandate.v1.FieldR\x06fields\"E\n" +
+	"\x06fields\x18\x11 \x03(\v2\x11.mandate.v1.FieldR\x06fields\x12\x1e\n" +
+	"\n" +
+	"proposable\x18\x12 \x01(\bR\n" +
+	"proposable\"E\n" +
 	"\x05Field\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +

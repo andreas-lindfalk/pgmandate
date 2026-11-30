@@ -109,6 +109,11 @@ func (s *Service) SetOnMoved(onMoved OnMoved) {
 	s.onMoved = onMoved
 }
 
+// ReservedNone is the action a record of no action names when no action
+// fits; proposals.NoneFits is this. No tenant defines it; the database
+// refuses it too.
+const ReservedNone = "none"
+
 // Define creates or updates the action with the input's key, as an owner,
 // which the database enforces. A webhook gets an audience, drawn by the
 // database: a new one when the webhook is new, moves, or is defined again
@@ -130,6 +135,8 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	switch {
 	case !mandates.ValidKey(input.Key):
 		return Action{}, fault.New(fault.InvalidArgument, "the key is dotted lower case, such as tickets.create")
+	case input.Key == ReservedNone:
+		return Action{}, fault.New(fault.InvalidArgument, "the key none is reserved: an agent names it when no action fits")
 	case utf8.RuneCountInString(input.Description) > 1000:
 		return Action{}, fault.New(fault.InvalidArgument, "the description can be at most 1000 characters")
 	case mandates.RiskRank(input.Risk) < 0:

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals/internal/repo"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
@@ -44,9 +45,12 @@ type Verdict struct {
 	Note string
 	// Payload is what a person would have approved, on a dry run's edit;
 	// a live edit's is the proposal's own.
-	Payload   json.RawMessage
-	DecidedBy uuid.UUID
-	DecidedAt time.Time
+	Payload json.RawMessage
+	// ExpectedAction is, on a rejected record of no action, the action
+	// the agent should have proposed, when the person said.
+	ExpectedAction string
+	DecidedBy      uuid.UUID
+	DecidedAt      time.Time
 }
 
 // VerdictInput is what a person would have done with a dry run.
@@ -57,6 +61,9 @@ type VerdictInput struct {
 	// Payload is the payload a person would have approved, with an edit,
 	// held to the action's schema. Optional.
 	Payload json.RawMessage
+	// ExpectedAction goes with a rejection of a record of no action: the
+	// action the agent should have proposed. Optional.
+	ExpectedAction string
 }
 
 // ValidReason says whether a reason is on the list.
@@ -101,6 +108,10 @@ func (s *Service) RecordVerdict(ctx context.Context, id uuid.UUID, input Verdict
 		return Proposal{}, fault.New(fault.InvalidArgument, fmt.Sprintf("the note can be at most %d characters", maxNote))
 	case len(input.Payload) > 0 && input.Verdict != VerdictEdit:
 		return Proposal{}, fault.New(fault.InvalidArgument, "a payload goes with an edit: it is what you would have approved")
+	case input.ExpectedAction != "" && input.Verdict != VerdictReject:
+		return Proposal{}, fault.New(fault.InvalidArgument, "an expected action goes with a rejection of a record of no action: the action that should have been proposed")
+	case input.ExpectedAction != "" && (!mandates.ValidKey(input.ExpectedAction) || input.ExpectedAction == NoneFits):
+		return Proposal{}, fault.New(fault.InvalidArgument, "the expected action is the key of an action an agent may propose")
 	}
 	if err := checkReason(input.Reason); err != nil {
 		return Proposal{}, err
@@ -117,6 +128,25 @@ func (s *Service) RecordVerdict(ctx context.Context, id uuid.UUID, input Verdict
 		}
 		if !row.DryRun {
 			return fault.New(fault.FailedPrecondition, "a live proposal's verdict is its decision: approve or reject it")
+		}
+		noAction := row.Kind == KindNoAction
+		switch {
+		case noAction && input.Verdict == VerdictEdit:
+			return fault.New(fault.InvalidArgument, "a record of no action has nothing to edit: approve it if not acting was right, or reject it, optionally with the action that should have been proposed")
+		case !noAction && input.ExpectedAction != "":
+			return fault.New(fault.InvalidArgument, "an expected action goes with a record of no action; on a proposal, give the reason wrong_action and say in the note")
+		}
+		if input.ExpectedAction != "" {
+			// Locked before it is read, as for an edit, so a removal waits
+			// for this verdict or this verdict for it.
+			if err := q.LockAction(ctx, input.ExpectedAction); err != nil {
+				return err
+			}
+			if expected, ok, err := s.actions.LookupIn(ctx, tx, input.ExpectedAction); err != nil {
+				return err
+			} else if !ok || !expected.Proposable() {
+				return fault.New(fault.InvalidArgument, "unknown action: "+input.ExpectedAction+"; the expected action is one an agent may propose here")
+			}
 		}
 		has, err := q.HasVerdict(ctx, id)
 		if err != nil {
@@ -176,10 +206,19 @@ func (s *Service) RecordVerdict(ctx context.Context, id uuid.UUID, input Verdict
 				return fault.New(fault.InvalidArgument, "the payload is as proposed: give the verdict approve")
 			}
 		}
-		if err := q.InsertVerdict(ctx, repo.InsertVerdictParams{ProposalId: id, Verdict: input.Verdict, Reason: optional(input.Reason), Note: optional(note), Payload: edited}); err != nil {
+		if err := q.InsertVerdict(ctx, repo.InsertVerdictParams{
+			ProposalId: id, Verdict: input.Verdict, Reason: optional(input.Reason), Note: optional(note), Payload: edited,
+			ExpectedAction: optional(input.ExpectedAction),
+		}); err != nil {
 			return err
 		}
 		logged := map[string]any{"action": row.Action, "verdict": input.Verdict, "reason": input.Reason, "noteChars": utf8.RuneCountInString(note)}
+		if noAction {
+			logged["kind"] = KindNoAction
+		}
+		if input.ExpectedAction != "" {
+			logged["expectedAction"] = input.ExpectedAction
+		}
 		if len(edited) > 0 {
 			digest, err := events.Digest(json.RawMessage(edited))
 			if err != nil {
@@ -227,13 +266,17 @@ func writeVerdict(ctx context.Context, q *repo.Queries, decided Proposal, reason
 
 // ForExport is Decided with the dry runs asked for, marked as dry runs so a
 // reader knows to read them apart, and the verdicts of all of them.
-func (s *Service) ForExport(ctx context.Context, dryRuns DryRuns) ([]Proposal, map[uuid.UUID]Verdict, error) {
+// noActions adds the records of no action among those dry runs.
+func (s *Service) ForExport(ctx context.Context, dryRuns DryRuns, noActions bool) ([]Proposal, map[uuid.UUID]Verdict, error) {
 	switch dryRuns {
 	case DryRunsNone, DryRunsDecided, DryRunsAll:
 	default:
 		return nil, nil, fault.New(fault.InvalidArgument, "the dry runs to export are none, decided or all")
 	}
-	list, err := s.decided(ctx, dryRuns)
+	if noActions && dryRuns == DryRunsNone {
+		return nil, nil, fault.New(fault.InvalidArgument, "records of no action are dry runs: ask for the decided dry runs or all of them too")
+	}
+	list, err := s.decided(ctx, dryRuns, noActions)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -267,6 +310,9 @@ func (s *Service) VerdictsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 			}
 			if len(r.Payload) > 0 {
 				v.Payload = json.RawMessage(r.Payload)
+			}
+			if r.ExpectedAction != nil {
+				v.ExpectedAction = *r.ExpectedAction
 			}
 			out[r.ProposalId] = v
 		}

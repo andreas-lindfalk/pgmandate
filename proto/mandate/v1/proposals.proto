@@ -151,6 +151,15 @@ message Proposal {
   // A person's view of it: their decision, or on a dry run what they would
   // have done. Unset when there is none.
   Verdict verdict = 28;
+  // action, or no_action for a dry run's record that the agent looked at a
+  // case and proposed nothing. Such a record's action is the action it
+  // considered, or none when none fits; its payload is {}. It is never
+  // carried out, approved or withdrawn, and does not expire.
+  string kind = 29;
+  // On a record of no action, why: no_change_needed, already_done,
+  // no_action_fits, needs_info, against_policy or other. Reasons may be
+  // added.
+  string no_action_reason = 30;
 }
 
 // A field of the action, as it reads on this proposal.
@@ -180,6 +189,9 @@ message Verdict {
   // What a person would have approved, as JSON text, on a dry run's edit;
   // empty for none. A live edit's payload is the proposal's.
   string payload_json = 6;
+  // On a rejected record of no action, the action the agent should have
+  // proposed, when the person said; empty otherwise.
+  string expected_action = 7;
 }
 
 // One thing the agent says it looked at. A claim for a person to check.
@@ -209,6 +221,9 @@ message ListProposalsRequest {
   // Only dry runs (true) or only live proposals (false); both when unset.
   // The inbox keeps waiting dry runs apart, since nobody decides them.
   optional bool dry_run = 4;
+  // Records of no action instead of proposals. They are left out
+  // otherwise, total included.
+  bool no_actions = 5;
 }
 
 message ListProposalsResponse {
@@ -262,7 +277,8 @@ message DismissProposalResponse {
 }
 message RecordVerdictRequest {
   string id = 1;
-  // approve, edit or reject.
+  // approve, edit or reject. A record of no action takes approve (not
+  // acting was right) or reject (it should have proposed).
   string verdict = 2;
   // Required for an edit or a rejection, never for an approval.
   string reason = 3;
@@ -270,6 +286,10 @@ message RecordVerdictRequest {
   // With an edit, the payload you would have approved, as JSON text, held
   // to the action's schema; empty for none. Refused with anything else.
   string payload_json = 5;
+  // With a rejection of a record of no action, the action the agent should
+  // have proposed: one an agent may propose here. Optional; refused with
+  // anything else.
+  string expected_action = 6;
 }
 message RecordVerdictResponse {
   Proposal proposal = 1;

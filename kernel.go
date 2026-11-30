@@ -163,6 +163,8 @@ func (k *Kernel) Register(action Action) error {
 	switch {
 	case !mandates.ValidKey(action.Key):
 		return fmt.Errorf("action key %q: use dotted lower case such as tickets.create", action.Key)
+	case action.Key == proposals.NoneFits:
+		return fmt.Errorf("action key %q is reserved: a record of no action names it when no action fits", action.Key)
 	case mandates.RiskRank(action.Risk) < 0:
 		return fmt.Errorf("action %s: risk must be low, medium or high", action.Key)
 	case action.Apply == nil:
@@ -309,7 +311,9 @@ func (k *Kernel) ListActions(ctx context.Context) ([]Action, error) {
 	var result []Action
 	for _, d := range defined {
 		seen[d.Key] = true
-		if d.RemovedAt != nil {
+		// An action named none from before it was reserved is never
+		// proposed: the name means that no action fits.
+		if d.RemovedAt != nil || d.Key == proposals.NoneFits {
 			continue
 		}
 		k.mu.RLock()
@@ -464,7 +468,9 @@ func (k *Kernel) WaitReasons(ctx context.Context, list []Proposal) (map[uuid.UUI
 	}
 	actionsByKey := map[string]lookup{}
 	for _, p := range list {
-		if p.Status != proposals.StatusPending {
+		// A record of no action waits only for a verdict: it has nothing
+		// to be skipped.
+		if p.Status != proposals.StatusPending || p.Kind == proposals.KindNoAction {
 			continue
 		}
 		known, cached := actionsByKey[p.Action]
@@ -608,13 +614,16 @@ type ExportOptions struct {
 	DryRuns proposals.DryRuns
 	// WithAccount adds the agent's rationale and evidence, its own prose.
 	WithAccount bool
+	// NoActions adds the records of no action among the dry runs asked
+	// for.
+	NoActions bool
 }
 
 // ExportDecisions is the record an evaluation reads: each proposal with its
 // verdict, who wrote it, and for one that waits, why and what in its
 // payload stood in the way of each mandate's condition.
 func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]proposals.Exported, error) {
-	list, verdicts, err := k.Proposals.ForExport(ctx, opts.DryRuns)
+	list, verdicts, err := k.Proposals.ForExport(ctx, opts.DryRuns, opts.NoActions)
 	if err != nil {
 		return nil, err
 	}

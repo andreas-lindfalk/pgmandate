@@ -23,12 +23,16 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 	view := &agentv1.Proposal{
 		ProposalId: p.Id.String(), Action: p.Action, Title: p.Title, PayloadJson: string(p.Payload), Risk: p.Risk, Flags: p.Flags,
 		Status: p.ShownStatus(), ExpiresAt: timestamppb.New(p.ExpiresAt), RunId: p.RunId, DecisionNote: p.DecisionNote, DryRun: proto.Bool(p.DryRun),
+		Kind: p.Kind, NoActionReason: p.NoActionReason,
 	}
 	if created, err := time.Parse(time.RFC3339Nano, p.CreatedAt); err == nil {
 		view.CreatedAt = timestamppb.New(created)
 	}
 	if verdict != nil {
 		view.Reason = verdict.Reason
+	}
+	if p.Kind == proposals.KindNoAction {
+		return noActionView(view, p, verdict)
 	}
 	if p.DryRun {
 		return dryRunView(view, p, skipReason, verdict)
@@ -158,6 +162,38 @@ func dryRunView(view *agentv1.Proposal, p proposals.Proposal, skipReason string,
 		if skipReason != "" {
 			view.Outcome += ": " + explain(skipReason)
 		}
+	}
+	return view
+}
+
+// noActionReadNext is what every answer about a record of no action says
+// but the one that made it. A person's verdict is feedback, never a task.
+const noActionReadNext = "This was a dry run's record that you proposed nothing: nothing was carried out. Do nothing because of this answer."
+
+// noActionView is a record that the agent proposed nothing: whether a
+// person agreed. It never expires and is never carried out, so it has no
+// deadline to show.
+func noActionView(view *agentv1.Proposal, p proposals.Proposal, verdict *proposals.Verdict) *agentv1.Proposal {
+	view.ExpiresAt = nil
+	view.Next = noActionReadNext
+	switch {
+	case verdict != nil && verdict.Verdict == proposals.VerdictApprove:
+		view.Verdict = verdict.Verdict
+		view.Outcome = "record of no action: a person agreed that nothing was to be done"
+	case verdict != nil:
+		view.Verdict = verdict.Verdict
+		view.ExpectedAction = verdict.ExpectedAction
+		view.Outcome = "record of no action: a person says you should have proposed"
+		if verdict.ExpectedAction != "" {
+			view.Outcome += " " + verdict.ExpectedAction
+		}
+		if verdict.Reason != "" {
+			view.Outcome += ", for this reason: " + verdict.Reason
+		}
+	case p.Status == proposals.StatusPending:
+		view.Outcome = "record of no action: kept for a person to judge whether not acting was right; nothing was carried out"
+	default:
+		view.Outcome = "record of no action: a person set it aside without saying whether not acting was right"
 	}
 	return view
 }

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/agent/v1/agent.proto.
  */
 export const file_mandate_agent_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChxtYW5kYXRlL2FnZW50L3YxL2FnZW50LnByb3RvEhBtYW5kYXRlLmFnZW50LnYxIh0KClJldHJ5QWZ0ZXISDwoHc2Vjb25kcxgBIAEoBSIUChJMaXN0QWN0aW9uc1JlcXVlc3Qi1AEKE0xpc3RBY3Rpb25zUmVzcG9uc2USKQoHYWN0aW9ucxgBIAMoCzIYLm1hbmRhdGUuYWdlbnQudjEuQWN0aW9uEhgKEHN1Z2dlc3RlZF9ydW5faWQYAiABKAkSKAoGbGltaXRzGAMgASgLMhgubWFuZGF0ZS5hZ2VudC52MS5MaW1pdHMSFAoHZHJ5X3J1bhgEIAEoCEgAiAEBEhoKDW9ubHlfcHJvcG9zZXMYBSABKAhIAYgBAUIKCghfZHJ5X3J1bkIQCg5fb25seV9wcm9wb3NlcyJCCgZMaW1pdHMSHAoUcHJvcG9zYWxzX3Blcl9taW51dGUYASABKAUSGgoScHJvcG9zYWxzX3Blcl9ob3VyGAIgASgFIqIBCgZBY3Rpb24SCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgFEhMKC3NjaGVtYV9qc29uGAUgASgJEhAKCGF1dG9ub215GAYgASgJEisKCG1hbmRhdGVzGAcgAygLMhkubWFuZGF0ZS5hZ2VudC52MS5NYW5kYXRlIt0BCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCG1heF9yaXNrGAIgASgJEhQKDGJ1ZGdldF9jb3VudBgDIAEoBRIWCglyZW1haW5pbmcYBCABKAVIAIgBARISCgpwb2xpY3lfcmVmGAUgASgJEi8KC3ZhbGlkX3VudGlsGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgljb25kaXRpb24YByABKAkSIAoYc2hhcmVkX3dpdGhfb3RoZXJfYWdlbnRzGAggASgIQgwKCl9yZW1haW5pbmci4QEKDlByb3Bvc2VSZXF1ZXN0Eg4KBmFjdGlvbhgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxwYXlsb2FkX2pzb24YAyABKAkSDgoGcnVuX2lkGAQgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgFIAEoCRIRCglyYXRpb25hbGUYBiABKAkSLAoIZXZpZGVuY2UYByADKAsyGi5tYW5kYXRlLmFnZW50LnYxLkV2aWRlbmNlEjAKCnByb3ZlbmFuY2UYCCABKAsyHC5tYW5kYXRlLmFnZW50LnYxLlByb3ZlbmFuY2UiOAoIRXZpZGVuY2USDgoGc291cmNlGAEgASgJEgsKA3JlZhgCIAEoCRIPCgdzdW1tYXJ5GAMgASgJIloKClByb3ZlbmFuY2USDgoGY2xpZW50GAEgASgJEhYKDmNsaWVudF92ZXJzaW9uGAIgASgJEg0KBW1vZGVsGAMgASgJEhUKDWFnZW50X3ZlcnNpb24YBCABKAkiigEKD1Byb3Bvc2VSZXNwb25zZRIsCghwcm9wb3NhbBgBIAEoCzIaLm1hbmRhdGUuYWdlbnQudjEuUHJvcG9zYWwSFAoHY3JlYXRlZBgCIAEoCEgAiAEBEg4KBnJlcGVhdBgDIAEoCBIXCg9hY2NvdW50X2lnbm9yZWQYBCABKAhCCgoIX2NyZWF0ZWQiPwoSR2V0UHJvcG9zYWxSZXF1ZXN0EhMKC3Byb3Bvc2FsX2lkGAEgASgJEhQKDHdhaXRfc2Vjb25kcxgCIAEoBSJtChNHZXRQcm9wb3NhbFJlc3BvbnNlEiwKCHByb3Bvc2FsGAEgASgLMhoubWFuZGF0ZS5hZ2VudC52MS5Qcm9wb3NhbBIoCgdoaXN0b3J5GAIgAygLMhcubWFuZGF0ZS5hZ2VudC52MS5FdmVudCJFChRMaXN0UHJvcG9zYWxzUmVxdWVzdBIOCgZzdGF0dXMYASABKAkSDgoGcnVuX2lkGAIgASgJEg0KBWxpbWl0GAMgASgFIkYKFUxpc3RQcm9wb3NhbHNSZXNwb25zZRItCglwcm9wb3NhbHMYASADKAsyGi5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2FsIj4KF1dpdGhkcmF3UHJvcG9zYWxSZXF1ZXN0EhMKC3Byb3Bvc2FsX2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJIChhXaXRoZHJhd1Byb3Bvc2FsUmVzcG9uc2USLAoIcHJvcG9zYWwYASABKAsyGi5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2FsIq4ECghQcm9wb3NhbBITCgtwcm9wb3NhbF9pZBgBIAEoCRIOCgZhY3Rpb24YAiABKAkSDQoFdGl0bGUYAyABKAkSFAoMcGF5bG9hZF9qc29uGAQgASgJEgwKBHJpc2sYBSABKAkSDQoFZmxhZ3MYBiADKAkSDgoGc3RhdHVzGAcgASgJEi4KCmNyZWF0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmV4cGlyZXNfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnJ1bl9pZBgKIAEoCRIOCgZlZGl0ZWQYCyABKAgSFQoNZGVjaXNpb25fbm90ZRgMIAEoCRI5Cg9leGVjdXRpb25fYmFzaXMYDSABKAsyIC5tYW5kYXRlLmFnZW50LnYxLkV4ZWN1dGlvbkJhc2lzEg8KB3NraXBwZWQYDiABKAkSDwoHb3V0Y29tZRgPIAEoCRIMCgRuZXh0GBAgASgJEg0KBXVubWV0GBEgAygJEiwKCGRlbGl2ZXJ5GBIgASgLMhoubWFuZGF0ZS5hZ2VudC52MS5EZWxpdmVyeRITCgtyZXN1bHRfanNvbhgTIAEoCRIUCgxyZWZ1c2FsX2pzb24YFCABKAkSFAoHZHJ5X3J1bhgVIAEoCEgAiAEBEg4KBnJlYXNvbhgWIAEoCRIPCgd2ZXJkaWN0GBcgASgJQgoKCF9kcnlfcnVuIogBCg5FeGVjdXRpb25CYXNpcxISCgptYW5kYXRlX2lkGAEgASgJEhIKCnBvbGljeV9yZWYYAiABKAkSEAoIbWF4X3Jpc2sYAyABKAkSKQoHYnVkZ2V0cxgEIAMoCzIYLm1hbmRhdGUuYWdlbnQudjEuQnVkZ2V0EhEKCWNvbmRpdGlvbhgFIAEoCSJDCgZCdWRnZXQSDAoEa2luZBgBIAEoCRINCgVsaW1pdBgCIAEoBRISCgVzcGVudBgDIAEoBUgAiAEBQggKBl9zcGVudCJ8CghEZWxpdmVyeRIOCgZzdGF0dXMYASABKAkSFQoIYXR0ZW1wdHMYAiABKAVIAIgBARItCglub3RfYWZ0ZXIYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAQgASgJQgsKCV9hdHRlbXB0cyKMAQoFRXZlbnQSCwoDc2VxGAEgASgDEgwKBHR5cGUYAiABKAkSEgoKYWN0b3Jfa2luZBgDIAEoCRIOCgZydW5faWQYBCABKAkSFAoMcGF5bG9hZF9qc29uGAUgASgJEi4KCmNyZWF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wMuMDCgxBZ2VudFNlcnZpY2USWgoLTGlzdEFjdGlvbnMSJC5tYW5kYXRlLmFnZW50LnYxLkxpc3RBY3Rpb25zUmVxdWVzdBolLm1hbmRhdGUuYWdlbnQudjEuTGlzdEFjdGlvbnNSZXNwb25zZRJOCgdQcm9wb3NlEiAubWFuZGF0ZS5hZ2VudC52MS5Qcm9wb3NlUmVxdWVzdBohLm1hbmRhdGUuYWdlbnQudjEuUHJvcG9zZVJlc3BvbnNlEloKC0dldFByb3Bvc2FsEiQubWFuZGF0ZS5hZ2VudC52MS5HZXRQcm9wb3NhbFJlcXVlc3QaJS5tYW5kYXRlLmFnZW50LnYxLkdldFByb3Bvc2FsUmVzcG9uc2USYAoNTGlzdFByb3Bvc2FscxImLm1hbmRhdGUuYWdlbnQudjEuTGlzdFByb3Bvc2Fsc1JlcXVlc3QaJy5tYW5kYXRlLmFnZW50LnYxLkxpc3RQcm9wb3NhbHNSZXNwb25zZRJpChBXaXRoZHJhd1Byb3Bvc2FsEikubWFuZGF0ZS5hZ2VudC52MS5XaXRoZHJhd1Byb3Bvc2FsUmVxdWVzdBoqLm1hbmRhdGUuYWdlbnQudjEuV2l0aGRyYXdQcm9wb3NhbFJlc3BvbnNlQkdaRWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvYWdlbnQvdjE7YWdlbnR2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChxtYW5kYXRlL2FnZW50L3YxL2FnZW50LnByb3RvEhBtYW5kYXRlLmFnZW50LnYxIh0KClJldHJ5QWZ0ZXISDwoHc2Vjb25kcxgBIAEoBSIUChJMaXN0QWN0aW9uc1JlcXVlc3Qi1AEKE0xpc3RBY3Rpb25zUmVzcG9uc2USKQoHYWN0aW9ucxgBIAMoCzIYLm1hbmRhdGUuYWdlbnQudjEuQWN0aW9uEhgKEHN1Z2dlc3RlZF9ydW5faWQYAiABKAkSKAoGbGltaXRzGAMgASgLMhgubWFuZGF0ZS5hZ2VudC52MS5MaW1pdHMSFAoHZHJ5X3J1bhgEIAEoCEgAiAEBEhoKDW9ubHlfcHJvcG9zZXMYBSABKAhIAYgBAUIKCghfZHJ5X3J1bkIQCg5fb25seV9wcm9wb3NlcyJCCgZMaW1pdHMSHAoUcHJvcG9zYWxzX3Blcl9taW51dGUYASABKAUSGgoScHJvcG9zYWxzX3Blcl9ob3VyGAIgASgFIqIBCgZBY3Rpb24SCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgFEhMKC3NjaGVtYV9qc29uGAUgASgJEhAKCGF1dG9ub215GAYgASgJEisKCG1hbmRhdGVzGAcgAygLMhkubWFuZGF0ZS5hZ2VudC52MS5NYW5kYXRlIt0BCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCG1heF9yaXNrGAIgASgJEhQKDGJ1ZGdldF9jb3VudBgDIAEoBRIWCglyZW1haW5pbmcYBCABKAVIAIgBARISCgpwb2xpY3lfcmVmGAUgASgJEi8KC3ZhbGlkX3VudGlsGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgljb25kaXRpb24YByABKAkSIAoYc2hhcmVkX3dpdGhfb3RoZXJfYWdlbnRzGAggASgIQgwKCl9yZW1haW5pbmci4QEKDlByb3Bvc2VSZXF1ZXN0Eg4KBmFjdGlvbhgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxwYXlsb2FkX2pzb24YAyABKAkSDgoGcnVuX2lkGAQgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgFIAEoCRIRCglyYXRpb25hbGUYBiABKAkSLAoIZXZpZGVuY2UYByADKAsyGi5tYW5kYXRlLmFnZW50LnYxLkV2aWRlbmNlEjAKCnByb3ZlbmFuY2UYCCABKAsyHC5tYW5kYXRlLmFnZW50LnYxLlByb3ZlbmFuY2UiOAoIRXZpZGVuY2USDgoGc291cmNlGAEgASgJEgsKA3JlZhgCIAEoCRIPCgdzdW1tYXJ5GAMgASgJIloKClByb3ZlbmFuY2USDgoGY2xpZW50GAEgASgJEhYKDmNsaWVudF92ZXJzaW9uGAIgASgJEg0KBW1vZGVsGAMgASgJEhUKDWFnZW50X3ZlcnNpb24YBCABKAkiigEKD1Byb3Bvc2VSZXNwb25zZRIsCghwcm9wb3NhbBgBIAEoCzIaLm1hbmRhdGUuYWdlbnQudjEuUHJvcG9zYWwSFAoHY3JlYXRlZBgCIAEoCEgAiAEBEg4KBnJlcGVhdBgDIAEoCBIXCg9hY2NvdW50X2lnbm9yZWQYBCABKAhCCgoIX2NyZWF0ZWQi4gEKFVJlY29yZE5vQWN0aW9uUmVxdWVzdBIXCg9pZGVtcG90ZW5jeV9rZXkYASABKAkSDgoGcnVuX2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZyZWFzb24YBCABKAkSDQoFdGl0bGUYBSABKAkSEQoJcmF0aW9uYWxlGAYgASgJEiwKCGV2aWRlbmNlGAcgAygLMhoubWFuZGF0ZS5hZ2VudC52MS5FdmlkZW5jZRIwCgpwcm92ZW5hbmNlGAggASgLMhwubWFuZGF0ZS5hZ2VudC52MS5Qcm92ZW5hbmNlItQBChZSZWNvcmROb0FjdGlvblJlc3BvbnNlEhUKCHJlY29yZGVkGAEgASgISACIAQESLAoIcHJvcG9zYWwYAiABKAsyGi5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2FsEhQKB2NyZWF0ZWQYAyABKAhIAYgBARIOCgZyZXBlYXQYBCABKAgSFwoPYWNjb3VudF9pZ25vcmVkGAUgASgIEg8KB291dGNvbWUYBiABKAkSDAoEbmV4dBgHIAEoCUILCglfcmVjb3JkZWRCCgoIX2NyZWF0ZWQiPwoSR2V0UHJvcG9zYWxSZXF1ZXN0EhMKC3Byb3Bvc2FsX2lkGAEgASgJEhQKDHdhaXRfc2Vjb25kcxgCIAEoBSJtChNHZXRQcm9wb3NhbFJlc3BvbnNlEiwKCHByb3Bvc2FsGAEgASgLMhoubWFuZGF0ZS5hZ2VudC52MS5Qcm9wb3NhbBIoCgdoaXN0b3J5GAIgAygLMhcubWFuZGF0ZS5hZ2VudC52MS5FdmVudCJFChRMaXN0UHJvcG9zYWxzUmVxdWVzdBIOCgZzdGF0dXMYASABKAkSDgoGcnVuX2lkGAIgASgJEg0KBWxpbWl0GAMgASgFIkYKFUxpc3RQcm9wb3NhbHNSZXNwb25zZRItCglwcm9wb3NhbHMYASADKAsyGi5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2FsIj4KF1dpdGhkcmF3UHJvcG9zYWxSZXF1ZXN0EhMKC3Byb3Bvc2FsX2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJIChhXaXRoZHJhd1Byb3Bvc2FsUmVzcG9uc2USLAoIcHJvcG9zYWwYASABKAsyGi5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2FsIu8ECghQcm9wb3NhbBITCgtwcm9wb3NhbF9pZBgBIAEoCRIOCgZhY3Rpb24YAiABKAkSDQoFdGl0bGUYAyABKAkSFAoMcGF5bG9hZF9qc29uGAQgASgJEgwKBHJpc2sYBSABKAkSDQoFZmxhZ3MYBiADKAkSDgoGc3RhdHVzGAcgASgJEi4KCmNyZWF0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmV4cGlyZXNfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnJ1bl9pZBgKIAEoCRIOCgZlZGl0ZWQYCyABKAgSFQoNZGVjaXNpb25fbm90ZRgMIAEoCRI5Cg9leGVjdXRpb25fYmFzaXMYDSABKAsyIC5tYW5kYXRlLmFnZW50LnYxLkV4ZWN1dGlvbkJhc2lzEg8KB3NraXBwZWQYDiABKAkSDwoHb3V0Y29tZRgPIAEoCRIMCgRuZXh0GBAgASgJEg0KBXVubWV0GBEgAygJEiwKCGRlbGl2ZXJ5GBIgASgLMhoubWFuZGF0ZS5hZ2VudC52MS5EZWxpdmVyeRITCgtyZXN1bHRfanNvbhgTIAEoCRIUCgxyZWZ1c2FsX2pzb24YFCABKAkSFAoHZHJ5X3J1bhgVIAEoCEgAiAEBEg4KBnJlYXNvbhgWIAEoCRIPCgd2ZXJkaWN0GBcgASgJEgwKBGtpbmQYGCABKAkSGAoQbm9fYWN0aW9uX3JlYXNvbhgZIAEoCRIXCg9leHBlY3RlZF9hY3Rpb24YGiABKAlCCgoIX2RyeV9ydW4iiAEKDkV4ZWN1dGlvbkJhc2lzEhIKCm1hbmRhdGVfaWQYASABKAkSEgoKcG9saWN5X3JlZhgCIAEoCRIQCghtYXhfcmlzaxgDIAEoCRIpCgdidWRnZXRzGAQgAygLMhgubWFuZGF0ZS5hZ2VudC52MS5CdWRnZXQSEQoJY29uZGl0aW9uGAUgASgJIkMKBkJ1ZGdldBIMCgRraW5kGAEgASgJEg0KBWxpbWl0GAIgASgFEhIKBXNwZW50GAMgASgFSACIAQFCCAoGX3NwZW50InwKCERlbGl2ZXJ5Eg4KBnN0YXR1cxgBIAEoCRIVCghhdHRlbXB0cxgCIAEoBUgAiAEBEi0KCW5vdF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYBCABKAlCCwoJX2F0dGVtcHRzIowBCgVFdmVudBILCgNzZXEYASABKAMSDAoEdHlwZRgCIAEoCRISCgphY3Rvcl9raW5kGAMgASgJEg4KBnJ1bl9pZBgEIAEoCRIUCgxwYXlsb2FkX2pzb24YBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAyyAQKDEFnZW50U2VydmljZRJaCgtMaXN0QWN0aW9ucxIkLm1hbmRhdGUuYWdlbnQudjEuTGlzdEFjdGlvbnNSZXF1ZXN0GiUubWFuZGF0ZS5hZ2VudC52MS5MaXN0QWN0aW9uc1Jlc3BvbnNlEk4KB1Byb3Bvc2USIC5tYW5kYXRlLmFnZW50LnYxLlByb3Bvc2VSZXF1ZXN0GiEubWFuZGF0ZS5hZ2VudC52MS5Qcm9wb3NlUmVzcG9uc2USYwoOUmVjb3JkTm9BY3Rpb24SJy5tYW5kYXRlLmFnZW50LnYxLlJlY29yZE5vQWN0aW9uUmVxdWVzdBooLm1hbmRhdGUuYWdlbnQudjEuUmVjb3JkTm9BY3Rpb25SZXNwb25zZRJaCgtHZXRQcm9wb3NhbBIkLm1hbmRhdGUuYWdlbnQudjEuR2V0UHJvcG9zYWxSZXF1ZXN0GiUubWFuZGF0ZS5hZ2VudC52MS5HZXRQcm9wb3NhbFJlc3BvbnNlEmAKDUxpc3RQcm9wb3NhbHMSJi5tYW5kYXRlLmFnZW50LnYxLkxpc3RQcm9wb3NhbHNSZXF1ZXN0GicubWFuZGF0ZS5hZ2VudC52MS5MaXN0UHJvcG9zYWxzUmVzcG9uc2USaQoQV2l0aGRyYXdQcm9wb3NhbBIpLm1hbmRhdGUuYWdlbnQudjEuV2l0aGRyYXdQcm9wb3NhbFJlcXVlc3QaKi5tYW5kYXRlLmFnZW50LnYxLldpdGhkcmF3UHJvcG9zYWxSZXNwb25zZUJHWkVnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL2FnZW50L3YxO2FnZW50djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * RetryAfter is the detail of a resource_exhausted error: how long to wait
@@ -425,6 +425,139 @@ export const ProposeResponseSchema: GenMessage<ProposeResponse> = /*@__PURE__*/
   messageDesc(file_mandate_agent_v1_agent, 9);
 
 /**
+ * @generated from message mandate.agent.v1.RecordNoActionRequest
+ */
+export type RecordNoActionRequest = Message<"mandate.agent.v1.RecordNoActionRequest"> & {
+  /**
+   * Required: the name of the case, as for propose: one key per case,
+   * whether you propose or record that you do not. The same key again
+   * returns the first record; with another action or reason, or a key used
+   * for a proposal, it is refused.
+   *
+   * @generated from field: string idempotency_key = 1;
+   */
+  idempotencyKey: string;
+
+  /**
+   * As for propose.
+   *
+   * @generated from field: string run_id = 2;
+   */
+  runId: string;
+
+  /**
+   * The action you considered, from ListActions, or none when no action
+   * fits.
+   *
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * Why you propose nothing: no_change_needed (the case needs nothing
+   * written), already_done, no_action_fits, needs_info, against_policy or
+   * other.
+   *
+   * @generated from field: string reason = 4;
+   */
+  reason: string;
+
+  /**
+   * A short title for the person who judges it, 1 to 200 characters.
+   *
+   * @generated from field: string title = 5;
+   */
+  title: string;
+
+  /**
+   * Required: why you propose nothing, up to 8000 characters.
+   *
+   * @generated from field: string rationale = 6;
+   */
+  rationale: string;
+
+  /**
+   * What you looked at, up to 20 items.
+   *
+   * @generated from field: repeated mandate.agent.v1.Evidence evidence = 7;
+   */
+  evidence: Evidence[];
+
+  /**
+   * @generated from field: mandate.agent.v1.Provenance provenance = 8;
+   */
+  provenance?: Provenance | undefined;
+};
+
+/**
+ * Describes the message mandate.agent.v1.RecordNoActionRequest.
+ * Use `create(RecordNoActionRequestSchema)` to create a new message.
+ */
+export const RecordNoActionRequestSchema: GenMessage<RecordNoActionRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_agent_v1_agent, 10);
+
+/**
+ * @generated from message mandate.agent.v1.RecordNoActionResponse
+ */
+export type RecordNoActionResponse = Message<"mandate.agent.v1.RecordNoActionResponse"> & {
+  /**
+   * Whether it is recorded: false for an agent that is live, where nothing
+   * is stored. Always there.
+   *
+   * @generated from field: optional bool recorded = 1;
+   */
+  recorded?: boolean | undefined;
+
+  /**
+   * The record, as a proposal of kind no_action; unset when not recorded.
+   *
+   * @generated from field: mandate.agent.v1.Proposal proposal = 2;
+   */
+  proposal?: Proposal | undefined;
+
+  /**
+   * Whether this call made the record. False for a repeat.
+   *
+   * @generated from field: optional bool created = 3;
+   */
+  created?: boolean | undefined;
+
+  /**
+   * The call repeated an earlier request under the same key, and did
+   * nothing new.
+   *
+   * @generated from field: bool repeat = 4;
+   */
+  repeat: boolean;
+
+  /**
+   * A repeat came with another rationale, which was ignored.
+   *
+   * @generated from field: bool account_ignored = 5;
+   */
+  accountIgnored: boolean;
+
+  /**
+   * What happened, and what to do next, in words for a model.
+   *
+   * @generated from field: string outcome = 6;
+   */
+  outcome: string;
+
+  /**
+   * @generated from field: string next = 7;
+   */
+  next: string;
+};
+
+/**
+ * Describes the message mandate.agent.v1.RecordNoActionResponse.
+ * Use `create(RecordNoActionResponseSchema)` to create a new message.
+ */
+export const RecordNoActionResponseSchema: GenMessage<RecordNoActionResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_agent_v1_agent, 11);
+
+/**
  * @generated from message mandate.agent.v1.GetProposalRequest
  */
 export type GetProposalRequest = Message<"mandate.agent.v1.GetProposalRequest"> & {
@@ -447,7 +580,7 @@ export type GetProposalRequest = Message<"mandate.agent.v1.GetProposalRequest"> 
  * Use `create(GetProposalRequestSchema)` to create a new message.
  */
 export const GetProposalRequestSchema: GenMessage<GetProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 10);
+  messageDesc(file_mandate_agent_v1_agent, 12);
 
 /**
  * @generated from message mandate.agent.v1.GetProposalResponse
@@ -471,9 +604,11 @@ export type GetProposalResponse = Message<"mandate.agent.v1.GetProposalResponse"
  * Use `create(GetProposalResponseSchema)` to create a new message.
  */
 export const GetProposalResponseSchema: GenMessage<GetProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 11);
+  messageDesc(file_mandate_agent_v1_agent, 13);
 
 /**
+ * Records of no action are left out: read one with get_proposal.
+ *
  * @generated from message mandate.agent.v1.ListProposalsRequest
  */
 export type ListProposalsRequest = Message<"mandate.agent.v1.ListProposalsRequest"> & {
@@ -506,7 +641,7 @@ export type ListProposalsRequest = Message<"mandate.agent.v1.ListProposalsReques
  * Use `create(ListProposalsRequestSchema)` to create a new message.
  */
 export const ListProposalsRequestSchema: GenMessage<ListProposalsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 12);
+  messageDesc(file_mandate_agent_v1_agent, 14);
 
 /**
  * @generated from message mandate.agent.v1.ListProposalsResponse
@@ -523,7 +658,7 @@ export type ListProposalsResponse = Message<"mandate.agent.v1.ListProposalsRespo
  * Use `create(ListProposalsResponseSchema)` to create a new message.
  */
 export const ListProposalsResponseSchema: GenMessage<ListProposalsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 13);
+  messageDesc(file_mandate_agent_v1_agent, 15);
 
 /**
  * @generated from message mandate.agent.v1.WithdrawProposalRequest
@@ -547,7 +682,7 @@ export type WithdrawProposalRequest = Message<"mandate.agent.v1.WithdrawProposal
  * Use `create(WithdrawProposalRequestSchema)` to create a new message.
  */
 export const WithdrawProposalRequestSchema: GenMessage<WithdrawProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 14);
+  messageDesc(file_mandate_agent_v1_agent, 16);
 
 /**
  * @generated from message mandate.agent.v1.WithdrawProposalResponse
@@ -564,7 +699,7 @@ export type WithdrawProposalResponse = Message<"mandate.agent.v1.WithdrawProposa
  * Use `create(WithdrawProposalResponseSchema)` to create a new message.
  */
 export const WithdrawProposalResponseSchema: GenMessage<WithdrawProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 15);
+  messageDesc(file_mandate_agent_v1_agent, 17);
 
 /**
  * Proposal is what an agent sees of its proposal: the decision, whether it
@@ -728,6 +863,31 @@ export type Proposal = Message<"mandate.agent.v1.Proposal"> & {
    * @generated from field: string verdict = 23;
    */
   verdict: string;
+
+  /**
+   * action, or no_action for a record that you proposed nothing. A record
+   * of no action's action is the one you considered, or none; a person's
+   * approve says not acting was right, reject that you should have
+   * proposed.
+   *
+   * @generated from field: string kind = 24;
+   */
+  kind: string;
+
+  /**
+   * On a record of no action, the reason you gave.
+   *
+   * @generated from field: string no_action_reason = 25;
+   */
+  noActionReason: string;
+
+  /**
+   * On a rejected record of no action, the action a person says you
+   * should have proposed, when they said.
+   *
+   * @generated from field: string expected_action = 26;
+   */
+  expectedAction: string;
 };
 
 /**
@@ -735,7 +895,7 @@ export type Proposal = Message<"mandate.agent.v1.Proposal"> & {
  * Use `create(ProposalSchema)` to create a new message.
  */
 export const ProposalSchema: GenMessage<Proposal> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 16);
+  messageDesc(file_mandate_agent_v1_agent, 18);
 
 /**
  * @generated from message mandate.agent.v1.ExecutionBasis
@@ -772,7 +932,7 @@ export type ExecutionBasis = Message<"mandate.agent.v1.ExecutionBasis"> & {
  * Use `create(ExecutionBasisSchema)` to create a new message.
  */
 export const ExecutionBasisSchema: GenMessage<ExecutionBasis> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 17);
+  messageDesc(file_mandate_agent_v1_agent, 19);
 
 /**
  * @generated from message mandate.agent.v1.Budget
@@ -801,7 +961,7 @@ export type Budget = Message<"mandate.agent.v1.Budget"> & {
  * Use `create(BudgetSchema)` to create a new message.
  */
 export const BudgetSchema: GenMessage<Budget> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 18);
+  messageDesc(file_mandate_agent_v1_agent, 20);
 
 /**
  * @generated from message mandate.agent.v1.Delivery
@@ -840,7 +1000,7 @@ export type Delivery = Message<"mandate.agent.v1.Delivery"> & {
  * Use `create(DeliverySchema)` to create a new message.
  */
 export const DeliverySchema: GenMessage<Delivery> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 19);
+  messageDesc(file_mandate_agent_v1_agent, 21);
 
 /**
  * @generated from message mandate.agent.v1.Event
@@ -882,18 +1042,19 @@ export type Event = Message<"mandate.agent.v1.Event"> & {
  * Use `create(EventSchema)` to create a new message.
  */
 export const EventSchema: GenMessage<Event> = /*@__PURE__*/
-  messageDesc(file_mandate_agent_v1_agent, 20);
+  messageDesc(file_mandate_agent_v1_agent, 22);
 
 /**
  * The agent contract. An agent calls it with its bearer token (mnd_...)
  * and nothing else: a person's session is refused. The same service is
  * served over MCP, where each method is a tool (list_actions, propose,
- * get_proposal, list_proposals, withdraw_proposal), and as JSON over HTTP
+ * record_no_action, get_proposal, list_proposals, withdraw_proposal), and as
+ * JSON over HTTP
  * at /mandate.agent.v1.AgentService/<Method>.
  *
  * In JSON, a field at its zero value is left out and a list left out is
- * empty, except where zero says something: created, dry_run, remaining,
- * spent and attempts are always there.
+ * empty, except where zero says something: created, recorded, dry_run,
+ * remaining, spent and attempts are always there.
  *
  * JSON objects an agent sends or reads (a payload, a schema, a result, a
  * refusal) travel as JSON text in fields named *_json, so every digit of a
@@ -934,6 +1095,20 @@ export const AgentService: GenService<{
     methodKind: "unary";
     input: typeof ProposeRequestSchema;
     output: typeof ProposeResponseSchema;
+  },
+  /**
+   * RecordNoAction records that the agent looked at a case and proposes
+   * nothing for it: the action it considered, or none, and why. Only an
+   * agent in dry run records one, for a person to judge; for an agent that
+   * is live nothing is stored, and the answer says so without an error.
+   * The same idempotency key again returns the first record.
+   *
+   * @generated from rpc mandate.agent.v1.AgentService.RecordNoAction
+   */
+  recordNoAction: {
+    methodKind: "unary";
+    input: typeof RecordNoActionRequestSchema;
+    output: typeof RecordNoActionResponseSchema;
   },
   /**
    * GetProposal reads one of the agent's own proposals, waiting up to

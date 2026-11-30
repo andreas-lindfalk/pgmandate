@@ -499,7 +499,7 @@ func (s *ApiSuite) Test_AnUnknownStatusIsRefusedNotAnEmptyQueue() {
 	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "waiting"})
 	s.code(err, connect.CodeInvalidArgument)
 	s.Require().Contains(err.Error(), "pending, approved, rejected, executed, withdrawn, expired, would_allow, dismissed", "the refusal names the valid statuses")
-	_, err = s.W.Kernel.Proposals.Count(t.Owner, "Pending", nil)
+	_, err = s.W.Kernel.Proposals.Count(t.Owner, "Pending", nil, false)
 	s.Require().Equal(fault.InvalidArgument, fault.CodeOf(err), "the total refuses it as well")
 
 	pending, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending"})
@@ -1218,4 +1218,75 @@ func (s *ApiSuite) Test_FieldsAndVerdicts() {
 	}
 	executedLine := strings.Split(strings.TrimSpace(liveOnly.GetJsonl()), "\n")[0]
 	s.Require().Contains(executedLine, `"proposedAt":"`)
+}
+
+// Records that an agent proposed nothing: their own list, a verdict that
+// names what should have been proposed, and the export only when asked for.
+func (s *ApiSuite) Test_RecordsOfNoAction() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	dry := s.W.DryRunAgent(s.T(), t)
+	record, _, err := s.W.Kernel.Proposals.RecordNoAction(dry.Agent, proposals.NoActionInput{
+		IdempotencyKey: "run-1:case-1", Action: "test.low", Reason: "already_done", Title: "Done already", Rationale: "Why.",
+	})
+	s.Require().NoError(err)
+	_, _, err = s.W.Kernel.Proposals.Propose(dry.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: "run-1:case-2", Action: "test.manual", Title: "T", Payload: json.RawMessage(`{}`)})
+	s.Require().NoError(err)
+
+	yes := true
+	dryRuns, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", DryRun: &yes})
+	s.Require().NoError(err)
+	s.Require().Len(dryRuns.GetProposals(), 1, "the dry runs' tab leaves it out")
+	s.Require().EqualValues(1, dryRuns.GetTotal())
+	s.Require().Equal(proposals.KindAction, dryRuns.GetProposals()[0].GetKind())
+	listed, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{NoActions: true})
+	s.Require().NoError(err)
+	s.Require().Len(listed.GetProposals(), 1)
+	s.Require().EqualValues(1, listed.GetTotal())
+	got := listed.GetProposals()[0]
+	s.Require().Equal(record.Id.String(), got.GetId())
+	s.Require().Equal(proposals.KindNoAction, got.GetKind())
+	s.Require().Equal("already_done", got.GetNoActionReason())
+	s.Require().Equal("test.low", got.GetAction())
+	s.Require().Nil(got.GetExpiresAt(), "it never expires, so no deadline is shown")
+
+	// The actions say which an agent may propose, so a person picks an
+	// expected action the server takes.
+	_, err = s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{Key: "orphan.builtin", Risk: "low", Connector: "builtin"})
+	s.Require().NoError(err)
+	defined, err := s.actions.ListActions(reviewer, &mandatev1.ListActionsRequest{})
+	s.Require().NoError(err)
+	proposable := map[string]bool{}
+	for _, a := range defined.GetActions() {
+		proposable[a.GetKey()] = a.GetProposable()
+	}
+	s.Require().True(proposable["test.medium"], "built in, with its code here")
+	s.Require().Contains(proposable, "orphan.builtin")
+	s.Require().False(proposable["orphan.builtin"], "defined as built in, with no code here")
+
+	_, err = s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: got.GetId(), Verdict: "edit", Reason: "wrong_action"})
+	s.code(err, connect.CodeInvalidArgument)
+	judged, err := s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: got.GetId(), Verdict: "reject", Reason: "wrong_action", ExpectedAction: "test.medium"})
+	s.Require().NoError(err)
+	s.Require().Equal("dismissed", judged.GetProposal().GetStatus())
+	s.Require().Equal("test.medium", judged.GetProposal().GetVerdict().GetExpectedAction())
+
+	_, err = s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{IncludeNoActions: true})
+	s.code(err, connect.CodeInvalidArgument)
+	without, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{AllDryRuns: true})
+	s.Require().NoError(err)
+	s.Require().NotContains(without.GetJsonl(), record.Id.String())
+	with, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{IncludeDryRuns: true, IncludeNoActions: true})
+	s.Require().NoError(err)
+	lines := strings.Split(strings.TrimSpace(with.GetJsonl()), "\n")
+	s.Require().Len(lines, 1, "the judged record; the waiting dry run is not decided")
+	var e proposals.Exported
+	s.Require().NoError(json.Unmarshal([]byte(lines[0]), &e))
+	s.Require().Equal(proposals.KindNoAction, e.Kind)
+	s.Require().Empty(e.Action)
+	s.Require().Equal("test.low", e.ConsideredAction)
+	s.Require().Equal("already_done", e.NoActionReason)
+	s.Require().Equal("test.medium", e.ExpectedAction)
+	s.Require().Equal("reject", e.Verdict)
 }

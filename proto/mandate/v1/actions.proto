@@ -55,6 +55,10 @@ message Action {
   int64 deliver_seconds = 16;
   // What a reviewer is shown of a proposal's payload.
   repeated Field fields = 17;
+  // Whether an agent may propose it here, as list_actions says: not
+  // removed, with a connector this server can use or not connected yet,
+  // and not named none, which means that no action fits.
+  bool proposable = 18;
 }
 
 // A value of the payload a reviewer is shown: where it is, what a person

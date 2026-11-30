@@ -64,6 +64,19 @@ export const reasonLabel: Record<string, string> = Object.fromEntries(reasons.ma
 /** What a person decided, or on a dry run would have. */
 export const verdictLabel: Record<string, string> = { approve: "Approve", edit: "Approve with changes", reject: "Reject" };
 
+/** A verdict on a record of no action: whether not acting was right. There is nothing to edit. */
+export const noActionVerdictLabel: Record<string, string> = { approve: "Right not to act", reject: "Should have proposed" };
+
+/** Why an agent proposed nothing. */
+export const noActionReasonLabel: Record<string, string> = {
+  no_change_needed: "Nothing needed to change",
+  already_done: "Already done",
+  no_action_fits: "No action fits",
+  needs_info: "Not enough to go on",
+  against_policy: "Against policy",
+  other: "Other",
+};
+
 export const flagLabel: Record<string, string> = {
   steering_text: "Text that tries to steer a model",
 };
@@ -97,6 +110,7 @@ export const eventLabel: Record<string, string> = {
   "proposal.would_allow": "Dry run: a mandate would allow it",
   "proposal.dismissed": "Dry run dismissed by a person",
   "proposal.verdict": "A person's verdict on a dry run",
+  "proposal.no_action": "Dry run: the agent proposed nothing",
   "agent.mode_changed": "Agent's mode changed",
   "proposal.notified": "Chat channel told",
   "agent.limits_set": "Agent's limits set",
@@ -129,6 +143,7 @@ export const proposalEvents = new Set([
   "proposal.would_allow",
   "proposal.dismissed",
   "proposal.verdict",
+  "proposal.no_action",
   "proposal.notified",
   "delivery.retargeted",
   "delivery.done",

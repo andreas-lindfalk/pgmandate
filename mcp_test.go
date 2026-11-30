@@ -138,8 +138,17 @@ func (s *McpSuite) Test_TokensGateTheServer() {
 		names = append(names, tool.Name)
 		s.Require().NotNil(tool.Annotations, tool.Name)
 		s.Require().True(tool.Annotations.IdempotentHint, "%s is safe to send again: reads are, and propose is by its key", tool.Name)
-		changes := tool.Name == "propose" || tool.Name == "withdraw_proposal"
+		changes := tool.Name == "propose" || tool.Name == "withdraw_proposal" || tool.Name == "record_no_action"
 		s.Require().Equal(!changes, tool.Annotations.ReadOnlyHint, tool.Name)
+		if tool.Name == "record_no_action" {
+			schema, err := json.Marshal(tool.InputSchema)
+			s.Require().NoError(err)
+			var input struct {
+				Required []string `json:"required"`
+			}
+			s.Require().NoError(json.Unmarshal(schema, &input))
+			s.Require().Subset(input.Required, []string{"idempotency_key", "action", "reason", "title", "rationale"})
+		}
 		if tool.Name == "propose" {
 			schema, err := json.Marshal(tool.InputSchema)
 			s.Require().NoError(err)
@@ -150,7 +159,7 @@ func (s *McpSuite) Test_TokensGateTheServer() {
 			s.Require().Contains(input.Required, "idempotency_key", "a client is told the key is required")
 		}
 	}
-	s.Require().ElementsMatch([]string{"list_actions", "propose", "get_proposal", "list_proposals", "withdraw_proposal"}, names)
+	s.Require().ElementsMatch([]string{"list_actions", "propose", "record_no_action", "get_proposal", "list_proposals", "withdraw_proposal"}, names)
 }
 
 // Test_ARevocationEndsAnOpenSession holds that the bearer is checked on

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -173,6 +174,8 @@ var (
 	// a key the contract lets through is never refused later without its
 	// form.
 	actionPattern = mandates.ValidKey
+	// A reason for proposing nothing, from its list.
+	reasonPattern = func(reason string) bool { return slices.Contains(proposals.NoActionReasons, reason) }
 )
 
 // What a refusal tells the agent a valid value looks like, so it can

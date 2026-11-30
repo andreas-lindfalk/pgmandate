@@ -38,6 +38,9 @@ const (
 	AgentServiceListActionsProcedure = "/mandate.agent.v1.AgentService/ListActions"
 	// AgentServiceProposeProcedure is the fully-qualified name of the AgentService's Propose RPC.
 	AgentServiceProposeProcedure = "/mandate.agent.v1.AgentService/Propose"
+	// AgentServiceRecordNoActionProcedure is the fully-qualified name of the AgentService's
+	// RecordNoAction RPC.
+	AgentServiceRecordNoActionProcedure = "/mandate.agent.v1.AgentService/RecordNoAction"
 	// AgentServiceGetProposalProcedure is the fully-qualified name of the AgentService's GetProposal
 	// RPC.
 	AgentServiceGetProposalProcedure = "/mandate.agent.v1.AgentService/GetProposal"
@@ -58,6 +61,12 @@ type AgentServiceClient interface {
 	// same idempotency key. When a mandate may allow it, the answer waits
 	// up to two seconds for the decision and its delivery.
 	Propose(context.Context, *v1.ProposeRequest) (*v1.ProposeResponse, error)
+	// RecordNoAction records that the agent looked at a case and proposes
+	// nothing for it: the action it considered, or none, and why. Only an
+	// agent in dry run records one, for a person to judge; for an agent that
+	// is live nothing is stored, and the answer says so without an error.
+	// The same idempotency key again returns the first record.
+	RecordNoAction(context.Context, *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error)
 	// GetProposal reads one of the agent's own proposals, waiting up to
 	// wait_seconds (at most 50) for it to be decided and delivered.
 	GetProposal(context.Context, *v1.GetProposalRequest) (*v1.GetProposalResponse, error)
@@ -90,6 +99,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("Propose")),
 			connect.WithClientOptions(opts...),
 		),
+		recordNoAction: connect.NewClient[v1.RecordNoActionRequest, v1.RecordNoActionResponse](
+			httpClient,
+			baseURL+AgentServiceRecordNoActionProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RecordNoAction")),
+			connect.WithClientOptions(opts...),
+		),
 		getProposal: connect.NewClient[v1.GetProposalRequest, v1.GetProposalResponse](
 			httpClient,
 			baseURL+AgentServiceGetProposalProcedure,
@@ -115,6 +130,7 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 type agentServiceClient struct {
 	listActions      *connect.Client[v1.ListActionsRequest, v1.ListActionsResponse]
 	propose          *connect.Client[v1.ProposeRequest, v1.ProposeResponse]
+	recordNoAction   *connect.Client[v1.RecordNoActionRequest, v1.RecordNoActionResponse]
 	getProposal      *connect.Client[v1.GetProposalRequest, v1.GetProposalResponse]
 	listProposals    *connect.Client[v1.ListProposalsRequest, v1.ListProposalsResponse]
 	withdrawProposal *connect.Client[v1.WithdrawProposalRequest, v1.WithdrawProposalResponse]
@@ -132,6 +148,15 @@ func (c *agentServiceClient) ListActions(ctx context.Context, req *v1.ListAction
 // Propose calls mandate.agent.v1.AgentService.Propose.
 func (c *agentServiceClient) Propose(ctx context.Context, req *v1.ProposeRequest) (*v1.ProposeResponse, error) {
 	response, err := c.propose.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RecordNoAction calls mandate.agent.v1.AgentService.RecordNoAction.
+func (c *agentServiceClient) RecordNoAction(ctx context.Context, req *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error) {
+	response, err := c.recordNoAction.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -174,6 +199,12 @@ type AgentServiceHandler interface {
 	// same idempotency key. When a mandate may allow it, the answer waits
 	// up to two seconds for the decision and its delivery.
 	Propose(context.Context, *v1.ProposeRequest) (*v1.ProposeResponse, error)
+	// RecordNoAction records that the agent looked at a case and proposes
+	// nothing for it: the action it considered, or none, and why. Only an
+	// agent in dry run records one, for a person to judge; for an agent that
+	// is live nothing is stored, and the answer says so without an error.
+	// The same idempotency key again returns the first record.
+	RecordNoAction(context.Context, *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error)
 	// GetProposal reads one of the agent's own proposals, waiting up to
 	// wait_seconds (at most 50) for it to be decided and delivered.
 	GetProposal(context.Context, *v1.GetProposalRequest) (*v1.GetProposalResponse, error)
@@ -202,6 +233,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("Propose")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceRecordNoActionHandler := connect.NewUnaryHandlerSimple(
+		AgentServiceRecordNoActionProcedure,
+		svc.RecordNoAction,
+		connect.WithSchema(agentServiceMethods.ByName("RecordNoAction")),
+		connect.WithHandlerOptions(opts...),
+	)
 	agentServiceGetProposalHandler := connect.NewUnaryHandlerSimple(
 		AgentServiceGetProposalProcedure,
 		svc.GetProposal,
@@ -226,6 +263,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceListActionsHandler.ServeHTTP(w, r)
 		case AgentServiceProposeProcedure:
 			agentServiceProposeHandler.ServeHTTP(w, r)
+		case AgentServiceRecordNoActionProcedure:
+			agentServiceRecordNoActionHandler.ServeHTTP(w, r)
 		case AgentServiceGetProposalProcedure:
 			agentServiceGetProposalHandler.ServeHTTP(w, r)
 		case AgentServiceListProposalsProcedure:
@@ -247,6 +286,10 @@ func (UnimplementedAgentServiceHandler) ListActions(context.Context, *v1.ListAct
 
 func (UnimplementedAgentServiceHandler) Propose(context.Context, *v1.ProposeRequest) (*v1.ProposeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.agent.v1.AgentService.Propose is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RecordNoAction(context.Context, *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.agent.v1.AgentService.RecordNoAction is not implemented"))
 }
 
 func (UnimplementedAgentServiceHandler) GetProposal(context.Context, *v1.GetProposalRequest) (*v1.GetProposalResponse, error) {

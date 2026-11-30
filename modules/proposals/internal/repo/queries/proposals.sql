@@ -1,8 +1,8 @@
 -- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance)
+    rationale, evidence, provenance, kind, no_action_reason)
 VALUES (@id, @tenant_id, @agent_id, @action, @risk, @title, @payload, @flags::text[], @idempotency_key, @request_hash,
-    @rationale::text, @evidence::jsonb, @provenance::jsonb)
+    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'))
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id;
 
@@ -21,23 +21,27 @@ WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
+    -- Proposals, unless records of no action are asked for.
+    AND kind = coalesce(sqlc.narg('kind')::text, 'action')
 ORDER BY (CASE WHEN @oldest_first::boolean THEN created_at END) ASC, created_at DESC, id
 LIMIT @max_rows;
 
 -- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
-    AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean);
+    AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
+    AND kind = coalesce(sqlc.narg('kind')::text, 'action');
 
 -- name: ListDecided :many
 -- What people and mandates decided: not what was withdrawn or expired.
 -- dry_runs 'decided' adds what a mandate would have allowed or a person
 -- gave a verdict on; 'all' adds every dry run, whatever became of it.
 SELECT * FROM mandate.proposals p
-WHERE (NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
-    OR (p.dry_run AND @dry_runs::text = 'all')
-    OR (p.dry_run AND @dry_runs::text = 'decided' AND (p.status = 'would_allow'
-        OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id))))
+WHERE (p.kind = 'action' OR @no_actions::boolean)
+    AND ((NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
+        OR (p.dry_run AND @dry_runs::text = 'all')
+        OR (p.dry_run AND @dry_runs::text = 'decided' AND (p.status = 'would_allow'
+            OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id)))))
 ORDER BY coalesce(p.decided_at, p.created_at), p.id;
 
 -- name: DecideProposal :exec
@@ -98,11 +102,12 @@ SELECT 1 FROM mandate.actions WHERE key = @key FOR SHARE;
 
 -- name: InsertVerdict :exec
 -- Who and when are the database's to set (verdicts_guard).
-INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, decided_by)
-VALUES (mandate.current_tenant(), @proposal_id, @verdict, sqlc.narg('reason'), sqlc.narg('note'), sqlc.narg('payload')::jsonb, mandate.current_actor());
+INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, expected_action, decided_by)
+VALUES (mandate.current_tenant(), @proposal_id, @verdict, sqlc.narg('reason'), sqlc.narg('note'), sqlc.narg('payload')::jsonb,
+    sqlc.narg('expected_action'), mandate.current_actor());
 
 -- name: VerdictsByProposals :many
-SELECT proposal_id, verdict, reason, note, payload, decided_by, decided_at
+SELECT proposal_id, verdict, reason, note, payload, expected_action, decided_by, decided_at
 FROM mandate.verdicts
 WHERE proposal_id = ANY(@proposal_ids::uuid[]);
 

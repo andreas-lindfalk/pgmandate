@@ -561,9 +561,18 @@ type Proposal struct {
 	Fields []*ShownField `protobuf:"bytes,27,rep,name=fields,proto3" json:"fields,omitempty"`
 	// A person's view of it: their decision, or on a dry run what they would
 	// have done. Unset when there is none.
-	Verdict       *Verdict `protobuf:"bytes,28,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Verdict *Verdict `protobuf:"bytes,28,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	// action, or no_action for a dry run's record that the agent looked at a
+	// case and proposed nothing. Such a record's action is the action it
+	// considered, or none when none fits; its payload is {}. It is never
+	// carried out, approved or withdrawn, and does not expire.
+	Kind string `protobuf:"bytes,29,opt,name=kind,proto3" json:"kind,omitempty"`
+	// On a record of no action, why: no_change_needed, already_done,
+	// no_action_fits, needs_info, against_policy or other. Reasons may be
+	// added.
+	NoActionReason string `protobuf:"bytes,30,opt,name=no_action_reason,json=noActionReason,proto3" json:"no_action_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Proposal) Reset() {
@@ -792,6 +801,20 @@ func (x *Proposal) GetVerdict() *Verdict {
 	return nil
 }
 
+func (x *Proposal) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Proposal) GetNoActionReason() string {
+	if x != nil {
+		return x.NoActionReason
+	}
+	return ""
+}
+
 // A field of the action, as it reads on this proposal.
 type ShownField struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -880,9 +903,12 @@ type Verdict struct {
 	DecidedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`
 	// What a person would have approved, as JSON text, on a dry run's edit;
 	// empty for none. A live edit's payload is the proposal's.
-	PayloadJson   string `protobuf:"bytes,6,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PayloadJson string `protobuf:"bytes,6,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	// On a rejected record of no action, the action the agent should have
+	// proposed, when the person said; empty otherwise.
+	ExpectedAction string `protobuf:"bytes,7,opt,name=expected_action,json=expectedAction,proto3" json:"expected_action,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Verdict) Reset() {
@@ -953,6 +979,13 @@ func (x *Verdict) GetDecidedAt() *timestamppb.Timestamp {
 func (x *Verdict) GetPayloadJson() string {
 	if x != nil {
 		return x.PayloadJson
+	}
+	return ""
+}
+
+func (x *Verdict) GetExpectedAction() string {
+	if x != nil {
+		return x.ExpectedAction
 	}
 	return ""
 }
@@ -1099,7 +1132,10 @@ type ListProposalsRequest struct {
 	OldestFirst bool `protobuf:"varint,3,opt,name=oldest_first,json=oldestFirst,proto3" json:"oldest_first,omitempty"`
 	// Only dry runs (true) or only live proposals (false); both when unset.
 	// The inbox keeps waiting dry runs apart, since nobody decides them.
-	DryRun        *bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
+	DryRun *bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
+	// Records of no action instead of proposals. They are left out
+	// otherwise, total included.
+	NoActions     bool `protobuf:"varint,5,opt,name=no_actions,json=noActions,proto3" json:"no_actions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1158,6 +1194,13 @@ func (x *ListProposalsRequest) GetOldestFirst() bool {
 func (x *ListProposalsRequest) GetDryRun() bool {
 	if x != nil && x.DryRun != nil {
 		return *x.DryRun
+	}
+	return false
+}
+
+func (x *ListProposalsRequest) GetNoActions() bool {
+	if x != nil {
+		return x.NoActions
 	}
 	return false
 }
@@ -1645,16 +1688,21 @@ func (x *DismissProposalResponse) GetProposal() *Proposal {
 type RecordVerdictRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// approve, edit or reject.
+	// approve, edit or reject. A record of no action takes approve (not
+	// acting was right) or reject (it should have proposed).
 	Verdict string `protobuf:"bytes,2,opt,name=verdict,proto3" json:"verdict,omitempty"`
 	// Required for an edit or a rejection, never for an approval.
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	Note   string `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`
 	// With an edit, the payload you would have approved, as JSON text, held
 	// to the action's schema; empty for none. Refused with anything else.
-	PayloadJson   string `protobuf:"bytes,5,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PayloadJson string `protobuf:"bytes,5,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	// With a rejection of a record of no action, the action the agent should
+	// have proposed: one an agent may propose here. Optional; refused with
+	// anything else.
+	ExpectedAction string `protobuf:"bytes,6,opt,name=expected_action,json=expectedAction,proto3" json:"expected_action,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RecordVerdictRequest) Reset() {
@@ -1718,6 +1766,13 @@ func (x *RecordVerdictRequest) GetNote() string {
 func (x *RecordVerdictRequest) GetPayloadJson() string {
 	if x != nil {
 		return x.PayloadJson
+	}
+	return ""
+}
+
+func (x *RecordVerdictRequest) GetExpectedAction() string {
+	if x != nil {
+		return x.ExpectedAction
 	}
 	return ""
 }
@@ -1812,7 +1867,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x18RedeliverProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"M\n" +
 	"\x19RedeliverProposalResponse\x120\n" +
-	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xa7\b\n" +
+	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xe5\b\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -1850,13 +1905,15 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x10unmet_conditions\x18\x19 \x03(\tR\x0funmetConditions\x12\x17\n" +
 	"\adry_run\x18\x1a \x01(\bR\x06dryRun\x12.\n" +
 	"\x06fields\x18\x1b \x03(\v2\x16.mandate.v1.ShownFieldR\x06fields\x12-\n" +
-	"\averdict\x18\x1c \x01(\v2\x13.mandate.v1.VerdictR\averdict\"`\n" +
+	"\averdict\x18\x1c \x01(\v2\x13.mandate.v1.VerdictR\averdict\x12\x12\n" +
+	"\x04kind\x18\x1d \x01(\tR\x04kind\x12(\n" +
+	"\x10no_action_reason\x18\x1e \x01(\tR\x0enoActionReason\"`\n" +
 	"\n" +
 	"ShownField\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x12\n" +
-	"\x04link\x18\x04 \x01(\tR\x04link\"\xcc\x01\n" +
+	"\x04link\x18\x04 \x01(\tR\x04link\"\xf5\x01\n" +
 	"\aVerdict\x12\x18\n" +
 	"\averdict\x18\x01 \x01(\tR\averdict\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
@@ -1865,7 +1922,8 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"decided_by\x18\x04 \x01(\tR\tdecidedBy\x129\n" +
 	"\n" +
 	"decided_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\x12!\n" +
-	"\fpayload_json\x18\x06 \x01(\tR\vpayloadJson\"N\n" +
+	"\fpayload_json\x18\x06 \x01(\tR\vpayloadJson\x12'\n" +
+	"\x0fexpected_action\x18\a \x01(\tR\x0eexpectedAction\"N\n" +
 	"\bEvidence\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x18\n" +
@@ -1875,12 +1933,14 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12%\n" +
 	"\x0eclient_version\x18\x02 \x01(\tR\rclientVersion\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12#\n" +
-	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\x91\x01\n" +
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\xb0\x01\n" +
 	"\x14ListProposalsRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12!\n" +
 	"\foldest_first\x18\x03 \x01(\bR\voldestFirst\x12\x1c\n" +
-	"\adry_run\x18\x04 \x01(\bH\x00R\x06dryRun\x88\x01\x01B\n" +
+	"\adry_run\x18\x04 \x01(\bH\x00R\x06dryRun\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"no_actions\x18\x05 \x01(\bR\tnoActionsB\n" +
 	"\n" +
 	"\b_dry_run\"a\n" +
 	"\x15ListProposalsResponse\x122\n" +
@@ -1910,13 +1970,14 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"K\n" +
 	"\x17DismissProposalResponse\x120\n" +
-	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\x8f\x01\n" +
+	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xb8\x01\n" +
 	"\x14RecordVerdictRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\averdict\x18\x02 \x01(\tR\averdict\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04note\x18\x04 \x01(\tR\x04note\x12!\n" +
-	"\fpayload_json\x18\x05 \x01(\tR\vpayloadJson\"I\n" +
+	"\fpayload_json\x18\x05 \x01(\tR\vpayloadJson\x12'\n" +
+	"\x0fexpected_action\x18\x06 \x01(\tR\x0eexpectedAction\"I\n" +
 	"\x15RecordVerdictResponse\x120\n" +
 	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal2\xd9\x05\n" +
 	"\x0fProposalService\x12T\n" +
