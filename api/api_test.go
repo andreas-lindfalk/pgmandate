@@ -1158,8 +1158,10 @@ func (s *ApiSuite) Test_FieldsAndVerdicts() {
 	s.Require().NoError(err)
 	_, err = s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: dryRun.Id.String(), Verdict: "edit"})
 	s.code(err, connect.CodeInvalidArgument)
-	judged, err := s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: dryRun.Id.String(), Verdict: "edit", Reason: "wrong_amount", Note: "9, not 99"})
+	judged, err := s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: dryRun.Id.String(), Verdict: "edit", Reason: "wrong_amount", Note: "9, not 99",
+		PayloadJson: `{"order":{"id":"B-2"},"amount":9}`})
 	s.Require().NoError(err)
+	s.Require().JSONEq(`{"order":{"id":"B-2"},"amount":9}`, judged.GetProposal().GetVerdict().GetPayloadJson(), "the payload they would have approved")
 	s.Require().Equal("dismissed", judged.GetProposal().GetStatus())
 	s.Require().Equal("edit", judged.GetProposal().GetVerdict().GetVerdict())
 	s.Require().Equal("9, not 99", judged.GetProposal().GetVerdict().GetNote())
@@ -1193,6 +1195,17 @@ func (s *ApiSuite) Test_FieldsAndVerdicts() {
 	s.Require().Equal("dismissed", byId[dryRun.Id.String()].Outcome)
 	s.Require().Equal("edit", byId[dryRun.Id.String()].Verdict)
 	s.Require().Equal("9, not 99", byId[dryRun.Id.String()].VerdictNote)
+	s.Require().JSONEq(`{"order":{"id":"B-2"},"amount":9}`, string(byId[dryRun.Id.String()].VerdictPayload))
+	// Every dry run, and the agent's account, when asked for.
+	another, _, err := s.W.Kernel.Proposals.Propose(dry.Agent, proposals.Input{Rationale: "Unjudged.", IdempotencyKey: uuid.NewString(), Action: "refunds.issue", Title: "Refund", Payload: json.RawMessage(`{}`)})
+	s.Require().NoError(err)
+	_, err = s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{AllDryRuns: true, IncludeDryRuns: true})
+	s.code(err, connect.CodeInvalidArgument)
+	everything, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{AllDryRuns: true, WithAccount: true})
+	s.Require().NoError(err)
+	s.Require().Contains(everything.GetJsonl(), `"proposalId":"`+another.Id.String()+`"`, "an unjudged dry run is in it")
+	s.Require().Contains(everything.GetJsonl(), `"rationale":"Unjudged."`)
+	s.Require().NotContains(exported.GetJsonl(), `"rationale"`, "not without asking")
 	// When it was proposed and when the verdict came, so how long it waited
 	// for a verdict can be read.
 	for _, e := range byId {

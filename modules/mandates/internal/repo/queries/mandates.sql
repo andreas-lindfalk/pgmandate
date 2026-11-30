@@ -54,3 +54,11 @@ SELECT * FROM mandate.mandates
 WHERE (agent_id IS NULL OR agent_id = @agent_id::uuid)
     AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
 ORDER BY max_risk DESC, created_at, id;
+
+-- name: ListLiveForAgentsToRead :many
+-- ListLiveForAgentToRead for many agents in one read; a mandate for every
+-- agent (agent_id NULL) comes once and counts for each.
+SELECT * FROM mandate.mandates
+WHERE (agent_id IS NULL OR agent_id = ANY(@agent_ids::uuid[]))
+    AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
+ORDER BY max_risk DESC, created_at, id;

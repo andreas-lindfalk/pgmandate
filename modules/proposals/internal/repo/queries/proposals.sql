@@ -31,13 +31,14 @@ WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
 
 -- name: ListDecided :many
 -- What people and mandates decided: not what was withdrawn or expired.
--- With dry runs, also what a mandate would have allowed or a person gave a
--- verdict on.
+-- dry_runs 'decided' adds what a mandate would have allowed or a person
+-- gave a verdict on; 'all' adds every dry run, whatever became of it.
 SELECT * FROM mandate.proposals p
-WHERE p.status IN ('approved', 'rejected', 'executed')
-    OR (@include_dry_runs::boolean AND (p.status = 'would_allow'
+WHERE (NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
+    OR (p.dry_run AND @dry_runs::text = 'all')
+    OR (p.dry_run AND @dry_runs::text = 'decided' AND (p.status = 'would_allow'
         OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id))))
-ORDER BY p.decided_at, p.id;
+ORDER BY coalesce(p.decided_at, p.created_at), p.id;
 
 -- name: DecideProposal :exec
 UPDATE mandate.proposals
@@ -97,11 +98,11 @@ SELECT 1 FROM mandate.actions WHERE key = @key FOR SHARE;
 
 -- name: InsertVerdict :exec
 -- Who and when are the database's to set (verdicts_guard).
-INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, decided_by)
-VALUES (mandate.current_tenant(), @proposal_id, @verdict, sqlc.narg('reason'), sqlc.narg('note'), mandate.current_actor());
+INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, decided_by)
+VALUES (mandate.current_tenant(), @proposal_id, @verdict, sqlc.narg('reason'), sqlc.narg('note'), sqlc.narg('payload')::jsonb, mandate.current_actor());
 
 -- name: VerdictsByProposals :many
-SELECT proposal_id, verdict, reason, note, decided_by, decided_at
+SELECT proposal_id, verdict, reason, note, payload, decided_by, decided_at
 FROM mandate.verdicts
 WHERE proposal_id = ANY(@proposal_ids::uuid[]);
 
@@ -112,3 +113,8 @@ SELECT EXISTS (SELECT 1 FROM mandate.verdicts WHERE proposal_id = @proposal_id):
 -- Read after LockAgent, so a change of mode is wholly before this proposal
 -- or wholly after it.
 SELECT mode = 'dry_run' AS dry_run, only_proposes FROM mandate.agents WHERE id = @id;
+
+-- name: PayloadAsProposed :one
+-- Whether a payload says what the proposal's does, compared as jsonb, as
+-- verdicts_guard compares it: numbers by value.
+SELECT p.payload = @edited::jsonb FROM mandate.proposals p WHERE p.id = @id;

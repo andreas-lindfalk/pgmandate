@@ -469,8 +469,10 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const actions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
   const [note, setNote] = React.useState("");
   const [reason, setReason] = React.useState("");
-  // What a person would have done with a dry run.
+  // What a person would have done with a dry run, and on an edit the
+  // payload they would have approved.
   const [verdict, setVerdict] = React.useState("");
+  const [verdictPayload, setVerdictPayload] = React.useState("");
   // The server asks for a confirmation the page did not foresee, such as
   // an edit its own assessment makes high risk: then the page asks too.
   const [confirmAsked, setConfirmAsked] = React.useState(false);
@@ -524,8 +526,25 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
     },
     onError: (error) => toast.error("Could not reject", { description: errorText(error) }),
   });
+  // The edited payload is sent only with an edit, and only when it changed.
+  let verdictPayloadError = "";
+  if (verdict === "edit" && verdictPayload.trim()) {
+    try {
+      JSON.parse(verdictPayload);
+    } catch {
+      verdictPayloadError = "This is not valid JSON.";
+    }
+  }
+  const verdictPayloadChanged = verdict === "edit" && !verdictPayloadError && verdictPayload.trim() !== "" && !sameJson(verdictPayload, original);
   const record = useMutation({
-    mutationFn: () => api.proposals.recordVerdict({ id, verdict, reason: verdict === "approve" ? "" : reason, note }),
+    mutationFn: () =>
+      api.proposals.recordVerdict({
+        id,
+        verdict,
+        reason: verdict === "approve" ? "" : reason,
+        note,
+        payloadJson: verdictPayloadChanged ? verdictPayload : "",
+      }),
     onSuccess: () => {
       toast.success("Verdict recorded");
       invalidate();
@@ -654,6 +673,14 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {verdictEvent?.actorName || "A person"} would have {wouldHave[p.verdict.verdict] ?? p.verdict.verdict}
           {p.verdict.reason ? ` (${(reasonLabel[p.verdict.reason] ?? p.verdict.reason).toLowerCase()})` : ""}, {formatDateTime(p.verdict.decidedAt)}
           {p.verdict.note ? `: “${p.verdict.note}”` : "."}
+          {p.verdict.payloadJson ? (
+            <div className="mt-3">
+              <p className="label-mono mb-2 text-[11px] text-muted">The payload they would have approved</p>
+              <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+                {prettyJson(p.verdict.payloadJson)}
+              </pre>
+            </div>
+          ) : null}
         </Card>
       ) : null}
       {decision && !(dry && p.verdict) ? (
@@ -759,7 +786,17 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
                     verdict === value ? "border-accent bg-accent/10" : "border-input-border",
                   )}
                 >
-                  <input type="radio" name="verdict" value={value} checked={verdict === value} onChange={() => setVerdict(value)} />
+                  <input
+                    type="radio"
+                    name="verdict"
+                    value={value}
+                    checked={verdict === value}
+                    onChange={() => {
+                      setVerdict(value);
+                      // An edit starts from the payload as the agent proposed it.
+                      if (value === "edit" && !verdictPayload) setVerdictPayload(prettyJson(original));
+                    }}
+                  />
                   {label}
                 </label>
               ))}
@@ -770,6 +807,28 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
               <Select id="verdict-reason" value={reason === noReason ? "" : reason} onValueChange={setReason} options={reasons} placeholder="Choose a reason" />
             </Field>
           ) : null}
+          {verdict === "edit" ? (
+            <Field
+              label="The payload you would have approved"
+              htmlFor="verdict-payload"
+              hint={
+                verdictPayloadError ? (
+                  <span className="text-danger-ink">{verdictPayloadError}</span>
+                ) : (
+                  "Change what you would have changed. It is checked against the action's schema and kept with your verdict. Optional."
+                )
+              }
+            >
+              <Textarea
+                id="verdict-payload"
+                value={verdictPayload}
+                onChange={(e) => setVerdictPayload(e.target.value)}
+                className="font-mono text-[12px]"
+                rows={7}
+                aria-invalid={!!verdictPayloadError}
+              />
+            </Field>
+          ) : null}
           <Field label="Note" htmlFor="note" hint={pending ? "Kept with your verdict, or with a dismissal. Optional." : "Kept with your verdict. Optional."}>
             <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
           </Field>
@@ -777,7 +836,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             <Button
               onClick={() => record.mutate()}
               loading={record.isPending}
-              disabled={!verdict || (verdict !== "approve" && (!reason || reason === noReason))}
+              disabled={!verdict || (verdict !== "approve" && (!reason || reason === noReason)) || !!verdictPayloadError}
             >
               <Check /> Record the verdict
             </Button>

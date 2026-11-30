@@ -602,3 +602,65 @@ func (k *Kernel) tenantsWithDueWork(ctx context.Context) ([]uuid.UUID, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
+
+// ExportOptions says what an export of decisions holds.
+type ExportOptions struct {
+	DryRuns proposals.DryRuns
+	// WithAccount adds the agent's rationale and evidence, its own prose.
+	WithAccount bool
+}
+
+// ExportDecisions is the record an evaluation reads: each proposal with its
+// verdict, who wrote it, and for one that waits, why and what in its
+// payload stood in the way of each mandate's condition.
+func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]proposals.Exported, error) {
+	list, verdicts, err := k.Proposals.ForExport(ctx, opts.DryRuns)
+	if err != nil {
+		return nil, err
+	}
+	reasons, err := k.WaitReasons(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	// Why each dry run that ended waiting waited, as recorded, whatever
+	// became of it: a verdict sets a waiting dry run aside, and the rows a
+	// rule is set against are exactly those.
+	var waitedIds []uuid.UUID
+	for _, p := range list {
+		if p.DryRun && p.Status != proposals.StatusWouldAllow {
+			waitedIds = append(waitedIds, p.Id)
+		}
+	}
+	waited, err := k.Proposals.SkipReasons(ctx, waitedIds)
+	if err != nil {
+		return nil, err
+	}
+	still := func(p proposals.Proposal) bool { return p.Status == proposals.StatusPending && !p.PastDeadline }
+	// The mandates of each agent whose proposal a condition held back, read
+	// once for all its proposals.
+	var unmetAgents []uuid.UUID
+	for _, p := range list {
+		if (still(p) && reasons[p.Id] == mandates.SkipConditionUnmet) || waited[p.Id] == mandates.SkipConditionUnmet {
+			unmetAgents = append(unmetAgents, p.AgentId)
+		}
+	}
+	live, err := k.Mandates.LiveForAgents(ctx, unmetAgents)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proposals.Exported, 0, len(list))
+	for _, p := range list {
+		e := proposals.NewExported(p, verdicts[p.Id], opts.WithAccount)
+		// Only one that still waits has a reason: past its deadline it reads
+		// as expired.
+		if reason := reasons[p.Id]; reason != "" && still(p) {
+			e.Skipped = reason
+		}
+		e.Waited = waited[p.Id]
+		if e.Skipped == mandates.SkipConditionUnmet || e.Waited == mandates.SkipConditionUnmet {
+			e.Unmet = mandates.UnmetIn(live[p.AgentId], p.Action, p.Risk, p.Payload)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}

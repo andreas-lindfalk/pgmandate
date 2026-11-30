@@ -68,7 +68,7 @@ In this order. A dry run needs no receiver, so the first three serve the dry run
    - The next item sets a rule against these verdicts.
 3. **A mandate tried against the record before it is granted.** A person about to grant a mandate sees what it would have done.
    - A draft mandate (actions, risk, condition, budget) is replayed over the tenant's past proposals, dry runs included. Nothing is granted and nothing is written.
-   - The answer sets the rule against what people decided, or said they would have: how many it would have allowed, how many it would have left to a person, and how many it would have allowed that a person rejected or edited.
+   - The answer sets the rule against what people decided, or said they would have: how many it would have allowed, how many it would have left to a person, and how many it would have allowed that a person rejected or edited. For a dry run's edit, it also says whether the rule would have allowed the payload the person would have approved.
    - The database gives the answer, with the functions a real execution uses, so the replay is not a third implementation of the rules. The differential test under [Evidence](#evidence-alongside) holds it to them.
    - **A mandate's states are settled in the same note,** since they belong together: a draft that is tried; *in shadow*, where it records what it would allow while a person still decides; in force; suspended by a person and lifted again; and ended. Today a mandate is granted and revoked, and a revocation is final.
    - A long dry run outgrows today's lists, which stop at the newest few hundred rows. The replay reads the whole record.
@@ -144,7 +144,7 @@ Each item has a reason to exist. Which ones get built, and when, follows what th
 Ideas from research and practice that fit the scope's [principles](scope.md#principles). In November 2026 they were found in papers and prototypes, or shipped in a form where a model decides, as in the coding agents' automatic approval modes.
 
 - **The record as feedback.** An agent should not propose what people reject, over and over. The record may make an agent's *proposals* better; it never widens what the agent *may do*. Only a person does that.
-  - **Its own outcomes, in a form to learn from.** The agent already reads the decision, the note, the payload as decided, and the reason and verdict a person gave ([verdict](#for-the-dry-run)). What a person changed when they edited is still to come.
+  - **Its own outcomes, in a form to learn from.** The agent already reads the decision, the note, the payload as decided, and the reason and verdict a person gave ([verdict](#for-the-dry-run)). On a dry run's edit, the payload the person would have approved is kept and exported; on a live edit, the agent reads the payload as decided.
   - **A repeat is seen.** A proposal that matches one a person rejected is marked as such for the agent and for the reviewer, with the earlier note.
   - **Guidance per action, written by an owner,** returned with the action list. It is the owner's text, so the agent may trust it.
   - **Figures per agent, model and version:** approved unedited, edited, rejected. They are for the team that tunes the agent.

@@ -15,6 +15,7 @@ import (
 
 	agentv1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/v1"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
+	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
@@ -106,6 +107,8 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 		}
 		resp.Actions = append(resp.Actions, view)
 	}
+	// Said always, false included, as the contract promises.
+	resp.DryRun, resp.OnlyProposes = proto.Bool(false), proto.Bool(false)
 	// The agent's limits on proposals, which the database holds: past
 	// them, a proposal is refused until the minute or hour passes.
 	if a, ok := actor.From(ctx); ok {
@@ -114,6 +117,10 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 			return nil, err
 		}
 		resp.Limits = &agentv1.Limits{ProposalsPerMinute: int32(agent.MaxPerMinute), ProposalsPerHour: int32(agent.MaxPerHour)} //nolint:gosec // small limits
+		// The agent's mode, so it knows before its first proposal.
+		dryRun := agent.Mode == agents.ModeDryRun
+		resp.DryRun = proto.Bool(dryRun)
+		resp.OnlyProposes = proto.Bool(dryRun && agent.OnlyProposes)
 	}
 	return resp, nil
 }

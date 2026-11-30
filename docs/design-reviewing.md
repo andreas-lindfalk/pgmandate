@@ -38,7 +38,7 @@ Each proposal has at most one, kept in a table of its own, `mandate.verdicts`. I
 - **A live decision writes its own**, in the same transaction: a proposal approved as proposed is *approve*, one approved with an edit is *edit*, a rejected one is *reject*. An edit or a rejection may carry a reason, and the web app asks for one; an approval that changes nothing takes none. Decisions made before this were filled in by the migration, without a reason.
 - **On a dry run, a person records what they would have done.** On one that waits, the verdict also sets it aside, as dismissing does. On one a mandate would have allowed, it stays *would allow* and gains the verdict, which is what a rule is later set against: what a mandate would have allowed that a person would have rejected or edited. An edit or a rejection needs a reason. Nothing is carried out, and nothing is delivered. A dry run can still be dismissed without a verdict.
 
-An edited payload is not kept for a dry run; the note says what would change. A verdict is not a decision a mandate reads, and a mandate's spend does not move.
+A dry run's edit may keep the payload the person would have approved, held to the action's schema as a live edit is, and logged by digest; for an evaluation, the corrected payload is the label. It is optional, and an edit whose payload is the one proposed is refused, by the service and the database alike, comparing numbers by value: that is an approval. A live edit keeps its payload on the proposal, never on the verdict. A verdict is not a decision a mandate reads, and a mandate's spend does not move.
 
 ### Reasons
 
@@ -59,6 +59,7 @@ The list is short on purpose: a reason is for a program to count, and the note i
 - Only a person of the tenant writes a verdict, and as themselves: the database sets who and when.
 - A verdict agrees with its proposal. On a live proposal it is written by the person who decided it, in the transaction that decided it, and matches the decision: an approval as proposed is *approve*, an approval with an edit is *edit*, a rejection is *reject*. On a dry run the proposal is *would allow*, or was set aside by the same person in the same transaction.
 - An edit or a rejection of a dry run has a reason; an approval never does.
+- A payload is kept only on a dry run's edit, never on a live verdict: a JSON object with keys a receiver reads one way, and never the payload as proposed (compared as `jsonb`, numbers by value). That it fits the action's schema only the service checks.
 - One verdict per proposal. No update, no delete, except a tenant's purge.
 - A person's decision on a live proposal does not commit without its verdict: a check at commit refuses it.
 
@@ -66,7 +67,10 @@ The list is short on purpose: a reason is for a program to count, and the note i
 
 - `proposal.rejected` carries the reason. A verdict on a dry run appends `proposal.verdict`, with the action, the verdict, the reason and the length of the note.
 - The agent reads the reason on its rejected proposals, and its verdicts on its dry runs. An agent can then tell "wrong amount" from "not our policy". These are new fields within the same contract version; nothing changes meaning.
-- *Export decisions* carries each proposal's verdict and reason. Asked to (`export -dry-runs`, or `include_dry_runs`), it also holds the dry runs a mandate would have allowed or a person gave a verdict on, marked `dryRun`, so a dry run's record can be read as a labelled set. They are left out unless asked for, so a reader that looks only at `outcome` never takes a dry run for a decision.
+- *Export decisions* carries each proposal's verdict, reason and, for a dry run's edit, the payload the person would have approved (`verdictPayload`), and who wrote it as the agent states it (`client`, `clientVersion`, `model`, `agentVersion`), so runs of two prompt versions can be told apart. A proposal that waits says why (`skipped`) and, when no condition held, what stood in the way of each (`unmet`). A dry run that ended waiting keeps why it waited (`waited`, with `unmet`), whatever became of it: a verdict sets a waiting dry run aside, and those are exactly the rows a rule is set against.
+- Dry runs are left out unless asked for, so a reader that looks only at `outcome` never takes a dry run for a decision. `-dry-runs` (`include_dry_runs`) adds those a mandate would have allowed or a person gave a verdict on; `-all-dry-runs` (`all_dry_runs`) adds every dry run, whatever became of it, so an evaluation's set never shrinks unseen. Each is marked `dryRun`.
+- `-with-account` (`with_account`) adds the agent's rationale and evidence. They are left out by default: an agent's prose is where it most often quotes what it read, personal data included, however it is told not to. An export without them is not anonymous, though: titles, payloads and notes can hold personal data too, and an export is shared as the tenant's data it is.
+- `unmet` is worked out against the agent's mandates as they are when the export is made, as the agent is told; `skipped` is what the last attempt recorded. A mandate changed in between shows as it is now.
 
 ## Dry runs for an evaluation
 

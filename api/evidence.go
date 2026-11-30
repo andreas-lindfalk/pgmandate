@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/andreas-lindfalk/pgmandate"
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
@@ -121,12 +122,22 @@ func (h *evidenceHandler) ExportChain(ctx context.Context, _ *mandatev1.ExportCh
 }
 
 func (h *evidenceHandler) ExportDecisions(ctx context.Context, req *mandatev1.ExportDecisionsRequest) (*mandatev1.ExportDecisionsResponse, error) {
-	list, verdicts, err := h.kernel.Proposals.DecidedWithVerdicts(ctx, req.GetIncludeDryRuns())
+	if req.GetAllDryRuns() && req.GetIncludeDryRuns() {
+		return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "ask for either the decided dry runs or all of them, not both"))
+	}
+	opts := pgmandate.ExportOptions{WithAccount: req.GetWithAccount()}
+	switch {
+	case req.GetAllDryRuns():
+		opts.DryRuns = proposals.DryRunsAll
+	case req.GetIncludeDryRuns():
+		opts.DryRuns = proposals.DryRunsDecided
+	}
+	list, err := h.kernel.ExportDecisions(ctx, opts)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
 	var out strings.Builder
-	if err := proposals.WriteDecisions(&out, list, verdicts); err != nil {
+	if err := proposals.WriteExported(&out, list); err != nil {
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.ExportDecisionsResponse{Jsonl: out.String()}, nil

@@ -421,8 +421,15 @@ type ExportDecisionsRequest struct {
 	// for, so a reader of outcome alone never takes a dry run for a
 	// decision.
 	IncludeDryRuns bool `protobuf:"varint,1,opt,name=include_dry_runs,json=includeDryRuns,proto3" json:"include_dry_runs,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Every dry run, whatever became of it: waiting, would allow, dismissed,
+	// withdrawn or expired, with its verdict when it has one. For an
+	// evaluation, whose set must not shrink unseen. Set it instead of
+	// include_dry_runs, never with it: a request with both is refused.
+	AllDryRuns bool `protobuf:"varint,2,opt,name=all_dry_runs,json=allDryRuns,proto3" json:"all_dry_runs,omitempty"`
+	// Adds the agent's rationale and evidence, its own prose.
+	WithAccount   bool `protobuf:"varint,3,opt,name=with_account,json=withAccount,proto3" json:"with_account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExportDecisionsRequest) Reset() {
@@ -458,6 +465,20 @@ func (*ExportDecisionsRequest) Descriptor() ([]byte, []int) {
 func (x *ExportDecisionsRequest) GetIncludeDryRuns() bool {
 	if x != nil {
 		return x.IncludeDryRuns
+	}
+	return false
+}
+
+func (x *ExportDecisionsRequest) GetAllDryRuns() bool {
+	if x != nil {
+		return x.AllDryRuns
+	}
+	return false
+}
+
+func (x *ExportDecisionsRequest) GetWithAccount() bool {
+	if x != nil {
+		return x.WithAccount
 	}
 	return false
 }
@@ -540,9 +561,12 @@ const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\x04head\x18\x04 \x01(\tR\x04head\"\x14\n" +
 	"\x12ExportChainRequest\"+\n" +
 	"\x13ExportChainResponse\x12\x14\n" +
-	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"B\n" +
+	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"\x87\x01\n" +
 	"\x16ExportDecisionsRequest\x12(\n" +
-	"\x10include_dry_runs\x18\x01 \x01(\bR\x0eincludeDryRuns\"/\n" +
+	"\x10include_dry_runs\x18\x01 \x01(\bR\x0eincludeDryRuns\x12 \n" +
+	"\fall_dry_runs\x18\x02 \x01(\bR\n" +
+	"allDryRuns\x12!\n" +
+	"\fwith_account\x18\x03 \x01(\bR\vwithAccount\"/\n" +
 	"\x17ExportDecisionsResponse\x12\x14\n" +
 	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl2\xda\x02\n" +
 	"\x0fEvidenceService\x12K\n" +

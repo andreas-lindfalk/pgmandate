@@ -542,6 +542,17 @@ func (s *AgentApiSuite) Test_AnAgentThatOnlyProposesIsToldToDoNothing() {
 	_, err := s.W.Kernel.Agents.SetModeWith(t.Owner, dry.Id, "dry_run", &only)
 	s.Require().NoError(err)
 
+	// list_actions says so before the first proposal.
+	listed, err := s.client(dry.Token).ListActions(context.Background(), &agentv1.ListActionsRequest{})
+	s.Require().NoError(err)
+	s.Require().True(listed.GetDryRun())
+	s.Require().True(listed.GetOnlyProposes())
+	liveListed, err := s.client(t.Token).ListActions(context.Background(), &agentv1.ListActionsRequest{})
+	s.Require().NoError(err)
+	s.Require().NotNil(liveListed.DryRun, "false is said, not left out")
+	s.Require().False(liveListed.GetDryRun())
+	s.Require().False(liveListed.GetOnlyProposes())
+
 	made, err := s.client(dry.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "test.manual", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-1", Rationale: "Why."})
 	s.Require().NoError(err)
 	s.Require().True(made.GetProposal().GetDryRun())

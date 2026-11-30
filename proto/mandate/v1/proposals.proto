@@ -177,6 +177,9 @@ message Verdict {
   string note = 3;
   string decided_by = 4;
   google.protobuf.Timestamp decided_at = 5;
+  // What a person would have approved, as JSON text, on a dry run's edit;
+  // empty for none. A live edit's payload is the proposal's.
+  string payload_json = 6;
 }
 
 // One thing the agent says it looked at. A claim for a person to check.
@@ -264,6 +267,9 @@ message RecordVerdictRequest {
   // Required for an edit or a rejection, never for an approval.
   string reason = 3;
   string note = 4;
+  // With an edit, the payload you would have approved, as JSON text, held
+  // to the action's schema; empty for none. Refused with anything else.
+  string payload_json = 5;
 }
 message RecordVerdictResponse {
   Proposal proposal = 1;

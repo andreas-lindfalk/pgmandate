@@ -445,17 +445,51 @@ func (s *Service) Live(ctx context.Context, agentId uuid.UUID) ([]Mandate, error
 // It reads the mandates live now by the database's clock, as Resolve does,
 // which may differ from when the proposal was tried.
 func (s *Service) Unmet(ctx context.Context, agentId uuid.UUID, action, risk string, payload json.RawMessage) ([]string, error) {
+	live, err := s.LiveForAgents(ctx, []uuid.UUID{agentId})
+	if err != nil {
+		return nil, err
+	}
+	return UnmetIn(live[agentId], action, risk, payload), nil
+}
+
+// LiveForAgents reads the live mandates of each agent, in one query, for
+// working out Unmet for many proposals. A mandate for every agent counts
+// for each; each list keeps the order ListLiveForAgentToRead gives.
+func (s *Service) LiveForAgents(ctx context.Context, agentIds []uuid.UUID) (map[uuid.UUID][]Mandate, error) {
+	out := map[uuid.UUID][]Mandate{}
+	if len(agentIds) == 0 {
+		return out, nil
+	}
+	for _, agentId := range agentIds {
+		out[agentId] = []Mandate{}
+	}
 	var rows []repo.MandateMandate
 	if err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		rows, err = repo.New(tx).ListLiveForAgentToRead(ctx, agentId)
+		rows, err = repo.New(tx).ListLiveForAgentsToRead(ctx, agentIds)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	var out []string
 	for _, row := range rows {
 		m := toMandate(row)
+		if row.AgentId == nil {
+			for agentId := range out {
+				out[agentId] = append(out[agentId], m)
+			}
+			continue
+		}
+		if _, wanted := out[*row.AgentId]; wanted {
+			out[*row.AgentId] = append(out[*row.AgentId], m)
+		}
+	}
+	return out, nil
+}
+
+// UnmetIn is Unmet over mandates already read.
+func UnmetIn(live []Mandate, action, risk string, payload json.RawMessage) []string {
+	var out []string
+	for _, m := range live {
 		if m.Condition == "" || !m.Covers(action) || !m.Allows(risk) {
 			continue
 		}
@@ -463,7 +497,7 @@ func (s *Service) Unmet(ctx context.Context, agentId uuid.UUID, action, risk str
 			out = append(out, "mandate "+m.Id.String()[:8]+": "+line)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // SpentFor is Spent for many mandates in one query.

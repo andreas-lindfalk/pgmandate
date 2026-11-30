@@ -60,7 +60,7 @@ func TestModelSuite(t *testing.T) {
 const (
 	defaultModelSequences = 12
 	modelSteps            = 60
-	modelBudget           = 3
+	modelBudget           = 2
 )
 
 // modelProposal is what the model knows of one proposal.
@@ -71,9 +71,11 @@ type modelProposal struct {
 	status   string
 	// delivery is set once the proposal is approved or executed.
 	delivery *modelDelivery
-	// verdict and reason are a person's view, once there is one.
+	// verdict and reason are a person's view, once there is one, and
+	// payload what they would have approved, on a dry run's edit.
 	verdict string
 	reason  string
+	payload string
 }
 
 type modelDelivery struct {
@@ -444,14 +446,24 @@ func (s *ModelSuite) step(w *world) {
 		if verdict != proposals.VerdictApprove {
 			reason = proposals.Reasons[w.r.IntN(len(proposals.Reasons))]
 		}
-		_, err := s.W.Kernel.Proposals.RecordVerdict(w.t.Reviewer, p.id, proposals.VerdictInput{Verdict: verdict, Reason: reason})
+		// An edit may carry the payload the person would have approved;
+		// anything else that carries one is refused.
+		payload := ""
+		if w.r.IntN(2) == 0 {
+			payload = fmt.Sprintf(`{"subject":"Corrected","priority":%d}`, 1+w.r.IntN(6))
+		}
+		input := proposals.VerdictInput{Verdict: verdict, Reason: reason}
+		if payload != "" {
+			input.Payload = json.RawMessage(payload)
+		}
+		_, err := s.W.Kernel.Proposals.RecordVerdict(w.t.Reviewer, p.id, input)
 		w.note("verdict %s on %s (%s, dry run %v, verdict %q) -> %v", verdict, p.id, p.status, p.dryRun, p.verdict, err)
-		if p.dryRun && p.verdict == "" && (p.status == proposals.StatusPending || p.status == proposals.StatusWouldAllow) {
+		if p.dryRun && p.verdict == "" && (p.status == proposals.StatusPending || p.status == proposals.StatusWouldAllow) && (payload == "" || verdict == proposals.VerdictEdit) {
 			s.Require().NoError(err, w.history())
 			if p.status == proposals.StatusPending {
 				p.status = proposals.StatusDismissed
 			}
-			p.verdict, p.reason = verdict, reason
+			p.verdict, p.reason, p.payload = verdict, reason, payload
 		} else {
 			s.Require().Error(err, w.history())
 		}
@@ -604,6 +616,11 @@ func (s *ModelSuite) check(w *world, where string) {
 		v := verdicts[mp.id]
 		s.Require().Equal(mp.verdict, v.Verdict, "%s: the verdict of %s; %s", where, mp.id, w.history())
 		s.Require().Equal(mp.reason, v.Reason, "%s: the reason of %s; %s", where, mp.id, w.history())
+		if mp.payload == "" {
+			s.Require().Empty(v.Payload, "%s: only a dry run's edit carries a payload, when one was given; %s", where, w.history())
+		} else {
+			s.Require().JSONEq(mp.payload, string(v.Payload), "%s: the payload of %s's verdict; %s", where, mp.id, w.history())
+		}
 	}
 	var spent int
 	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,

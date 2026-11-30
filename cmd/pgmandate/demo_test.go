@@ -346,6 +346,15 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject", "-reason", "wrong_facts", "-note", "no such printer"}, &out))
 	require.Contains(t, out.String(), "dismissed")
 	require.Contains(t, out.String(), `verdict reject (wrong_facts): "no such printer"`)
+	// An edit's payload, held to the action's schema.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Paper", "-rationale", "Tried.", "-payload", `{"subject":"Paper"}`, "-run", "dry-3"}, &out))
+	editedId := submatch(t, `"proposalId": "([0-9a-f-]{36})"`, out.String())
+	require.ErrorContains(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", editedId, "-verdict", "reject", "-reason", "other", "-payload", `{"subject":"x"}`}, &out), "a payload goes with an edit")
+	out.Reset()
+	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", editedId, "-verdict", "edit", "-reason", "wrong_facts", "-payload", `{"subject":"Paper, A4"}`}, &out))
+	require.Contains(t, out.String(), "verdict edit (wrong_facts)")
+	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", editedId, "-payload", `{}`}, &out), "-payload is for verdict")
 	// An agent set to only propose, and an action not connected yet.
 	out.Reset()
 	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))
@@ -441,6 +450,12 @@ func TestDemoAndCommandLine(t *testing.T) {
 	out.Reset()
 	require.NoError(t, run(ctx, "export", []string{"-tenant", tenantId, "-dry-runs"}, &out))
 	require.Regexp(t, `"proposalId":"`+judgedId+`"[^\n]*"dryRun":true,"verdict":"reject","reason":"wrong_facts","verdictNote":"no such printer"`, out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "export", []string{"-tenant", tenantId, "-all-dry-runs", "-with-account"}, &out))
+	require.Contains(t, out.String(), dryId, "a dry run set aside without a verdict is in it")
+	require.Contains(t, out.String(), `"rationale":"Tried from a shell."`)
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-with-account"}, &out), "-with-account is for export")
+	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-dry-runs", "-all-dry-runs"}, &out), "not both")
 	// The mandates command counts what each mandate has spent, as the
 	// database does: the demo's mandates have spent some and none.
 	out.Reset()

@@ -226,6 +226,52 @@ func (q *Queries) ListLiveForAgentToRead(ctx context.Context, agentID uuid.UUID)
 	return items, nil
 }
 
+const listLiveForAgentsToRead = `-- name: ListLiveForAgentsToRead :many
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
+WHERE (agent_id IS NULL OR agent_id = ANY($1::uuid[]))
+    AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
+ORDER BY max_risk DESC, created_at, id
+`
+
+// ListLiveForAgentToRead for many agents in one read; a mandate for every
+// agent (agent_id NULL) comes once and counts for each.
+func (q *Queries) ListLiveForAgentsToRead(ctx context.Context, agentIds []uuid.UUID) ([]MandateMandate, error) {
+	rows, err := q.db.Query(ctx, listLiveForAgentsToRead, agentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MandateMandate
+	for rows.Next() {
+		var i MandateMandate
+		if err := rows.Scan(
+			&i.Id,
+			&i.TenantId,
+			&i.AgentId,
+			&i.Actions,
+			&i.MaxRisk,
+			&i.BudgetCount,
+			&i.PolicyRef,
+			&i.Department,
+			&i.GrantedBy,
+			&i.ValidFrom,
+			&i.ValidUntil,
+			&i.RevokedAt,
+			&i.RevokedBy,
+			&i.Condition,
+			&i.ConditionPlan,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMandates = `-- name: ListMandates :many
 SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
 WHERE $1::boolean OR (revoked_at IS NULL AND valid_until > now())
