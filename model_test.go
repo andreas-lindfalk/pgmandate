@@ -1,0 +1,507 @@
+package pgmandate_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/suite"
+
+	"github.com/andreas-lindfalk/pgmandate/examples/webhook"
+	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
+	"github.com/andreas-lindfalk/pgmandate/modules/actions"
+	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
+	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
+	"github.com/andreas-lindfalk/pgmandate/pkg/db"
+	"github.com/andreas-lindfalk/pgmandate/pkg/events"
+	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
+)
+
+// A model of what pgmandate promises, held against the real thing. A small
+// reference model in Go says what each operation must do to a proposal, a
+// mandate's budget and a delivery. Random sequences of operations, made
+// from a seed, run against the kernel and, for what must never work,
+// straight against the database under every scope: the agent, a person,
+// the owner, the system and another tenant. After every step the database
+// must agree with the model, and these must hold:
+//
+//   - a decided proposal stays decided;
+//   - a mandate never allows more than its budget;
+//   - a delivery that may have been sent never ends as not sent;
+//   - a dry run is never carried out and never delivered;
+//   - the log verifies.
+//
+// Operations run one at a time; the tests of races are elsewhere. A longer
+// hunt: MANDATE_RANDOM_CASES=500 MANDATE_RANDOM_SEED=random go test
+// -timeout 30m -run TestModelSuite . (a case is one sequence of steps).
+type ModelSuite struct {
+	IntegrationSuite
+}
+
+func TestModelSuite(t *testing.T) {
+	suite.Run(t, new(ModelSuite))
+}
+
+const (
+	defaultModelSequences = 12
+	modelSteps            = 60
+	modelBudget           = 3
+)
+
+// modelProposal is what the model knows of one proposal.
+type modelProposal struct {
+	id       uuid.UUID
+	dryRun   bool
+	priority int
+	status   string
+	// delivery is set once the proposal is approved or executed.
+	delivery *modelDelivery
+}
+
+type modelDelivery struct {
+	id           uuid.UUID
+	status       string
+	possiblySent bool
+}
+
+// world is one sequence: a tenant, its agents, a mandate and a receiver
+// that answers as told.
+type world struct {
+	t         testfix.Tenant
+	other     testfix.Tenant
+	dry       testfix.DryRun
+	mandateId uuid.UUID
+	revoked   bool
+	spent     int
+	proposals []*modelProposal
+	// answer is what the receiver does with the next delivery: done,
+	// refused, or fail (a 500 before the receiver is reached).
+	answer atomic.Value
+	// calls counts the requests that reach the receiver's address.
+	calls atomic.Int32
+	r     *rand.Rand
+	log   []string
+}
+
+// seen counts what a run reached, so that a run that never reached a state
+// cannot pass for one that held it.
+type seen map[string]int
+
+func (w *world) note(format string, args ...any) {
+	w.log = append(w.log, fmt.Sprintf(format, args...))
+}
+
+func (w *world) history() string {
+	from := max(0, len(w.log)-15)
+	return "last steps:\n  " + strings.Join(w.log[from:], "\n  ")
+}
+
+func (s *ModelSuite) newWorld(seed uint64) *world {
+	s.T().Helper()
+	w := &world{t: s.W.NewTenant(s.T(), "Acme"), other: s.W.NewTenant(s.T(), "Other"), r: rand.New(rand.NewPCG(seed, seed^0x51ed))} //nolint:gosec // a test's generator
+	w.dry = s.W.DryRunAgent(s.T(), w.t)
+	w.answer.Store("done")
+
+	receiver := webhook.NewReceiver(testfix.Keys)
+	receiver.Handle = func(webhook.Received) (any, error) {
+		if w.answer.Load() == "refused" {
+			return nil, fmt.Errorf("%w: no", webhook.ErrRefused)
+		}
+		return map[string]any{"ok": true}, nil
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.calls.Add(1)
+		if w.answer.Load() == "fail" {
+			http.Error(rw, "down", http.StatusInternalServerError)
+			return
+		}
+		receiver.ServeHTTP(rw, r)
+	}))
+	s.T().Cleanup(server.Close)
+	defined, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
+		Key: "tickets.create", Description: "Open a ticket", Risk: mandates.RiskLow, MayExecute: true,
+		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
+		Connector: actions.ConnectorWebhook, Url: server.URL,
+	})
+	s.Require().NoError(err)
+	receiver.Trust(defined.ConnectorAudience, w.t.Id)
+	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, mandates.Input{
+		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
+		Condition: `payload.priority <= 3`,
+	})
+	s.Require().NoError(err)
+	w.mandateId = m.Id
+	return w
+}
+
+// pick chooses a proposal, preferring one the model says is in one of the
+// states, and any proposal when none is.
+func (w *world) pick(states ...string) *modelProposal {
+	var fit []*modelProposal
+	for _, p := range w.proposals {
+		for _, s := range states {
+			if p.status == s {
+				fit = append(fit, p)
+			}
+		}
+	}
+	if len(fit) == 0 || w.r.IntN(10) == 0 {
+		fit = w.proposals
+	}
+	if len(fit) == 0 {
+		return nil
+	}
+	return fit[w.r.IntN(len(fit))]
+}
+
+func (w *world) pickDelivery() *modelProposal {
+	var fit []*modelProposal
+	for _, p := range w.proposals {
+		if p.delivery != nil && (p.delivery.status == deliveries.StatusPending || w.r.IntN(5) == 0) {
+			fit = append(fit, p)
+		}
+	}
+	if len(fit) == 0 {
+		return nil
+	}
+	return fit[w.r.IntN(len(fit))]
+}
+
+func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
+	sequences, seed := testkit.RandomRun(s.T(), defaultModelSequences)
+	reached := seen{}
+	for sequence := range sequences {
+		// A sequence of its own, so that its tenants and receiver are
+		// cleaned up when it ends, not when the whole run does.
+		passed := s.Run(fmt.Sprintf("sequence %d", sequence), func() {
+			w := s.newWorld(seed + uint64(sequence)) //nolint:gosec // a sequence number
+			for step := range modelSteps {
+				s.step(w)
+				where := fmt.Sprintf("seed %d, sequence %d, step %d", seed, sequence, step)
+				s.check(w, where)
+				if step%10 == 9 {
+					s.chainVerifies(w, where)
+				}
+			}
+			s.chainVerifies(w, fmt.Sprintf("seed %d, sequence %d, at the end", seed, sequence))
+			for _, p := range w.proposals {
+				reached["proposal "+p.status]++
+				if p.delivery != nil {
+					reached["delivery "+p.delivery.status]++
+				}
+			}
+			if w.spent == modelBudget {
+				reached["budget spent"]++
+			}
+			for _, line := range w.log {
+				if strings.HasPrefix(line, "attack:") {
+					reached["attack"]++
+				}
+			}
+		})
+		if !passed {
+			return
+		}
+	}
+	s.T().Logf("reached: %v", reached)
+	if sequences >= defaultModelSequences {
+		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
+			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
+			"budget spent", "attack"} {
+			s.Require().Positive(reached[state], "the run never reached %s", state)
+		}
+	}
+}
+
+// step runs one operation and moves the model as the operation must.
+func (s *ModelSuite) step(w *world) {
+	ctx := context.Background()
+	switch op := w.r.IntN(100); {
+	case op < 22: // the agent proposes
+		priority := 1 + w.r.IntN(6)
+		dry := w.r.IntN(6) == 0
+		agent := w.t.Agent
+		if dry {
+			agent = w.dry.Agent
+		}
+		payload, _ := json.Marshal(map[string]any{"subject": "Ticket", "priority": priority})
+		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: "tickets.create", Title: "Ticket", Payload: payload})
+		s.Require().NoError(err, w.history())
+		w.note("propose priority %d (dry run %v) -> %s", priority, dry, p.Id)
+		// A dry run waits like any proposal until an execution looks at it.
+		s.Require().Equal(proposals.StatusPending, p.Status, w.history())
+		w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending})
+	case op < 40: // the system executes under the mandate
+		p := w.pick(proposals.StatusPending)
+		if p == nil {
+			return
+		}
+		err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
+		w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
+		s.Require().NoError(err, w.history())
+		allowed := p.status == proposals.StatusPending && !w.revoked && p.priority <= 3 && w.spent < modelBudget
+		switch {
+		case allowed && p.dryRun:
+			// What the mandate would have allowed is recorded, and that is
+			// all: nothing is spent, carried out or delivered.
+			p.status = proposals.StatusWouldAllow
+		case allowed:
+			p.status = proposals.StatusExecuted
+			p.delivery = &modelDelivery{status: deliveries.StatusPending}
+			w.spent++
+		}
+	case op < 52: // a person approves
+		p := w.pick(proposals.StatusPending)
+		if p == nil {
+			return
+		}
+		_, err := s.W.Kernel.Proposals.Approve(w.t.Reviewer, p.id, proposals.Decision{})
+		w.note("approve %s (%s) -> %v", p.id, p.status, err)
+		if p.status == proposals.StatusPending && !p.dryRun {
+			s.Require().NoError(err, w.history())
+			p.status = proposals.StatusApproved
+			p.delivery = &modelDelivery{status: deliveries.StatusPending}
+		} else {
+			s.Require().Error(err, w.history())
+		}
+	case op < 58: // a person rejects
+		p := w.pick(proposals.StatusPending)
+		if p == nil {
+			return
+		}
+		_, err := s.W.Kernel.Proposals.Reject(w.t.Reviewer, p.id, "no")
+		w.note("reject %s (%s) -> %v", p.id, p.status, err)
+		if p.status == proposals.StatusPending && !p.dryRun {
+			s.Require().NoError(err, w.history())
+			p.status = proposals.StatusRejected
+		} else {
+			s.Require().Error(err, w.history())
+		}
+	case op < 63: // the agent withdraws
+		p := w.pick(proposals.StatusPending)
+		if p == nil || p.dryRun {
+			return
+		}
+		_, err := s.W.Kernel.Proposals.Withdraw(w.t.Agent, p.id, "not needed")
+		w.note("withdraw %s (%s) -> %v", p.id, p.status, err)
+		if p.status == proposals.StatusPending {
+			s.Require().NoError(err, w.history())
+			p.status = proposals.StatusWithdrawn
+		} else {
+			s.Require().Error(err, w.history())
+		}
+	case op < 67: // a proposal's waiting time runs out, and the sweep comes
+		p := w.pick(proposals.StatusPending)
+		if p == nil || p.status != proposals.StatusPending || p.dryRun {
+			return
+		}
+		s.backdate(`UPDATE mandate.proposals SET expires_at = now() - interval '1 second' WHERE id = $1`, p.id)
+		_, err := s.W.Kernel.ExpireDue(w.t.System)
+		s.Require().NoError(err, w.history())
+		w.note("expire %s", p.id)
+		p.status = proposals.StatusExpired
+	case op < 69: // the owner revokes the mandate
+		err := s.W.Kernel.Mandates.Revoke(w.t.Owner, w.mandateId)
+		w.note("revoke the mandate (revoked already: %v) -> %v", w.revoked, err)
+		if w.revoked {
+			s.Require().Error(err, w.history())
+		} else {
+			s.Require().NoError(err, w.history())
+			w.revoked = true
+		}
+	case op < 82: // a worker sends a delivery
+		p := w.pickDelivery()
+		if p == nil {
+			return
+		}
+		answer := []string{"done", "done", "refused", "fail", "fail"}[w.r.IntN(5)]
+		w.answer.Store(answer)
+		calls := w.calls.Load()
+		err := s.W.Kernel.Deliveries.Deliver(ctx, w.t.Id, p.delivery.id, false)
+		w.note("deliver %s (%s) answering %s -> %v", p.delivery.id, p.delivery.status, answer, err)
+		if p.delivery.status != deliveries.StatusPending {
+			s.Require().NoError(err, w.history())
+			s.Require().Equal(calls, w.calls.Load(), "a finished delivery is not sent again; "+w.history())
+			return
+		}
+		s.Require().Equal(calls+1, w.calls.Load(), "a waiting delivery is sent once; "+w.history())
+		switch answer {
+		case "done":
+			s.Require().NoError(err, w.history())
+			p.delivery.status, p.delivery.possiblySent = deliveries.StatusDone, true
+		case "refused":
+			s.Require().NoError(err, w.history())
+			p.delivery.status, p.delivery.possiblySent = deliveries.StatusRefused, true
+		case "fail":
+			s.Require().Error(err, "a failed attempt is retried; "+w.history())
+			p.delivery.possiblySent = true
+		}
+	case op < 88: // a delivery's deadline passes, and the sweep finishes it
+		p := w.pickDelivery()
+		// Half the time, one that a failed attempt may have reached: it must
+		// end unknown, never not sent.
+		for _, q := range w.proposals {
+			if q.delivery != nil && q.delivery.status == deliveries.StatusPending && q.delivery.possiblySent && w.r.IntN(2) == 0 {
+				p = q
+				break
+			}
+		}
+		if p == nil || p.delivery.status != deliveries.StatusPending {
+			return
+		}
+		s.backdate(`UPDATE mandate.deliveries SET not_after = now() - interval '1 hour' WHERE id = $1`, p.delivery.id)
+		_, err := s.W.Kernel.FinishDue(w.t.System)
+		s.Require().NoError(err, w.history())
+		w.note("deadline of %s passes (possibly sent: %v)", p.delivery.id, p.delivery.possiblySent)
+		if p.delivery.possiblySent {
+			p.delivery.status = deliveries.StatusUnknown
+		} else {
+			p.delivery.status = deliveries.StatusNotSent
+		}
+	default: // something that must never work, straight at the database
+		s.attack(w)
+	}
+}
+
+// backdate moves a time by the owner with the triggers set aside, as a
+// test's stand-in for the clock.
+func (s *ModelSuite) backdate(statement string, id uuid.UUID) {
+	s.T().Helper()
+	tx, err := s.W.Pg.Owner.Begin(context.Background())
+	s.Require().NoError(err)
+	defer tx.Rollback(context.Background()) //nolint:errcheck
+	_, err = tx.Exec(context.Background(), `SET LOCAL session_replication_role = replica`)
+	s.Require().NoError(err)
+	_, err = tx.Exec(context.Background(), statement, id)
+	s.Require().NoError(err)
+	s.Require().NoError(tx.Commit(context.Background()))
+}
+
+// attack tries, as one of the scopes, a change no rule allows. It must be
+// refused or change nothing, whatever the service would have said.
+func (s *ModelSuite) attack(w *world) {
+	p := w.pick(proposals.StatusApproved, proposals.StatusExecuted, proposals.StatusRejected, proposals.StatusPending)
+	if p == nil {
+		return
+	}
+	type attempt struct {
+		name      string
+		scope     context.Context
+		statement string
+		id        uuid.UUID
+		table     string
+	}
+	attempts := []attempt{
+		{"the agent approves its own proposal", w.t.Agent, `UPDATE mandate.proposals SET status = 'approved', decided_at = now() WHERE id = $1`, p.id, "proposals"},
+		{"the system executes with no mandate behind it", w.t.System, `UPDATE mandate.proposals SET status = 'executed', decided_at = now() WHERE id = $1`, p.id, "proposals"},
+		{"the owner reopens a proposal", w.t.Owner, `UPDATE mandate.proposals SET status = 'pending', decided_at = NULL WHERE id = $1`, p.id, "proposals"},
+		{"the owner rewrites a payload", w.t.Owner, `UPDATE mandate.proposals SET payload = '{"subject":"x","priority":1}' WHERE id = $1`, p.id, "proposals"},
+		{"another tenant rejects it", w.other.Owner, `UPDATE mandate.proposals SET status = 'rejected', decided_at = now() WHERE id = $1`, p.id, "proposals"},
+		{"the owner raises the budget", w.t.Owner, `UPDATE mandate.mandates SET budget_count = 1000 WHERE id = $1`, w.mandateId, "mandates"},
+		{"the owner un-revokes the mandate", w.t.Owner, `UPDATE mandate.mandates SET revoked_at = NULL WHERE id = $1`, w.mandateId, "mandates"},
+		{"the owner deletes the last event", w.t.Owner, `DELETE FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1) AND seq = (SELECT max(seq) FROM mandate.events)`, p.id, "events"},
+	}
+	if p.delivery != nil && (p.delivery.possiblySent || p.delivery.status != deliveries.StatusPending) {
+		// The system may end a delivery never sent as not sent, such as one
+		// to an address it refuses. One that may have been sent, or that has
+		// ended, it may not.
+		attempts = append(attempts,
+			attempt{"the system calls a delivery that may have been sent never sent", w.t.System, `UPDATE mandate.deliveries SET status = 'not_sent', finished_at = now() WHERE id = $1`, p.delivery.id, "deliveries"})
+	}
+	if p.delivery != nil {
+		attempts = append(attempts,
+			attempt{"a person marks a delivery done", w.t.Reviewer, `UPDATE mandate.deliveries SET status = 'done', result = '{}', finished_at = now() WHERE id = $1`, p.delivery.id, "deliveries"},
+			attempt{"another tenant finishes a delivery", w.other.System, `UPDATE mandate.deliveries SET status = 'refused', finished_at = now() WHERE id = $1`, p.delivery.id, "deliveries"},
+		)
+	}
+	a := attempts[w.r.IntN(len(attempts))]
+	before := s.snapshot(a.table, a.id)
+	err := db.InTx(a.scope, s.W.Pg.App, func(tx pgx.Tx) error {
+		_, err := tx.Exec(a.scope, a.statement, a.id)
+		return err
+	})
+	after := s.snapshot(a.table, a.id)
+	w.note("attack: %s -> %v", a.name, err)
+	s.Require().Equal(before, after, "%s changed something: %v; %s", a.name, err, w.history())
+	// Refused by a rule, or hidden from the scope so that nothing changed.
+	// Any other error, such as a column that is not there, means the attack
+	// tested nothing.
+	if err != nil {
+		var pgErr *pgconn.PgError
+		s.Require().ErrorAs(err, &pgErr, "%s: %s", a.name, w.history())
+		s.Require().Contains(refusals, pgErr.Code, "%s failed for another reason than a rule: %v; %s", a.name, err, w.history())
+	}
+}
+
+// refusals are the codes the database refuses a forbidden change with: a
+// trigger's or a grant's refusal (insufficient_privilege, raise_exception)
+// and a check (check_violation).
+var refusals = []string{"42501", "P0001", "23514"}
+
+// snapshot is a row as the owner reads it, or a tenant's event count.
+func (s *ModelSuite) snapshot(table string, id uuid.UUID) string {
+	s.T().Helper()
+	var text string
+	query := `SELECT row_to_json(r)::text FROM mandate.` + table + ` r WHERE r.id = $1`
+	if table == "events" {
+		query = `SELECT count(*)::text || ':' || coalesce(max(seq), 0)::text FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1)`
+	}
+	err := s.W.Pg.Owner.QueryRow(context.Background(), query, id).Scan(&text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ""
+	}
+	s.Require().NoError(err)
+	return text
+}
+
+// check holds the database to the model, and to what must always hold.
+func (s *ModelSuite) check(w *world, where string) {
+	ctx := context.Background()
+	for _, mp := range w.proposals {
+		p, err := s.W.Kernel.Proposals.Get(w.t.Owner, mp.id)
+		s.Require().NoError(err, where)
+		s.Require().Equal(mp.status, p.Status, "%s: proposal %s; %s", where, mp.id, w.history())
+		s.Require().Equal(mp.dryRun, p.DryRun, "%s: proposal %s; %s", where, mp.id, w.history())
+		d, found, err := s.W.Kernel.Deliveries.Get(w.t.Owner, mp.id)
+		s.Require().NoError(err, where)
+		if mp.delivery == nil {
+			s.Require().False(found, "%s: a delivery without a decision to deliver (%s); %s", where, p.Status, w.history())
+			continue
+		}
+		s.Require().True(found, "%s: a decision without its delivery; %s", where, w.history())
+		if mp.delivery.id == uuid.Nil {
+			mp.delivery.id = d.Id
+		}
+		s.Require().Equal(mp.delivery.status, d.Status, "%s: delivery of %s; %s", where, mp.id, w.history())
+		s.Require().Equal(mp.delivery.possiblySent, d.PossiblySent(), "%s: whether delivery %s may have been sent; %s", where, d.Id, w.history())
+		if d.PossiblySent() {
+			s.Require().NotEqual(deliveries.StatusNotSent, d.Status, "%s: a delivery that may have been sent ends not sent; %s", where, w.history())
+		}
+	}
+	var spent int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,
+		`SELECT count(*) FROM mandate.proposals WHERE execution_basis->>'mandateId' = $1 AND status = 'executed'`, w.mandateId.String()).Scan(&spent))
+	s.Require().Equal(w.spent, spent, "%s: the mandate's spend; %s", where, w.history())
+	s.Require().LessOrEqual(spent, modelBudget, "%s: the mandate allowed more than its budget; %s", where, w.history())
+}
+
+func (s *ModelSuite) chainVerifies(w *world, where string) {
+	s.T().Helper()
+	for _, t := range []testfix.Tenant{w.t, w.other} {
+		s.Require().NoError(db.InTx(t.Owner, s.W.Pg.App, func(tx pgx.Tx) error {
+			_, err := events.Verify(t.Owner, tx)
+			return err
+		}), "%s: the log verifies; %s", where, w.history())
+	}
+}
