@@ -1,43 +1,21 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, Copy, KeyRound, Plus, Webhook } from "lucide-react";
+import { Bot, KeyRound, Plus, Webhook } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Badge, Card, EmptyState, ErrorState, Field, Input, SectionLabel, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
 import type { Action } from "@/gen/mandate/v1/actions_pb";
 import type { Agent, Token } from "@/gen/mandate/v1/agents_pb";
 import { api } from "@/lib/api";
-import { copyText } from "@/lib/clipboard";
 import { errorText } from "@/lib/errors";
 import { cn, singleClick, useFocusBack } from "@/lib/utils";
 import { durationLabel, formatDateTime, formatRelative, prettyJson, riskLabel, riskTone } from "@/lib/format";
 import { useSession } from "@/lib/session";
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = React.useState(false);
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      aria-label={label}
-      onClick={async () => {
-        if (await copyText(text)) {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 2000);
-        } else {
-          toast.error("Could not copy", { description: "Select the text and copy it yourself." });
-        }
-      }}
-    >
-      {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
-    </Button>
-  );
-}
 
 function Snippet({ title, text }: { title: string; text: string }) {
   return (

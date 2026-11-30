@@ -4,6 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Badge, Card, EmptyState, ErrorState, Field, Input, Skeleton, StaleNote } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
@@ -96,6 +97,9 @@ export function EvidencePage() {
               </>
             )}
           </div>
+          {chain.data?.ok && chain.data.head && session.tenant?.tenantId ? (
+            <KeptHead head={chain.data.head} tenantId={session.tenant.tenantId} chainFile={chainFile} />
+          ) : null}
           {/* A failed re-check keeps the last result, above all a broken one. */}
           {chain.isError && chain.data ? <StaleNote error={chain.error} className="basis-full" /> : null}
         </Card>
@@ -184,6 +188,34 @@ export function EvidencePage() {
         {list.length >= eventLimit ? (
           <p className="mt-2 text-[12px] text-muted">Showing the newest {eventLimit} events. Export the chain for all of them.</p>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The head to keep. Whoever owns the database could rebuild the chain so that
+ * it verifies again; a head kept where they cannot reach shows it, since a
+ * rebuilt chain does not hold it. The check runs without this server.
+ */
+function KeptHead({ head, tenantId, chainFile }: { head: string; tenantId: string; chainFile: string }) {
+  const command = `pgmandate verify-export -tenant ${tenantId} -file ${chainFile} -head ${head}`;
+  return (
+    <div className="min-w-0 basis-full border-t border-border pt-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="label-mono text-[11px] text-muted">Head</span>
+        <code className="min-w-0 wrap-anywhere font-mono text-[12px]">{head}</code>
+        <CopyButton text={head} label="Copy the head" />
+      </div>
+      <p className="mt-1.5 text-muted">
+        Keep it somewhere the owner of this server's database cannot reach, such as a ticket or another account's storage. Later, an export
+        shows the chain was not rebuilt up to it:
+      </p>
+      <div className="mt-1.5 flex items-center gap-2">
+        <pre className="min-w-0 flex-1 overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+          {command}
+        </pre>
+        <CopyButton text={command} label="Copy the command" />
       </div>
     </div>
   );

@@ -263,10 +263,15 @@ func (*VerifyChainRequest) Descriptor() ([]byte, []int) {
 }
 
 type VerifyChainResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	Events        int64                  `protobuf:"varint,2,opt,name=events,proto3" json:"events,omitempty"`
-	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Ok     bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Events int64                  `protobuf:"varint,2,opt,name=events,proto3" json:"events,omitempty"`
+	Error  string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// The head to keep outside the database, seq:hash: the last event's
+	// sequence number and hash. `pgmandate verify -head` and `verify-export
+	// -head` check later that the chain still holds it. Empty when the chain
+	// is empty or does not verify.
+	Head          string `protobuf:"bytes,4,opt,name=head,proto3" json:"head,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -318,6 +323,13 @@ func (x *VerifyChainResponse) GetEvents() int64 {
 func (x *VerifyChainResponse) GetError() string {
 	if x != nil {
 		return x.Error
+	}
+	return ""
+}
+
+func (x *VerifyChainResponse) GetHead() string {
+	if x != nil {
+		return x.Head
 	}
 	return ""
 }
@@ -508,11 +520,12 @@ const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"?\n" +
 	"\x12ListEventsResponse\x12)\n" +
 	"\x06events\x18\x01 \x03(\v2\x11.mandate.v1.EventR\x06events\"\x14\n" +
-	"\x12VerifyChainRequest\"S\n" +
+	"\x12VerifyChainRequest\"g\n" +
 	"\x13VerifyChainResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06events\x18\x02 \x01(\x03R\x06events\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12\x12\n" +
+	"\x04head\x18\x04 \x01(\tR\x04head\"\x14\n" +
 	"\x12ExportChainRequest\"+\n" +
 	"\x13ExportChainResponse\x12\x14\n" +
 	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"\x18\n" +

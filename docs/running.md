@@ -123,6 +123,20 @@ RDS, Aurora, Cloud SQL, AlloyDB, Azure, Supabase and Neon give you an admin role
 
 `migrate`, and `serve` when it starts, refuse to go on when `mandate_app` could get past the rules: when it may set `session_replication_role`, or is, or through membership can act as, a role that is a superuser, bypasses row level security, creates roles, replicates, is the service's admin (`rds_superuser`, `cloudsqlsuperuser`, `azure_pg_admin` and the like), is one of Postgres's own roles with the server's files or every table (`pg_execute_server_program`, `pg_read_all_data` and the like), or owns pgmandate's schemas or tables, or may truncate or add triggers to them (as `GRANT ALL ON ALL TABLES` allows). The error says which. Each of these gets past row level security or the append-only guard, and a role a DBA set up for convenience often has one. `migrate` also warns when the role may create objects in the schema `public`.
 
+### Keeping the log's head
+
+Whoever owns the database can rebuild a tenant's log so that it verifies again. What they cannot rebuild is a hash kept somewhere they cannot reach. `verify` prints the head of the chain, as a sequence number and its hash:
+
+    $ pgmandate verify -tenant ID
+    chain intact: 1234 events, head 1234:9f3a…
+
+The Evidence page in the web app shows the same head, with a button to copy it. Keep the head, `1234:9f3a…`, with the tenant's id, somewhere else, such as another account's storage, a ticket or an email, every day or after the decisions that matter. Later, pass it back, with the server's database or with an export:
+
+    $ pgmandate verify -tenant ID -head 1234:9f3a…
+    $ pgmandate verify-export -tenant ID -file chain.jsonl -head 1234:9f3a…
+
+The chain must still have that hash at that sequence number, however far it has grown since. A chain changed before that point and rebuilt, or cut short before it, fails. `-head` can be repeated. A head checked against another tenant's chain fails the same way, so keep each head with its tenant. It shows that the log up to a kept head was not rebuilt; it says nothing of events after the last head kept.
+
 ## Building the image yourself
 
 The quickstart pulls the published image. To try a change of your own in it, build it from the clone instead:

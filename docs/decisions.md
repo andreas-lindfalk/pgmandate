@@ -2,6 +2,16 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: a head kept outside the database
+
+The threat model said to keep the log's latest hash somewhere the database owner cannot reach, and pgmandate gave no way to do either half: `verify` did not print it, and nothing checked a chain against one kept.
+
+- **`verify` and `verify-export` print the head** as `seq:hash`, the last event's sequence number and hash. The Evidence page shows it too, with a copy button and the command that checks an export against it.
+- **The check runs without the server.** The page shows the head to keep; it does not take one back to check. A check the server makes is only as good as the server, and the point of a kept head is a check that does not depend on it.
+- **`-head seq:hash` checks a head kept earlier.** The event at that sequence number must still have that hash. The check is by position, since the chain grows after a head is kept. A chain rebuilt from before it, or cut short before it, fails with `ErrHeadNotHeld`; a broken chain is still `ErrBroken`, at its first broken event. Two kept heads at one position with different hashes are a mistake in what was kept, and are refused as such.
+- **Where heads are kept is the operator's.** pgmandate does not publish or sign them yet. A head kept in a ticket or another account's storage needs no key and no service. A receipt from a transparency service, on the roadmap, adds a third party's word for when a head existed; it comes when someone asks for it.
+- It came from an outside review of the project.
+
 ## 2026-11-30: a model, an upgrade with rows, and numbers for the lock
 
 The evidence track's next three items, none of which adds a feature.
