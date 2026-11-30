@@ -178,13 +178,13 @@ pgmandate means something only when these hold. The software cannot make them ho
 
 ## Piloting it
 
-**Pilot on 0.1.4 or later.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. 0.1.3 and 0.1.4 bring what a pilot needs:
+**Pilot on 0.1.5 or later.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. 0.1.3 to 0.1.5 bring what a pilot needs:
 - a Docker-only quickstart
 - setup on managed Postgres without a superuser
 - proposal expiry
 - a dry run, so a team can start before it takes the agent's credential away
 - fields a reviewer can read, and a verdict on every proposal, a dry run's included, so a dry run's record says what people would have done
-- for a dry run that evaluates past cases: an agent set to only propose, and actions defined before they are connected
+- for a dry run that evaluates past cases: an agent set to only propose, actions defined before they are connected, and an export of every dry run with its verdict, the payload a person would have approved, who wrote it and why it waited
 - a delivery contract that receivers are written against once
 
 **What a team does:**
@@ -337,7 +337,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.1.4. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
+Version 0.1.5. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
 
 - No production users.
 - No external security review.
