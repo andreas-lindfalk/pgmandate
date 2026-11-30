@@ -288,6 +288,8 @@ func (k *Kernel) merge(defined actions.Action, code Action, hasCode bool) (Actio
 		if hasCode {
 			action.Apply, action.Assess = code.Apply, code.Assess
 		}
+	case actions.ConnectorNone:
+		action.NotConnected = true
 	}
 	return action, true, nil
 }
@@ -317,7 +319,7 @@ func (k *Kernel) ListActions(ctx context.Context) ([]Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		if action.Applicable() {
+		if action.Proposable() {
 			result = append(result, action)
 		}
 	}
@@ -462,7 +464,7 @@ func (k *Kernel) WaitReasons(ctx context.Context, list []Proposal) (map[uuid.UUI
 	}
 	actionsByKey := map[string]lookup{}
 	for _, p := range list {
-		if _, recorded := reasons[p.Id]; recorded || p.Status != proposals.StatusPending {
+		if p.Status != proposals.StatusPending {
 			continue
 		}
 		known, cached := actionsByKey[p.Action]
@@ -474,7 +476,15 @@ func (k *Kernel) WaitReasons(ctx context.Context, list []Proposal) (map[uuid.UUI
 			known = lookup{action, found}
 			actionsByKey[p.Action] = known
 		}
-		reasons[p.Id] = proposals.WaitReason(known.action, known.found, p)
+		// An action disconnected since says more than what an execution
+		// recorded before: a person can now only reject.
+		if known.found && known.action.NotConnected && !p.DryRun {
+			reasons[p.Id] = proposals.SkipNotConnected
+			continue
+		}
+		if _, recorded := reasons[p.Id]; !recorded {
+			reasons[p.Id] = proposals.WaitReason(known.action, known.found, p)
+		}
 	}
 	return reasons, nil
 }

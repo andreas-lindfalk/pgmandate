@@ -2,6 +2,16 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: dry runs for an evaluation
+
+The first plan for a pre-pilot, which replays past cases through an agent in a dry run, found three gaps. None blocked it, and each had a workaround; each is generic, so they are fixed here ([design-reviewing.md](design-reviewing.md#dry-runs-for-an-evaluation)).
+
+- **An agent that only proposes.** A dry run assumed the agent acts itself, and told it to, once. An agent replaying past cases must never act. An owner now sets, per agent, whether in a dry run it acts itself or only proposes. Setting it on a live agent is refused, since it would do nothing. It is a setting beside the mode, not a third mode: a third mode would have touched every rule that reads the mode, and the setting changes only what the agent is told. The threat model says what that is worth: an instruction, not a rule. Every later answer about a dry run now uses one wording that holds for both, and the MCP server's instructions no longer give every dry-run agent a standing order to act: it does what the answer that made the dry run says.
+- **An action not connected yet.** A mandate judged only an action that could be carried out, so learning what a rule would allow before a receiver existed needed a placeholder webhook, which then had to be remembered before going live. The connector `none` says what is meant. The service and the database refuse a live proposal of it, and an approval or an execution of one left waiting. A new skip code, `action_not_connected`, says why such a proposal waits.
+- **Times in the export.** `proposedAt` and `verdictAt`, so how long a proposal waited for its verdict can be read; that includes the time nobody looked at it.
+
+Left for after the pre-pilot, where it can show whether they matter: a record of an agent that looked and proposed nothing, the edited payload of a dry run's edit, and conditions that compare with now.
+
 ## 2026-11-30: fields a reviewer can read, and verdicts
 
 The first two items of the pilot's dry run ([design-reviewing.md](design-reviewing.md)).

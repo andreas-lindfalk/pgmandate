@@ -33,6 +33,9 @@ message Action {
   // The payload schema as JSON text, empty for none. A webhook action
   // always has one.
   string schema_json = 7;
+  // webhook, builtin, or none: defined before it is connected. Only a dry
+  // run proposes an action that is not connected, and nothing of it is
+  // approved or carried out.
   string connector = 8;
   string connector_url = 9;
   // Who a webhook's deliveries are for: the receiver is configured with
@@ -85,6 +88,7 @@ message DefineActionRequest {
   bool may_execute = 5;
   // Required when the connector is webhook.
   string schema_json = 6;
+  // webhook, builtin or none (not connected yet: no URL).
   string connector = 7;
   string connector_url = 8;
   string department = 10;

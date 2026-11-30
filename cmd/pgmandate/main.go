@@ -80,13 +80,15 @@ The commands below act on the database directly, as the person named with -as. R
   pgmandate person remove -tenant ID -as EMAIL -person ID
   pgmandate sign-in-link -tenant ID -email EMAIL       a single-use link that signs that person in, for 15 minutes:
                                                        the way back in when there is no sign-in provider
-  pgmandate agent create -tenant ID -as EMAIL -name NAME [-mode dry_run|live] [-department D] [-days 90]
+  pgmandate agent create -tenant ID -as EMAIL -name NAME [-mode dry_run|live] [-only-proposes] [-department D] [-days 90]
                           prints the token once. A new agent is in dry run unless -mode live: what it
                           proposes is recorded, never carried out, while it acts with its own credential.
-  pgmandate agent mode -tenant ID -as EMAIL -agent ID -mode live|dry_run
+                          -only-proposes: in a dry run it is told to do nothing more, as in an evaluation.
+  pgmandate agent mode -tenant ID -as EMAIL -agent ID -mode live|dry_run [-only-proposes=true|false]
   pgmandate agent revoke -tenant ID -as EMAIL -agent ID
   pgmandate action define -tenant ID -as EMAIL -key a.b [-risk low|medium|high] [-may-execute]
-                          [-connector webhook|builtin] [-url http(s)://...] [-schema '{...}' | -schema-file f.json]
+                          [-connector webhook|builtin|none] [-url http(s)://...] [-schema '{...}' | -schema-file f.json]
+                          (none: defined before it is connected; only dry runs propose it)
                           [-wait 168h] [-deliver-within 1h]
                           [-fields '[{"path":"order.id","label":"Order","link":"https://shop.example/orders/{value}"}]']
                           (-fields replaces the fields a reviewer is shown; left out, they are kept)
@@ -755,9 +757,12 @@ func receiverKeys(ctx context.Context, list, url string) (sign.KeySet, error) {
 }
 
 // modeText says what an agent's mode means.
-func modeText(mode string) string {
-	if mode == agents.ModeLive {
+func modeText(a agents.Agent) string {
+	switch {
+	case a.Mode == agents.ModeLive:
 		return "live: what it proposes is carried out once allowed"
+	case a.OnlyProposes:
+		return "in dry run, only proposing: what it proposes is recorded and never carried out, and it is told to do nothing more"
 	}
 	return "in dry run: what it proposes is recorded and never carried out, while it acts with its own credential"
 }
@@ -951,7 +956,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	wait := flags.Duration("wait", actions.DefaultWaitLimit, "how long a proposal waits for a decision before it expires")
 	deliverWithin := flags.Duration("deliver-within", actions.DefaultDeliverWithin, "how long after a decision its delivery may be carried out")
 	mayExecute := flags.Bool("may-execute", false, "a mandate may let it run without a person")
-	connector := flags.String("connector", actions.ConnectorWebhook, "webhook or builtin")
+	connector := flags.String("connector", actions.ConnectorWebhook, "webhook, builtin, or none: defined before it is connected")
+	onlyProposes := flags.Bool("only-proposes", false, "for agent create and agent mode: in a dry run, the agent is told to do nothing more, as in an evaluation")
 	url := flags.String("url", "", "webhook url")
 	schemaText := flags.String("schema", "", "payload schema, JSON")
 	schemaFile := flags.String("schema-file", "", "payload schema file")
@@ -1000,6 +1006,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		commands []string
 	}{
 		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}},
+		{"only-proposes", []string{"agent create", "agent mode"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
 			return fmt.Errorf("%s: -%s is for %s", command, only.flag, strings.Join(only.commands, " and "))
@@ -1109,7 +1116,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if *days < 1 || *days > agents.MaxTokenDays {
 			return fmt.Errorf("-days is 1 to %d: how long the agent's token is valid", agents.MaxTokenDays)
 		}
-		a, err := kernel.Agents.Create(scoped, *name, *department, *mode)
+		a, err := kernel.Agents.CreateWith(scoped, agents.NewAgent{Name: *name, Department: *department, Mode: *mode, OnlyProposes: *onlyProposes})
 		if err != nil {
 			return err
 		}
@@ -1117,17 +1124,21 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "agent %s (%s), %s\ntoken %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", a.Id, a.Name, modeText(a.Mode), secret, strings.TrimSuffix(cfg.publicUrl, "/"))
+		fmt.Fprintf(out, "agent %s (%s), %s\ntoken %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", a.Id, a.Name, modeText(a), secret, strings.TrimSuffix(cfg.publicUrl, "/"))
 	case "agent mode":
 		id, err := uuid.Parse(*agentId)
 		if err != nil {
 			return errors.New("-agent must be an agent id")
 		}
-		a, err := kernel.Agents.SetMode(scoped, id, *mode)
+		var only *bool
+		if given["only-proposes"] {
+			only = onlyProposes
+		}
+		a, err := kernel.Agents.SetModeWith(scoped, id, *mode, only)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "agent %s, %s\n", a.Id, modeText(a.Mode))
+		fmt.Fprintf(out, "agent %s, %s\n", a.Id, modeText(a))
 	case "agent revoke":
 		id, err := uuid.Parse(*agentId)
 		if err != nil {

@@ -68,6 +68,14 @@ The list is short on purpose: a reason is for a program to count, and the note i
 - The agent reads the reason on its rejected proposals, and its verdicts on its dry runs. An agent can then tell "wrong amount" from "not our policy". These are new fields within the same contract version; nothing changes meaning.
 - *Export decisions* carries each proposal's verdict and reason. Asked to (`export -dry-runs`, or `include_dry_runs`), it also holds the dry runs a mandate would have allowed or a person gave a verdict on, marked `dryRun`, so a dry run's record can be read as a labelled set. They are left out unless asked for, so a reader that looks only at `outcome` never takes a dry run for a decision.
 
+## Dry runs for an evaluation
+
+A dry run was made for a team starting out: the agent keeps its credential, proposes what it is about to do, and does it itself. An evaluation replays past cases through an agent that must never act, and asks two things of a dry run: what a person would have said, and what a rule would have allowed, before any receiver exists. Three changes serve it.
+
+- **An agent that only proposes.** An owner sets, per agent, whether in a dry run it *acts itself* (the default, as before) or *only proposes*. The answer that makes a dry run tells the first to do the work itself, once, and the second that nothing is carried out and nothing more is to be done. The MCP server's instructions say the same: in a dry run, the agent does only what that answer's next says. Every later answer about a dry run says only that nothing was carried out and that nothing is to be done because of it, which holds for both. The setting changes what the agent is told, never what the database allows: a dry run stays a dry run.
+- **An action not connected yet.** An action's connector may be *none*: defined, with its schema, risk and fields, and no receiver. A dry run of it is judged as any other, so a mandate may say it *would allow* it. A live proposal of it is refused, and a waiting one cannot be approved or carried out, by the service and by the database: nothing could carry it out. Its dry runs are held to its risk as a webhook action's are. A delivery still waiting when a webhook action is disconnected ends unsent if it is attempted while the action is not connected, and goes to the new webhook if the action is connected again first; the web app warns of it. Connecting it later is defining it again with a webhook.
+- **Times in the export.** Each line of the decisions export carries when it was proposed (`proposedAt`) and when its verdict was recorded (`verdictAt`), so how long each waited for a verdict can be read. That is not the time a person spent on it: a proposal waits unseen too.
+
 ## Not in this note
 
 - Trying a draft mandate against the record, and a mandate's states: the next item, built on the verdicts this one records.

@@ -556,6 +556,8 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const raisedToHigh = p.risk !== "high" && approvalRisk === "high";
   const needsConfirm = approvalRisk === "high" || confirmAsked;
   const actionGone = pending && !p.approvalRisk;
+  // An action not connected yet: nothing could carry an approval out.
+  const notConnected = pending && action?.connector === "none";
   const decision = one.data.history.find((e) =>
     ["proposal.approved", "proposal.rejected", "proposal.withdrawn", "proposal.expired", "proposal.dismissed"].includes(e.type),
   );
@@ -683,6 +685,8 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           <p className="text-[14px]">
             {dry
               ? "Nowhere: a dry run is never carried out by pgmandate."
+              : notConnected
+              ? "Nowhere yet: the action is not connected to any system, so this can only be rejected."
               : actionGone
               ? "The action has been removed, so this can only be rejected."
               : action?.connector === "webhook" && action.connectorUrl
@@ -695,7 +699,8 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
       <div>
         <div className="mb-2 flex items-center justify-between">
           <p className="label-mono text-[12px] text-muted">Payload</p>
-          {pending && !dry ? (
+          {/* An edit belongs to an approval: none is offered where none is possible. */}
+          {pending && !dry && !actionGone && !notConnected ? (
             <Button
               variant="ghost"
               size="sm"
@@ -809,7 +814,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             </label>
           ) : null}
           <div className="flex gap-2">
-            {actionGone ? null : (
+            {actionGone || notConnected ? null : (
               <Button variant="success" onClick={() => approve.mutate()} loading={approve.isPending} disabled={(needsConfirm && !confirm) || !!payloadError}
                 aria-describedby={payloadError ? "payload-hint" : undefined}
               >

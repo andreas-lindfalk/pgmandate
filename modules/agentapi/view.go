@@ -107,8 +107,14 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 // a second time.
 const DryRunNext = "This is a dry run: pgmandate carries nothing of it out, and nobody decides it. Do not wait for it. Do it yourself with your own credential, once, as you would have. Your proposals become real only when an owner makes you live, and then answers say dryRun false."
 
-// dryRunReadNext is what every other answer about a dry run says.
-const dryRunReadNext = "This was a dry run: pgmandate carried nothing of it out. What you did about it with your own credential when you proposed it stands; do not do it again because of this answer."
+// DryRunOnlyProposesNext is what an agent that only proposes, as in an
+// evaluation, is told in the answer that made a dry run: nothing is carried
+// out, by anyone.
+const DryRunOnlyProposesNext = "This is a dry run: pgmandate carries nothing of it out, and you must not either. Do nothing more for it: do not carry it out with any other tool, and do not wait for it. Go on with your next task."
+
+// dryRunReadNext is what every other answer about a dry run says. It holds
+// whether the agent acted itself when it proposed or only proposes.
+const dryRunReadNext = "This was a dry run: pgmandate carried nothing of it out. Do nothing because of this answer; whatever was right to do about it was said when you proposed it."
 
 // wouldHave is what a person would have done, in words.
 var wouldHave = map[string]string{
@@ -187,6 +193,8 @@ func explain(reason string) string {
 		return "the execution failed before the action ran"
 	case proposals.SkipNotExecutable:
 		return "this action is never carried out without a person"
+	case proposals.SkipNotConnected:
+		return "the action is not connected to any system yet, so nothing could carry this out; a person can only reject it"
 	case proposals.SkipActionChanged:
 		return "the action's risk was raised since you proposed it, so a person must look at it"
 	case proposals.SkipPayloadInvalid:

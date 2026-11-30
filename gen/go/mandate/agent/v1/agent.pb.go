@@ -1085,9 +1085,9 @@ type Proposal struct {
 	// Why a waiting proposal waits for a person, as a code: what the last
 	// execution attempt recorded, or what rules out executing it. One of
 	// no_mandate, risk_above_mandate, budget_spent, condition_not_met,
-	// flagged, action_not_executable, action_changed, payload_invalid,
-	// agent_revoked, action_failed, execution_failed or action_removed, or
-	// refused_ followed by the database's error code, as in
+	// flagged, action_not_executable, action_not_connected, action_changed,
+	// payload_invalid, agent_revoked, action_failed, execution_failed or
+	// action_removed, or refused_ followed by the database's error code, as in
 	// refused_permission_denied. Codes may be added: handle one you do not
 	// know as "waits for a person".
 	Skipped string `protobuf:"bytes,14,opt,name=skipped,proto3" json:"skipped,omitempty"`
@@ -1104,8 +1104,9 @@ type Proposal struct {
 	ResultJson  string `protobuf:"bytes,19,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
 	RefusalJson string `protobuf:"bytes,20,opt,name=refusal_json,json=refusalJson,proto3" json:"refusal_json,omitempty"`
 	// Made while the agent was in dry run. pgmandate carries nothing of it
-	// out: act with your own credential only when this is true. Always
-	// there, false included.
+	// out. Act with your own credential only when this is true, and only as
+	// the next of the answer that made it says: an agent set to only propose
+	// is told to do nothing. Always there, false included.
 	DryRun *bool `protobuf:"varint,21,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
 	// Why a person rejected it, or on a dry run why they would have edited
 	// or rejected it: one of wrong_facts, wrong_amount, wrong_action,

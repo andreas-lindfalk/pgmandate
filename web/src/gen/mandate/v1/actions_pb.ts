@@ -60,6 +60,10 @@ export type Action = Message<"mandate.v1.Action"> & {
   schemaJson: string;
 
   /**
+   * webhook, builtin, or none: defined before it is connected. Only a dry
+   * run proposes an action that is not connected, and nothing of it is
+   * approved or carried out.
+   *
    * @generated from field: string connector = 8;
    */
   connector: string;
@@ -242,6 +246,8 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
   schemaJson: string;
 
   /**
+   * webhook, builtin or none (not connected yet: no URL).
+   *
    * @generated from field: string connector = 7;
    */
   connector: string;

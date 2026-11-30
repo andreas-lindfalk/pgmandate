@@ -131,10 +131,16 @@ function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean
     onError: (error) => toast.error("Could not set the limits", { description: errorText(error) }),
   });
   const setMode = useMutation({
-    mutationFn: (mode: string) => api.agents.setAgentMode({ id: agent.id, mode }),
+    mutationFn: ({ mode, onlyProposes }: { mode: string; onlyProposes?: boolean }) => api.agents.setAgentMode({ id: agent.id, mode, onlyProposes }),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: ["agents"] });
-      toast.success(response.agent?.mode === "live" ? `${agent.name} is live` : `${agent.name} is in dry run`);
+      toast.success(
+        response.agent?.mode === "live"
+          ? `${agent.name} is live`
+          : response.agent?.onlyProposes
+            ? `${agent.name} is in dry run, only proposing`
+            : `${agent.name} is in dry run`,
+      );
     },
     onError: (error) => toast.error("Could not change the mode", { description: errorText(error) }),
   });
@@ -147,20 +153,30 @@ function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean
         <p className="font-medium">{agent.name}</p>
         {agent.department ? <Badge tone="neutral">{agent.department}</Badge> : null}
         {!live ? <Badge tone="neutral">revoked</Badge> : dryRun ? <Badge tone="accent">dry run</Badge> : <Badge tone="success">live</Badge>}
+        {live && dryRun && agent.onlyProposes ? <Badge tone="neutral">only proposes</Badge> : null}
         <span className="ml-auto text-[12px] text-muted">since {formatDateTime(agent.createdAt)}</span>
       </div>
       <p className="mt-1 font-mono text-[11px] text-muted">{agent.id}</p>
       {live ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
           <span>
-            {dryRun
-              ? "In dry run: what it proposes is recorded and never carried out, while it acts with its own credential."
-              : "Live: what it proposes is carried out once a person or a mandate allows it."}
+            {!dryRun
+              ? "Live: what it proposes is carried out once a person or a mandate allows it."
+              : agent.onlyProposes
+                ? "In dry run, only proposing: what it proposes is recorded and never carried out, and it is told to do nothing more, as in an evaluation."
+                : "In dry run: what it proposes is recorded and never carried out, while it acts with its own credential."}
           </span>
           {isOwner ? (
-            <Button variant="ghost" size="sm" onClick={() => setMode.mutate(dryRun ? "live" : "dry_run")} loading={setMode.isPending}>
-              {dryRun ? "Make live" : "Back to dry run"}
-            </Button>
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setMode.mutate({ mode: dryRun ? "live" : "dry_run" })} loading={setMode.isPending}>
+                {dryRun ? "Make live" : "Back to dry run"}
+              </Button>
+              {dryRun ? (
+                <Button variant="ghost" size="sm" onClick={() => setMode.mutate({ mode: "dry_run", onlyProposes: !agent.onlyProposes })} loading={setMode.isPending}>
+                  {agent.onlyProposes ? "Let it act itself" : "Only propose"}
+                </Button>
+              ) : null}
+            </>
           ) : null}
         </div>
       ) : null}
@@ -298,12 +314,15 @@ function NewAgent({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = React.useState("");
   const [department, setDepartment] = React.useState("");
   const [live, setLive] = React.useState(false);
+  const [onlyProposes, setOnlyProposes] = React.useState(false);
   const create = useMutation({
-    mutationFn: () => api.agents.createAgent({ name: name.trim(), department: department.trim(), mode: live ? "live" : "dry_run" }),
+    mutationFn: () =>
+      api.agents.createAgent({ name: name.trim(), department: department.trim(), mode: live ? "live" : "dry_run", onlyProposes: !live && onlyProposes }),
     onSuccess: () => {
       setName("");
       setDepartment("");
       setLive(false);
+      setOnlyProposes(false);
       onCreated();
     },
     onError: (error) => toast.error("Could not register", { description: errorText(error) }),
@@ -343,6 +362,13 @@ function NewAgent({ onCreated }: { onCreated: () => void }) {
           <span>
             Live from the start. Without it the agent starts in dry run: it keeps its own credential, and pgmandate only records what it proposes,
             until you make it live.
+          </span>
+        </label>
+        <label className={cn("flex items-start gap-2 text-[13px] sm:col-span-3", live && "text-muted")}>
+          <input type="checkbox" className="mt-0.5" checked={!live && onlyProposes} disabled={live} onChange={(e) => setOnlyProposes(e.target.checked)} />
+          <span>
+            Only proposes, as in an evaluation. In its dry run the agent is told that nothing is carried out and to do nothing more, instead of doing
+            the work itself.
           </span>
         </label>
       </form>
@@ -455,7 +481,8 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
       return "Not valid JSON.";
     }
   })();
-  const highWebhook = connector === "webhook" && risk === "high";
+  // A high risk action defined as data is never one a mandate may allow.
+  const highWebhook = connector !== "builtin" && risk === "high";
   // A time of 0 seconds, as an empty field would give, reads to the server as
   // "not given" and is replaced by its default, so a save waits for both times.
   const seconds = (value: string, unit: number) => (value.trim() === "" ? NaN : Math.round(Number(value) * unit));
@@ -570,11 +597,20 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
                   id="action-connector"
                   value={connector}
                   onValueChange={setConnector}
-                  options={[{ value: "webhook", label: "Webhook (signed delivery)" }].concat(
+                  options={[
+                    { value: "webhook", label: "Webhook (signed delivery)" },
+                    { value: "none", label: "Not connected yet (dry runs only)" },
+                  ].concat(
                     allowBuiltin || connector === "builtin" ? [{ value: "builtin", label: "Built-in code of this server" }] : [],
                   )}
                 />
               </Field>
+              {connector === "none" ? (
+                <p className="-mt-2 text-[12px] text-muted">
+                  Only an agent in dry run may propose it, and what a mandate would allow is recorded. Nothing of it is approved or carried out until you
+                  define it again with a webhook.
+                </p>
+              ) : null}
               {connector === "webhook" ? (
                 <Field label="Webhook URL" htmlFor="action-url">
                   <Input id="action-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://helpdesk.example/hooks/mandate" />
@@ -607,6 +643,13 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             </div>
           </div>
           <FieldsEditor fields={fields} onChange={setFields} />
+          {existing?.connector === "webhook" && connector === "none" ? (
+            <p className="text-[13px] text-danger-ink">
+              Not connected, every live proposal of it that waits can only be rejected. A decision still waiting to be delivered ends without being sent
+              (or unknown, if an attempt may have reached the receiver) when it is tried while the action is not connected; connected again first, it goes
+              to the new webhook.
+            </p>
+          ) : null}
           {existing?.connector === "webhook" && connector === "webhook" && url.trim() !== existing.connectorUrl ? (
             <p className="text-[13px] text-muted">
               A new URL gives the action a new audience: the receiver at the old one accepts nothing more, and the new one must be told the new audience.
@@ -651,6 +694,7 @@ function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Actio
         <Badge tone="neutral">waits up to {durationLabel(action.waitSeconds)}</Badge>
         <Badge tone={action.mayExecute ? "success" : "neutral"}>{action.mayExecute ? "can be delegated" : "a person always decides"}</Badge>
         {action.builtinOnly ? <Badge tone="neutral">built in</Badge> : null}
+        {action.connector === "none" ? <Badge tone="neutral">not connected</Badge> : null}
         {action.removedAt ? <Badge tone="neutral">removed</Badge> : null}
         {isOwner && !action.removedAt ? (
           <div className="ml-auto flex gap-1">
@@ -676,7 +720,7 @@ function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Actio
       {action.description ? <p className="mt-1 text-[13.5px]">{action.description}</p> : null}
       <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-muted">
         <Webhook className="size-3.5" aria-hidden />
-        {action.connector === "webhook" ? action.connectorUrl : "builtin code"}
+        {action.connector === "webhook" ? action.connectorUrl : action.connector === "none" ? "not connected yet: dry runs only" : "builtin code"}
         {action.department ? ` · ${action.department}` : ""}
       </p>
       {action.audience ? (

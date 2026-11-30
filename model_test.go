@@ -42,6 +42,8 @@ import (
 //   - a dry run is never carried out and never delivered;
 //   - a person's decision, or their view of a dry run, has one verdict that
 //     agrees with it, and nothing else has one;
+//   - while the action is not connected, nothing live of it is proposed,
+//     approved or carried out, and a delivery still waiting ends unsent;
 //   - the log verifies.
 //
 // Operations run one at a time; the tests of races are elsewhere. A longer
@@ -95,8 +97,14 @@ type world struct {
 	answer atomic.Value
 	// calls counts the requests that reach the receiver's address.
 	calls atomic.Int32
-	r     *rand.Rand
-	log   []string
+	// receiver and url are the action's webhook while it is connected.
+	receiver  *webhook.Receiver
+	url       string
+	connected bool
+	// disconnected counts the times the owner disconnected the action.
+	disconnected int
+	r            *rand.Rand
+	log          []string
 }
 
 // seen counts what a run reached, so that a run that never reached a state
@@ -134,13 +142,8 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 		receiver.ServeHTTP(rw, r)
 	}))
 	s.T().Cleanup(server.Close)
-	defined, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
-		Key: "tickets.create", Description: "Open a ticket", Risk: mandates.RiskLow, MayExecute: true,
-		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
-		Connector: actions.ConnectorWebhook, Url: server.URL,
-	})
-	s.Require().NoError(err)
-	receiver.Trust(defined.ConnectorAudience, w.t.Id)
+	w.receiver, w.url = receiver, server.URL
+	s.connect(w, true)
 	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, mandates.Input{
 		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
 		Condition: `payload.priority <= 3`,
@@ -148,6 +151,27 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	s.Require().NoError(err)
 	w.mandateId = m.Id
 	return w
+}
+
+// connect defines the action with its webhook, or as not connected.
+func (s *ModelSuite) connect(w *world, connected bool) {
+	s.T().Helper()
+	input := actions.Input{
+		Key: "tickets.create", Description: "Open a ticket", Risk: mandates.RiskLow, MayExecute: true,
+		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
+		Connector: actions.ConnectorNone,
+	}
+	if connected {
+		input.Connector, input.Url = actions.ConnectorWebhook, w.url
+	}
+	defined, err := s.W.Kernel.Actions.Define(w.t.Owner, input)
+	s.Require().NoError(err, w.history())
+	if connected {
+		// A webhook defined again draws a new audience, and what waits
+		// moves along to it.
+		w.receiver.Trust(defined.ConnectorAudience, w.t.Id)
+	}
+	w.connected = connected
 }
 
 // pick chooses a proposal, preferring one the model says is in one of the
@@ -209,6 +233,9 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 			if w.spent == modelBudget {
 				reached["budget spent"]++
 			}
+			if w.disconnected > 0 {
+				reached["action disconnected"]++
+			}
 			for _, p := range w.proposals {
 				if p.verdict != "" {
 					reached[map[bool]string{true: "verdict on a dry run", false: "verdict on a decision"}[p.dryRun]]++
@@ -228,7 +255,7 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 	if sequences >= defaultModelSequences {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
-			"budget spent", "attack", "verdict on a dry run", "verdict on a decision"} {
+			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 	}
@@ -247,6 +274,11 @@ func (s *ModelSuite) step(w *world) {
 		}
 		payload, _ := json.Marshal(map[string]any{"subject": "Ticket", "priority": priority})
 		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: "tickets.create", Title: "Ticket", Payload: payload})
+		if !dry && !w.connected {
+			w.note("propose priority %d live while not connected -> %v", priority, err)
+			s.Require().Error(err, "nothing live of an action not connected is proposed; "+w.history())
+			return
+		}
 		s.Require().NoError(err, w.history())
 		w.note("propose priority %d (dry run %v) -> %s", priority, dry, p.Id)
 		// A dry run waits like any proposal until an execution looks at it.
@@ -260,7 +292,7 @@ func (s *ModelSuite) step(w *world) {
 		err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
 		w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
 		s.Require().NoError(err, w.history())
-		allowed := p.status == proposals.StatusPending && !w.revoked && p.priority <= 3 && w.spent < modelBudget
+		allowed := p.status == proposals.StatusPending && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connected || p.dryRun)
 		switch {
 		case allowed && p.dryRun:
 			// What the mandate would have allowed is recorded, and that is
@@ -277,8 +309,8 @@ func (s *ModelSuite) step(w *world) {
 			return
 		}
 		_, err := s.W.Kernel.Proposals.Approve(w.t.Reviewer, p.id, proposals.Decision{})
-		w.note("approve %s (%s) -> %v", p.id, p.status, err)
-		if p.status == proposals.StatusPending && !p.dryRun {
+		w.note("approve %s (%s, connected %v) -> %v", p.id, p.status, w.connected, err)
+		if p.status == proposals.StatusPending && !p.dryRun && w.connected {
 			s.Require().NoError(err, w.history())
 			p.status = proposals.StatusApproved
 			p.delivery = &modelDelivery{status: deliveries.StatusPending}
@@ -348,6 +380,17 @@ func (s *ModelSuite) step(w *world) {
 			s.Require().Equal(calls, w.calls.Load(), "a finished delivery is not sent again; "+w.history())
 			return
 		}
+		if !w.connected {
+			// Nothing could carry it out: it ends without being sent, and
+			// unknown if an attempt may have reached the receiver.
+			s.Require().NoError(err, w.history())
+			s.Require().Equal(calls, w.calls.Load(), "nothing is sent for an action not connected; "+w.history())
+			p.delivery.status = deliveries.StatusNotSent
+			if p.delivery.possiblySent {
+				p.delivery.status = deliveries.StatusUnknown
+			}
+			return
+		}
 		s.Require().Equal(calls+1, w.calls.Load(), "a waiting delivery is sent once; "+w.history())
 		switch answer {
 		case "done":
@@ -382,7 +425,7 @@ func (s *ModelSuite) step(w *world) {
 		} else {
 			p.delivery.status = deliveries.StatusNotSent
 		}
-	case op < 93: // a person says what they would have done with a dry run
+	case op < 91: // a person says what they would have done with a dry run
 		var dry []*modelProposal
 		for _, p := range w.proposals {
 			if p.dryRun {
@@ -411,6 +454,12 @@ func (s *ModelSuite) step(w *world) {
 			p.verdict, p.reason = verdict, reason
 		} else {
 			s.Require().Error(err, w.history())
+		}
+	case op < 94: // the owner disconnects the action, or connects it again
+		s.connect(w, !w.connected)
+		w.note("the action is now connected: %v", w.connected)
+		if !w.connected {
+			w.disconnected++
 		}
 	default: // something that must never work, straight at the database
 		s.attack(w)

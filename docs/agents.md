@@ -29,6 +29,7 @@ A waiting proposal says why it waits as a code in `skipped`, for code that branc
 | `condition_not_met` | The mandates cover it, but the payload fails their conditions; `get_proposal` names what stood in the way in `unmet` |
 | `flagged` | Its text matches a known attempt to steer a model |
 | `action_not_executable` | The action may never be carried out under a mandate, or nothing is set up to carry it out |
+| `action_not_connected` | The action is not connected to any system yet: a proposal made before it was disconnected, which a person can only reject |
 | `action_changed` | The action's risk was raised after the agent proposed |
 | `payload_invalid` | The payload no longer fits the action's schema, which changed after the agent proposed |
 | `agent_revoked` | The agent's access was revoked |
@@ -69,6 +70,8 @@ It prints the answer and the run and key it used; the same `-run` and `-key` aga
 A new agent starts in a **dry run**, unless it is created live (*Live from the start* in the UI, `-mode live` on the command line). That is how a team starts before it takes the agent's credential away:
 
 - The agent keeps its own credential and goes on acting with it. It proposes what it is about to do, and every answer says `dryRun: true`. The answer that made the proposal tells it to do it itself, once; a repeat or a later read never asks it to act again.
+- **An agent that only proposes**, as in an evaluation that replays past cases, is set so by an owner (`-only-proposes`, or *Only propose* in the UI). Its answers say that nothing is carried out, by pgmandate or by it, and that nothing more is to be done. Only what it is told changes; its proposals are dry runs like any other.
+- **An action not connected yet** (connector `none`) is listed with `autonomy` saying so. Only an agent in dry run may propose it; a live agent's proposal of it is refused. Its dry runs are judged by the mandates as any other.
 - pgmandate records what a mandate would have allowed (*would allow*, with the basis) and what would have waited for a person. Nothing of a dry run is ever carried out: the database refuses to approve, execute or deliver one, to count it in a budget, or to let it open an embedded host's table. A waiting dry run sends no chat notice. A person records what they would have done with it (`verdict`: approve, edit or reject, and a `reason` for an edit or a rejection), or dismisses it; a dry run a mandate would have allowed may get a verdict too. The agent reads both, as data: they never ask it to act again.
 - The inbox keeps waiting dry runs in a tab of their own, out of the queue a person works, and the log tags each of their events with `dryRun: true`. The decisions export leaves them out unless asked for (`export -dry-runs`); then it holds those a mandate would have allowed or a person gave a verdict on, marked `dryRun`.
 - An owner makes the agent live (`pgmandate agent mode -mode live`, or *Make live* in the UI) once the record shows what the mandates would do. Proposals made before keep what they were.

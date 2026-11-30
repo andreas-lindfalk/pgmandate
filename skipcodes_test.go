@@ -34,10 +34,10 @@ func TestEverySkipCodeIsDocumented(t *testing.T) {
 	require.Equal(t, 1, prefixes)
 	for _, code := range []string{SkipNotExecutable, SkipPayloadInvalid, SkipActionChanged, SkipFlagged,
 		SkipNoMandate, SkipRiskAbove, SkipBudgetSpent, SkipConditionUnmet, SkipAgentRevoked,
-		SkipActionFailed, SkipExecutionFailed, SkipActionRemoved} {
+		SkipActionFailed, SkipExecutionFailed, SkipActionRemoved, SkipNotConnected} {
 		require.Contains(t, codes, code)
 	}
-	require.Len(t, codes, 12)
+	require.Len(t, codes, 13)
 
 	fields := map[string]string{
 		"proto/mandate/agent/v1/agent.proto":       "string skipped = 14;",

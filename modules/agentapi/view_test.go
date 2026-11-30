@@ -16,6 +16,7 @@ func TestExplainCoversEveryReason(t *testing.T) {
 		mandates.SkipNoMandate, mandates.SkipRiskAbove, mandates.SkipBudgetSpent, mandates.SkipConditionUnmet,
 		proposals.SkipFlagged, proposals.SkipNotExecutable, proposals.SkipActionFailed, proposals.SkipExecutionFailed,
 		proposals.SkipAgentRevoked, proposals.SkipActionChanged, proposals.SkipPayloadInvalid, proposals.SkipActionRemoved,
+		proposals.SkipNotConnected,
 	}
 	seen := map[string]string{}
 	for _, reason := range all {

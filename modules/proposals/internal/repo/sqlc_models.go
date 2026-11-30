@@ -45,6 +45,7 @@ type MandateAgent struct {
 	Mode         string
 	MaxPerMinute int32
 	MaxPerHour   int32
+	OnlyProposes bool
 }
 
 type MandateAgentToken struct {

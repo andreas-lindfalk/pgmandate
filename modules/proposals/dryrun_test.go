@@ -68,6 +68,23 @@ func (s *DryRunSuite) eventFields(t testfix.Tenant, id uuid.UUID) map[string]map
 // A mandate would allow a dry run: the basis is recorded, nothing is
 // applied, and the budget is untouched, so the live agent still has its
 // one execution.
+// Propose says whether the agent only proposes, read with the agent locked,
+// so the answer to a dry run matches the setting it was stored under.
+func (s *DryRunSuite) Test_ProposeSaysWhetherTheAgentOnlyProposes() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	dry := s.W.DryRunAgent(s.T(), t)
+	p := s.propose(dry.Agent, "test.manual", "k-1")
+	s.Require().False(p.AgentOnlyProposes)
+	only := true
+	_, err := s.W.Kernel.Agents.SetModeWith(t.Owner, dry.Id, "dry_run", &only)
+	s.Require().NoError(err)
+	q := s.propose(dry.Agent, "test.manual", "k-2")
+	s.Require().True(q.AgentOnlyProposes)
+	read, err := s.W.Kernel.Proposals.Get(t.Owner, q.Id)
+	s.Require().NoError(err)
+	s.Require().False(read.AgentOnlyProposes, "only the answer that made it carries it")
+}
+
 func (s *DryRunSuite) Test_AMandateWouldAllowItAndNothingHappens() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	dry := s.W.DryRunAgent(s.T(), t)
