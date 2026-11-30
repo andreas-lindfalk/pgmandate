@@ -47,6 +47,11 @@ message VerifyChainResponse {
   bool ok = 1;
   int64 events = 2;
   string error = 3;
+  // The head to keep outside the database, seq:hash: the last event's
+  // sequence number and hash. `pgmandate verify -head` and `verify-export
+  // -head` check later that the chain still holds it. Empty when the chain
+  // is empty or does not verify.
+  string head = 4;
 }
 
 message ExportChainRequest {}

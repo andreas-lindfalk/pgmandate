@@ -114,10 +114,13 @@ The commands below act on the database directly, as the person named with -as. R
   pgmandate settle -tenant ID -as EMAIL -proposal ID -done true|false
                                                                say whether a delivery whose outcome is unknown was done
   pgmandate events -tenant ID [-subject ID] [-limit 50]
-  pgmandate verify -tenant ID                                  recompute the log's hash chain
+  pgmandate verify -tenant ID [-head SEQ:HASH]                 recompute the log's hash chain, and print its head
   pgmandate export -tenant ID                                  decided proposals as JSON lines (an eval set)
   pgmandate export-chain -tenant ID                            the whole chain as JSON lines, hashes included
-  pgmandate verify-export -tenant ID -file chain.jsonl         recompute an exported chain without the database
+  pgmandate verify-export -tenant ID -file chain.jsonl [-head SEQ:HASH]
+                                                               recompute an exported chain without the database
+  -head checks that the chain still holds a head kept from an earlier run; repeat it for several.
+  Keep the head printed somewhere the database's owner cannot reach.
 
 Environment:
   MANDATE_DATABASE_URL       the owner connection, for migrate (default: the local Postgres on :5433)
@@ -951,6 +954,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	perHour := flags.Int("per-hour", 300, "for agent limits: proposals an hour")
 	doneFlag := flags.String("done", "", "for settle: true if the receiver did it, false if not")
 	actionList := flags.String("actions", "", "comma separated action patterns")
+	var headTexts []string
+	flags.Func("head", "for verify: a head kept earlier, seq:hash, that the chain must still hold", collect(&headTexts))
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -964,6 +969,13 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	all := flags.Bool("all", false, "include ended")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("%s: %w\n%s", command, err, usage)
+	}
+	if len(headTexts) > 0 && command != "verify" {
+		return fmt.Errorf("%s: -head is for verify and verify-export", command)
+	}
+	heads, err := parseHeads(headTexts)
+	if err != nil {
+		return fmt.Errorf("%s: %w", command, err)
 	}
 
 	pool, err := openApp(ctx, cfg)
@@ -1270,16 +1282,16 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return nil
 		})
 	case "verify":
-		var count int64
+		var head events.Head
 		err := db.InTx(scoped, pool, func(tx pgx.Tx) error {
 			var err error
-			count, err = events.Verify(scoped, tx)
+			head, err = events.VerifyHolding(scoped, tx, heads)
 			return err
 		})
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "chain intact: %d events\n", count)
+		printHead(out, head, heads)
 	case "export":
 		list, err := kernel.Proposals.Decided(scoped)
 		if err != nil {
@@ -1313,8 +1325,14 @@ func verifyExport(args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	tenant := flags.String("tenant", "", "tenant id")
 	file := flags.String("file", "", "the exported chain, JSON lines")
+	var headTexts []string
+	flags.Func("head", "a head kept earlier, seq:hash, that the chain must still hold", collect(&headTexts))
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("verify-export: %w\n%s", err, usage)
+	}
+	heads, err := parseHeads(headTexts)
+	if err != nil {
+		return fmt.Errorf("verify-export: %w", err)
 	}
 	tenantId, err := uuid.Parse(*tenant)
 	if err != nil {
@@ -1333,12 +1351,46 @@ func verifyExport(args []string, out io.Writer) error {
 		}
 		chain = append(chain, e)
 	}
-	head, err := events.VerifyExported(tenantId, chain)
+	hash, err := events.VerifyExported(tenantId, chain, heads...)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "chain intact: %d events, head %s\n", len(chain), head)
+	printHead(out, events.Head{Seq: int64(len(chain)), Hash: hash}, heads)
 	return nil
+}
+
+// collect gathers a repeated flag's values.
+func collect(values *[]string) func(string) error {
+	return func(value string) error {
+		*values = append(*values, value)
+		return nil
+	}
+}
+
+// parseHeads reads the -head values, once the command is known to take them.
+func parseHeads(texts []string) ([]events.Head, error) {
+	heads := make([]events.Head, 0, len(texts))
+	for _, text := range texts {
+		head, err := events.ParseHead(text)
+		if err != nil {
+			return nil, err
+		}
+		heads = append(heads, head)
+	}
+	return heads, nil
+}
+
+// printHead says that a chain verified, the head to keep, and each kept
+// head it holds.
+func printHead(out io.Writer, head events.Head, kept []events.Head) {
+	if head.Seq == 0 {
+		fmt.Fprintln(out, "chain intact: 0 events")
+		return
+	}
+	fmt.Fprintf(out, "chain intact: %d events, head %s\n", head.Seq, head)
+	for _, h := range kept {
+		fmt.Fprintf(out, "holds the kept head %s\n", h)
+	}
 }
 
 func splitList(value string) []string {

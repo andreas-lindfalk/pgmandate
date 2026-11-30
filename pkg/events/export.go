@@ -61,9 +61,14 @@ func Export(ctx context.Context, tx pgx.Tx) ([]Exported, error) {
 	})
 }
 
-// VerifyExported recomputes an exported chain without a database. It returns
-// the head hash, or ErrBroken with the first sequence number that fails.
-func VerifyExported(tenantId uuid.UUID, events []Exported) (string, error) {
+// VerifyExported recomputes an exported chain without a database, and checks
+// that it holds every kept head. It returns the head hash, or ErrBroken with
+// the first sequence number that fails, or ErrHeadNotHeld.
+func VerifyExported(tenantId uuid.UUID, events []Exported, kept ...Head) (string, error) {
+	held, err := newHolding(kept)
+	if err != nil {
+		return "", err
+	}
 	expectedPrev := genesisHash
 	for i, event := range events {
 		prevHash, errPrev := hex.DecodeString(event.PrevHash)
@@ -86,7 +91,13 @@ func VerifyExported(tenantId uuid.UUID, events []Exported) (string, error) {
 		if !bytes.Equal(want, hash) {
 			return "", fmt.Errorf("%w at seq %d", ErrBroken, event.Seq)
 		}
+		if err := held.at(event.Seq, hash); err != nil {
+			return "", err
+		}
 		expectedPrev = hash
+	}
+	if err := held.end(int64(len(events))); err != nil {
+		return "", err
 	}
 	return hex.EncodeToString(expectedPrev), nil
 }

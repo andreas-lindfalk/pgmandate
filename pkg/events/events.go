@@ -133,14 +133,35 @@ var ErrBroken = errors.New("event chain is broken")
 // Verify recomputes the whole chain of the tenant in ctx and returns how
 // many events it holds.
 func Verify(ctx context.Context, tx pgx.Tx) (int64, error) {
+	count, _, err := verify(ctx, tx, holding{})
+	return count, err
+}
+
+// VerifyHolding verifies the chain as Verify does, and that it holds every
+// kept head. It returns the head the chain ends at; an empty chain ends at
+// seq 0, the genesis hash. On an error the head has only Seq, the events
+// read up to the one that failed.
+func VerifyHolding(ctx context.Context, tx pgx.Tx, kept []Head) (Head, error) {
+	held, err := newHolding(kept)
+	if err != nil {
+		return Head{}, err
+	}
+	count, head, err := verify(ctx, tx, held)
+	if err != nil {
+		return Head{Seq: count}, err
+	}
+	return Head{Seq: count, Hash: hex.EncodeToString(head)}, nil
+}
+
+func verify(ctx context.Context, tx pgx.Tx, held holding) (int64, []byte, error) {
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
-		return 0, errors.New("events: no tenant in context")
+		return 0, nil, errors.New("events: no tenant in context")
 	}
 	rows, err := tx.Query(ctx, `SELECT seq, type, actor_kind, actor_id, subject_id, run_id, payload,
 		prev_hash, hash, created_at FROM mandate.events ORDER BY seq`)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer rows.Close()
 
@@ -151,25 +172,31 @@ func Verify(ctx context.Context, tx pgx.Tx) (int64, error) {
 		var prevHash, hash []byte
 		if err := rows.Scan(&stored.Seq, &stored.Type, &stored.ActorKind, &stored.ActorId, &stored.SubjectId,
 			&stored.RunId, &stored.Payload, &prevHash, &hash, &stored.CreatedAt); err != nil {
-			return count, err
+			return count, nil, err
 		}
 		count++
 		if stored.Seq != count || !bytes.Equal(prevHash, expectedPrev) {
-			return count, fmt.Errorf("%w at seq %d", ErrBroken, stored.Seq)
+			return count, nil, fmt.Errorf("%w at seq %d", ErrBroken, stored.Seq)
 		}
 		if stored.Payload, err = canonicalJson(stored.Payload); err != nil {
-			return count, err
+			return count, nil, err
 		}
 		want, err := chainHash(tenantId, prevHash, stored)
 		if err != nil {
-			return count, err
+			return count, nil, err
 		}
 		if !bytes.Equal(want, hash) {
-			return count, fmt.Errorf("%w at seq %d", ErrBroken, stored.Seq)
+			return count, nil, fmt.Errorf("%w at seq %d", ErrBroken, stored.Seq)
+		}
+		if err := held.at(stored.Seq, hash); err != nil {
+			return count, nil, err
 		}
 		expectedPrev = hash
 	}
-	return count, rows.Err()
+	if err := rows.Err(); err != nil {
+		return count, nil, err
+	}
+	return count, expectedPrev, held.end(count)
 }
 
 // List returns the events about a subject, oldest first; with the nil

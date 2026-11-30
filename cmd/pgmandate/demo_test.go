@@ -30,6 +30,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/auth"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
+	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
 	"github.com/andreas-lindfalk/pgmandate/pkg/version"
 	"github.com/andreas-lindfalk/pgmandate/sign"
@@ -240,7 +241,24 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.Contains(t, out.String(), `when action == "tickets.create"`)
 	out.Reset()
 	require.NoError(t, run(ctx, "verify", []string{"-tenant", tenantId}, &out))
-	require.Contains(t, out.String(), "chain intact: 5 events")
+	require.Contains(t, out.String(), "chain intact: 5 events, head 5:")
+	// The head printed is the one to keep. The chain holds it; a head it does
+	// not hold, as after a rebuild, or one past its end, fails the check.
+	kept := regexp.MustCompile(`head (5:[0-9a-f]{64})`).FindStringSubmatch(out.String())
+	require.Len(t, kept, 2, out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "verify", []string{"-tenant", tenantId, "-head", kept[1]}, &out))
+	require.Contains(t, out.String(), "holds the kept head "+kept[1])
+	last := "0"
+	if strings.HasSuffix(kept[1], "0") {
+		last = "1"
+	}
+	other := kept[1][:len(kept[1])-1] + last
+	err = run(ctx, "verify", []string{"-tenant", tenantId, "-head", other}, &out)
+	require.ErrorIs(t, err, events.ErrHeadNotHeld)
+	require.ErrorContains(t, err, "at seq 5 the chain has")
+	require.ErrorIs(t, run(ctx, "verify", []string{"-tenant", tenantId, "-head", "9" + kept[1][1:]}, &out), events.ErrHeadNotHeld)
+	require.ErrorContains(t, run(ctx, "verify", []string{"-tenant", tenantId, "-head", "5:abc"}, &out), "hex digits")
 	out.Reset()
 	require.NoError(t, run(ctx, "events", []string{"-tenant", tenantId}, &out))
 	require.Contains(t, out.String(), "mandate.granted")
@@ -261,7 +279,22 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, os.WriteFile(chainFile, out.Bytes(), 0o600))
 	out.Reset()
 	require.NoError(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile}, &out))
-	require.Contains(t, out.String(), "chain intact: 6 events, head ")
+	require.Contains(t, out.String(), "chain intact: 6 events, head 6:")
+	// The head kept at five events is held by the chain that grew since.
+	out.Reset()
+	require.NoError(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile, "-head", kept[1]}, &out))
+	require.Contains(t, out.String(), "holds the kept head "+kept[1])
+	require.ErrorIs(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile, "-head", other}, &out), events.ErrHeadNotHeld)
+	require.ErrorContains(t, run(ctx, "export-chain", []string{"-tenant", tenantId, "-head", kept[1]}, &out), "-head is for verify",
+		"a command that does not check a head refuses one, rather than ignore it")
+	require.ErrorContains(t, run(ctx, "events", []string{"-tenant", tenantId, "-head", "5:abc"}, &out), "-head is for verify",
+		"a malformed head on a command that takes none is refused for being there, not for its spelling")
+	emptyFile := filepath.Join(t.TempDir(), "empty.jsonl")
+	require.NoError(t, os.WriteFile(emptyFile, nil, 0o600))
+	out.Reset()
+	require.NoError(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", emptyFile}, &out))
+	require.Equal(t, "chain intact: 0 events\n", out.String(), "an empty chain has no head to keep")
+	require.ErrorIs(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", emptyFile, "-head", kept[1]}, &out), events.ErrHeadNotHeld)
 	tampered := strings.Replace(string(bytesOf(chainFile, t)), `"mandate.granted"`, `"mandate.revoked"`, 1)
 	require.NoError(t, os.WriteFile(chainFile, []byte(tampered), 0o600))
 	require.ErrorContains(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile}, &out), "broken at seq 5")

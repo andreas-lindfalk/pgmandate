@@ -81,19 +81,24 @@ func (h *evidenceHandler) ListEvents(ctx context.Context, req *mandatev1.ListEve
 }
 
 func (h *evidenceHandler) VerifyChain(ctx context.Context, _ *mandatev1.VerifyChainRequest) (*mandatev1.VerifyChainResponse, error) {
-	var count int64
+	var head events.Head
 	err := db.InTx(ctx, h.kernel.Pool(), func(tx pgx.Tx) error {
 		var err error
-		count, err = events.Verify(ctx, tx)
+		head, err = events.VerifyHolding(ctx, tx, nil)
 		return err
 	})
 	if errors.Is(err, events.ErrBroken) {
-		return &mandatev1.VerifyChainResponse{Ok: false, Events: count, Error: err.Error()}, nil
+		return &mandatev1.VerifyChainResponse{Ok: false, Events: head.Seq, Error: err.Error()}, nil
 	}
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.VerifyChainResponse{Ok: true, Events: count}, nil
+	resp := &mandatev1.VerifyChainResponse{Ok: true, Events: head.Seq}
+	// An empty chain has no head worth keeping.
+	if head.Seq > 0 {
+		resp.Head = head.String()
+	}
+	return resp, nil
 }
 
 func (h *evidenceHandler) ExportChain(ctx context.Context, _ *mandatev1.ExportChainRequest) (*mandatev1.ExportChainResponse, error) {

@@ -423,6 +423,15 @@ func (s *ApiSuite) Test_OwnerRunsTheTenantAndReviewerDecides() {
 	chain, err := s.evidence.ExportChain(owner, &mandatev1.ExportChainRequest{})
 	s.Require().NoError(err)
 	s.Require().Equal(int(verified.GetEvents()), strings.Count(chain.GetJsonl(), "\n"))
+	// The head to keep is the last event's position and hash, as the export
+	// has them, and reads back as a head.
+	lines := strings.Split(strings.TrimSpace(chain.GetJsonl()), "\n")
+	var last events.Exported
+	s.Require().NoError(json.Unmarshal([]byte(lines[len(lines)-1]), &last))
+	s.Require().Equal(events.Head{Seq: last.Seq, Hash: last.Hash}.String(), verified.GetHead())
+	head, err := events.ParseHead(verified.GetHead())
+	s.Require().NoError(err)
+	s.Require().Equal(verified.GetEvents(), head.Seq)
 	decisions, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{})
 	s.Require().NoError(err)
 	s.Require().Equal(2, strings.Count(decisions.GetJsonl(), "\n"))
@@ -602,6 +611,16 @@ func (s *ApiSuite) Test_VerifyChainReportsATamperedEvent() {
 	s.Require().False(broken.GetOk())
 	s.Require().Equal(events.ErrBroken.Error()+" at seq 2", broken.GetError())
 	s.Require().Equal(int64(2), broken.GetEvents(), "events read up to the broken one")
+	s.Require().NotEmpty(verified.GetHead())
+	s.Require().Empty(broken.GetHead(), "a chain that does not verify has no head to keep")
+
+	// An empty chain verifies and has no head to keep.
+	s.Require().NoError(s.W.Pg.Tamper(context.Background(), `DELETE FROM mandate.events WHERE tenant_id = $1`, t.Id))
+	empty, err := s.evidence.VerifyChain(reviewer, &mandatev1.VerifyChainRequest{})
+	s.Require().NoError(err)
+	s.Require().True(empty.GetOk(), empty.GetError())
+	s.Require().Zero(empty.GetEvents())
+	s.Require().Empty(empty.GetHead())
 }
 
 func (s *ApiSuite) Test_AWaitingProposalSaysWhatTheConditionMissed() {

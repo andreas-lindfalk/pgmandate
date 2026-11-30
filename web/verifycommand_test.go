@@ -29,3 +29,22 @@ func TestTheVerifyCommandNamesTheFileTheChainExportSaves(t *testing.T) {
 	require.NotRegexp(t, `-file [\w.-]*chain\.jsonl`, src, "the verify command spells out a file name of its own")
 	require.Len(t, regexp.MustCompile(`-chain\.jsonl`).FindAllString(src, -1), 1, "the chain file name is written once")
 }
+
+// The Evidence page shows the head to keep, with a way to copy it, and the
+// command that checks an export against it. It shows a head only for a chain
+// that verified, and the command names the same chainFile as the export.
+func TestTheEvidencePageShowsTheHeadToKeep(t *testing.T) {
+	data, err := os.ReadFile("src/pages/EvidencePage.tsx")
+	require.NoError(t, err)
+	src := string(data)
+
+	require.Contains(t, src, "{chain.data?.ok && chain.data.head && session.tenant?.tenantId ? (", "a head is shown only for a chain that verified, with the tenant it belongs to")
+	kept := regexp.MustCompile(`(?s)function KeptHead\(.*?\n}\n`).FindString(src)
+	require.NotEmpty(t, kept, "EvidencePage.tsx has a KeptHead")
+	require.Contains(t, kept, `<CopyButton text={head} label="Copy the head" />`)
+	require.Contains(t, kept, "const command = `pgmandate verify-export -tenant ${tenantId} -file ${chainFile} -head ${head}`;",
+		"the check names the chain file the export saves, and the head shown")
+	require.Contains(t, kept, "{command}")
+	require.Contains(t, kept, `<CopyButton text={command} label="Copy the command" />`)
+	require.Contains(t, src, "chainFile={chainFile}")
+}
