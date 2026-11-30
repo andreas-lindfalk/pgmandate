@@ -104,7 +104,7 @@ The code, the UI and the documents use these words.
 | **Budget** | How many executions a mandate may allow per UTC calendar month. An amount of money as a second limit beside the count is planned ([roadmap](roadmap.md)). |
 | **Policy reference** | The name of the document a mandate rests on, such as `AI-POLICY-2026-01 §4`. It is recorded with every decision the mandate allows. pgmandate neither stores nor checks the document. |
 | **Decision** | A person's approval, edit or rejection, or a mandate's allowance. An allowance records its *basis*: the mandate, the policy reference, the risk limit, the condition and the budget at that moment. |
-| **Connector, receiver** | Where a decision goes to be carried out. The connector is the signed webhook address defined on the action. The receiver is the service that answers there. A Go service that embeds pgmandate can instead carry an action out in its own code, in the same database transaction that decides it (a *builtin* action). |
+| **Connector, receiver** | Where a decision goes to be carried out. The connector is the signed webhook address defined on the action. The receiver is the service that answers there. A Go service that embeds pgmandate can instead carry an action out in its own code, in the same database transaction that decides it (a *builtin* action). An action may also be defined before it is connected (connector *none*): only dry runs propose it, and nothing of it is approved or carried out. |
 | **Delivery** | One decided proposal on its way to a receiver, with its attempts and the result. |
 | **Expiry** | A proposal nobody decides before its action's waiting time is up expires: nothing is done, and the agent is told. |
 | **Run** | The agent's own id for one piece of work. It groups the agent's proposals and makes its idempotency keys. |
@@ -148,7 +148,7 @@ The project was first called *mandate*, and that name stays in identifiers on th
 
 These hold in every version. A change that breaks one is a bug or a decision recorded in [decisions.md](decisions.md).
 
-1. **AI changes nothing a person has not approved**, either the proposal or the mandate that allows it. The one exception is a dry run, the way in for a new team; a new agent starts in one. In a dry run, the agent still holds its credential and acts with it, and pgmandate only records what it would have decided. Nothing is governed then, and the record says so.
+1. **AI changes nothing a person has not approved**, either the proposal or the mandate that allows it. The one exception is a dry run, the way in for a new team; a new agent starts in one. In a dry run, the agent still holds its credential and acts with it, and pgmandate only records what it would have decided. Nothing is governed then, and the record says so. An agent an owner sets to only propose, as for an evaluation of past cases, is told to do nothing itself; that is an instruction to it, not a rule pgmandate holds it to.
 2. **The database checks again.** Postgres checks the rules again with policies and triggers. The [threat model](threat-model.md) lists the few rules that only the service holds. Every transaction states its scope: the tenant, who is acting, and which proposal is being executed. As long as the service states that truthfully, a bug in it cannot record or allow what the database's rules refuse. The threat model also says what a service that misstates it could do.
 3. **Unknown never allows.** These all leave the decision to a person:
    - a condition that cannot be evaluated

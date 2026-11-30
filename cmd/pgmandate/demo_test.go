@@ -346,6 +346,25 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject", "-reason", "wrong_facts", "-note", "no such printer"}, &out))
 	require.Contains(t, out.String(), "dismissed")
 	require.Contains(t, out.String(), `verdict reject (wrong_facts): "no such printer"`)
+	// An agent set to only propose, and an action not connected yet.
+	out.Reset()
+	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))
+	require.Contains(t, out.String(), "in dry run, only proposing")
+	evaluatorId := submatch(t, `agent ([0-9a-f-]{36}) \(evaluator\)`, out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "agent", []string{"mode", "-tenant", tenantId, "-as", "cli@test.example", "-agent", evaluatorId, "-mode", "dry_run", "-only-proposes=false"}, &out))
+	require.Contains(t, out.String(), "while it acts with its own credential")
+	out.Reset()
+	require.NoError(t, run(ctx, "agent", []string{"mode", "-tenant", tenantId, "-as", "cli@test.example", "-agent", evaluatorId, "-mode", "live"}, &out))
+	require.Contains(t, out.String(), "live:")
+	require.ErrorContains(t, run(ctx, "agent", []string{"revoke", "-tenant", tenantId, "-as", "cli@test.example", "-agent", evaluatorId, "-only-proposes"}, &out), "-only-proposes is for agent create and agent mode")
+	require.ErrorContains(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "live-evaluator", "-mode", "live", "-only-proposes"}, &out), "only proposing is for an agent in dry run",
+		"a setting that would do nothing is refused, not taken")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "items.restore", "-connector", "none", "-may-execute", "-schema", `{"type":"object"}`}, &out))
+	require.Contains(t, out.String(), "items.restore")
+	require.NotContains(t, out.String(), "audience", "nothing is delivered, so there is no audience")
+	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "items.restore", "-connector", "none", "-url", "https://x.example/h"}, &out), "not connected has no URL")
 	// A flag a command does not read is refused: a dismissal never loses a
 	// verdict it was given.
 	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject", "-reason", "duplicate"}, &out), "-reason is for reject and verdict")

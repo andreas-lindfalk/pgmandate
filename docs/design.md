@@ -25,7 +25,7 @@ An owner defines an action in the UI or on the command line:
 | `deliver_within` | how long after a decision its delivery may still be carried out, 2 minutes to 7 days; 1 hour by default |
 | `may_execute` | whether a mandate may ever allow it without a person |
 | `schema` | JSON schema of the payload, shown to agents, enforced on propose and on edit. Required for a webhook, so what reaches another system has a stated shape; `{"type":"object"}` states that anything goes |
-| `connector` | `webhook` with a URL and an audience the database draws, or `builtin` for an embedded host's code |
+| `connector` | `webhook` with a URL and an audience the database draws, `builtin` for an embedded host's code, or `none`: defined before it is connected, so only dry runs propose it and nothing of it is approved or carried out |
 | `department` | an optional label; nothing is scoped by it yet |
 | `fields` | what a reviewer is shown of a proposal's payload: a path, a label, and optionally a link with one `{value}`, which the agent's value fills as one encoded part of the path or the query. Nothing that decides reads them ([design-reviewing.md](design-reviewing.md)) |
 

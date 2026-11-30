@@ -13,7 +13,7 @@ import (
 )
 
 const getAgent = `-- name: GetAgent :one
-SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour FROM mandate.agents WHERE id = $1
+SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour, only_proposes FROM mandate.agents WHERE id = $1
 `
 
 func (q *Queries) GetAgent(ctx context.Context, id uuid.UUID) (MandateAgent, error) {
@@ -31,12 +31,13 @@ func (q *Queries) GetAgent(ctx context.Context, id uuid.UUID) (MandateAgent, err
 		&i.Mode,
 		&i.MaxPerMinute,
 		&i.MaxPerHour,
+		&i.OnlyProposes,
 	)
 	return i, err
 }
 
 const getAgentForUpdate = `-- name: GetAgentForUpdate :one
-SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour FROM mandate.agents WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour, only_proposes FROM mandate.agents WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetAgentForUpdate(ctx context.Context, id uuid.UUID) (MandateAgent, error) {
@@ -54,6 +55,7 @@ func (q *Queries) GetAgentForUpdate(ctx context.Context, id uuid.UUID) (MandateA
 		&i.Mode,
 		&i.MaxPerMinute,
 		&i.MaxPerHour,
+		&i.OnlyProposes,
 	)
 	return i, err
 }
@@ -76,15 +78,16 @@ func (q *Queries) GetToken(ctx context.Context, id uuid.UUID) (GetTokenRow, erro
 }
 
 const insertAgent = `-- name: InsertAgent :exec
-INSERT INTO mandate.agents (id, tenant_id, name, department, mode) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO mandate.agents (id, tenant_id, name, department, mode, only_proposes) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertAgentParams struct {
-	Id         uuid.UUID
-	TenantId   uuid.UUID
-	Name       string
-	Department *string
-	Mode       string
+	Id           uuid.UUID
+	TenantId     uuid.UUID
+	Name         string
+	Department   *string
+	Mode         string
+	OnlyProposes bool
 }
 
 func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error {
@@ -94,6 +97,7 @@ func (q *Queries) InsertAgent(ctx context.Context, arg InsertAgentParams) error 
 		arg.Name,
 		arg.Department,
 		arg.Mode,
+		arg.OnlyProposes,
 	)
 	return err
 }
@@ -127,7 +131,7 @@ func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) error 
 }
 
 const listAgents = `-- name: ListAgents :many
-SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour FROM mandate.agents ORDER BY revoked_at IS NOT NULL, created_at, id
+SELECT id, tenant_id, name, department, created_by, created_at, revoked_at, revoked_by, mode, max_per_minute, max_per_hour, only_proposes FROM mandate.agents ORDER BY revoked_at IS NOT NULL, created_at, id
 `
 
 func (q *Queries) ListAgents(ctx context.Context) ([]MandateAgent, error) {
@@ -151,6 +155,7 @@ func (q *Queries) ListAgents(ctx context.Context) ([]MandateAgent, error) {
 			&i.Mode,
 			&i.MaxPerMinute,
 			&i.MaxPerHour,
+			&i.OnlyProposes,
 		); err != nil {
 			return nil, err
 		}
@@ -250,17 +255,19 @@ func (q *Queries) SetAgentLimits(ctx context.Context, arg SetAgentLimitsParams) 
 }
 
 const setAgentMode = `-- name: SetAgentMode :execrows
-UPDATE mandate.agents SET mode = $1 WHERE id = $2 AND revoked_at IS NULL AND mode <> $1
+UPDATE mandate.agents SET mode = $1, only_proposes = $2
+WHERE id = $3 AND revoked_at IS NULL AND (mode <> $1 OR only_proposes <> $2)
 `
 
 type SetAgentModeParams struct {
-	Mode string
-	Id   uuid.UUID
+	Mode         string
+	OnlyProposes bool
+	Id           uuid.UUID
 }
 
-// Nothing when the agent is revoked or already in the mode.
+// Nothing when the agent is revoked or already so.
 func (q *Queries) SetAgentMode(ctx context.Context, arg SetAgentModeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setAgentMode, arg.Mode, arg.Id)
+	result, err := q.db.Exec(ctx, setAgentMode, arg.Mode, arg.OnlyProposes, arg.Id)
 	if err != nil {
 		return 0, err
 	}

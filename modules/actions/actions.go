@@ -28,6 +28,10 @@ import (
 const (
 	ConnectorWebhook = "webhook"
 	ConnectorBuiltin = "builtin"
+	// ConnectorNone is an action defined before it is connected: its dry
+	// runs are judged as any other, and nothing live of it is proposed,
+	// approved or carried out.
+	ConnectorNone = "none"
 )
 
 // How long a proposal may wait for a decision, and how long after a decision
@@ -78,7 +82,7 @@ type Input struct {
 	DeliverWithin time.Duration
 	MayExecute    bool
 	Schema        json.RawMessage
-	// Connector is webhook or builtin.
+	// Connector is webhook, builtin or none.
 	Connector string
 	// Url is the webhook's address; empty for builtin.
 	Url        string
@@ -134,21 +138,23 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 		return Action{}, fault.New(fault.InvalidArgument, "a proposal may wait between 1 minute and 30 days, in whole seconds")
 	case input.DeliverWithin < MinDeliverWithin || input.DeliverWithin > MaxDeliverWithin || input.DeliverWithin%time.Second != 0:
 		return Action{}, fault.New(fault.InvalidArgument, "a decision may be delivered within 2 minutes to 7 days, in whole seconds")
-	case input.Connector != ConnectorWebhook && input.Connector != ConnectorBuiltin:
-		return Action{}, fault.New(fault.InvalidArgument, "the connector is webhook or builtin")
+	case input.Connector != ConnectorWebhook && input.Connector != ConnectorBuiltin && input.Connector != ConnectorNone:
+		return Action{}, fault.New(fault.InvalidArgument, "the connector is webhook, builtin or none")
 	case input.Connector == ConnectorWebhook && !validUrl(input.Url):
 		return Action{}, fault.New(fault.InvalidArgument, "a webhook needs an http(s) URL of at most 2000 characters")
-	case input.Connector == ConnectorWebhook && input.MayExecute && input.Risk == mandates.RiskHigh:
-		// A mandate never allows high risk, and a webhook action's
-		// proposals are never below its risk: the flag could not take
+	case input.Connector != ConnectorBuiltin && input.MayExecute && input.Risk == mandates.RiskHigh:
+		// A mandate never allows high risk, and the proposals of an action
+		// defined as data are never below its risk: the flag could not take
 		// effect, and would read as if it did.
-		return Action{}, fault.New(fault.InvalidArgument, "a high risk webhook action is always decided by a person, so it cannot be one a mandate may allow")
+		return Action{}, fault.New(fault.InvalidArgument, "a high risk action is always decided by a person, so it cannot be one a mandate may allow")
 	case input.Connector == ConnectorWebhook && len(input.Schema) == 0:
 		// What reaches another system is held to a shape someone wrote
 		// down. Accepting anything is possible, and then it is stated.
 		return Action{}, fault.New(fault.InvalidArgument, "a webhook action needs a payload schema")
 	case input.Connector == ConnectorBuiltin && input.Url != "":
 		return Action{}, fault.New(fault.InvalidArgument, "a builtin action has no URL")
+	case input.Connector == ConnectorNone && input.Url != "":
+		return Action{}, fault.New(fault.InvalidArgument, "an action that is not connected has no URL; define it as a webhook to connect it")
 	case utf8.RuneCountInString(input.Department) > 100:
 		return Action{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
 	}

@@ -178,6 +178,7 @@ export const skipLabel: Record<string, string> = {
   condition_not_met: "The payload does not meet the mandate's condition",
   flagged: "Flagged: the proposal carries text that tries to steer a model",
   action_not_executable: "This action is never carried out without a person",
+  action_not_connected: "The action is not connected to any system yet, so it can only be rejected",
   action_failed: "The system that carries it out refused it",
   execution_failed: "The execution failed",
   agent_revoked: "The agent is revoked",

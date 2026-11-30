@@ -1193,4 +1193,16 @@ func (s *ApiSuite) Test_FieldsAndVerdicts() {
 	s.Require().Equal("dismissed", byId[dryRun.Id.String()].Outcome)
 	s.Require().Equal("edit", byId[dryRun.Id.String()].Verdict)
 	s.Require().Equal("9, not 99", byId[dryRun.Id.String()].VerdictNote)
+	// When it was proposed and when the verdict came, so how long it waited
+	// for a verdict can be read.
+	for _, e := range byId {
+		proposedAt, err := time.Parse(time.RFC3339, e.ProposedAt)
+		s.Require().NoError(err, e.ProposedAt)
+		verdictAt, err := time.Parse(time.RFC3339, e.VerdictAt)
+		s.Require().NoError(err, e.VerdictAt)
+		s.Require().False(verdictAt.Before(proposedAt.Truncate(time.Second)))
+		s.Require().WithinDuration(time.Now(), verdictAt, time.Minute)
+	}
+	executedLine := strings.Split(strings.TrimSpace(liveOnly.GetJsonl()), "\n")[0]
+	s.Require().Contains(executedLine, `"proposedAt":"`)
 }

@@ -34,7 +34,10 @@ type Action struct {
 	MayExecute  bool  `protobuf:"varint,6,opt,name=may_execute,json=mayExecute,proto3" json:"may_execute,omitempty"`
 	// The payload schema as JSON text, empty for none. A webhook action
 	// always has one.
-	SchemaJson   string `protobuf:"bytes,7,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	SchemaJson string `protobuf:"bytes,7,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	// webhook, builtin, or none: defined before it is connected. Only a dry
+	// run proposes an action that is not connected, and nothing of it is
+	// approved or carried out.
 	Connector    string `protobuf:"bytes,8,opt,name=connector,proto3" json:"connector,omitempty"`
 	ConnectorUrl string `protobuf:"bytes,9,opt,name=connector_url,json=connectorUrl,proto3" json:"connector_url,omitempty"`
 	// Who a webhook's deliveries are for: the receiver is configured with
@@ -372,7 +375,8 @@ type DefineActionRequest struct {
 	WaitSeconds int64 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	MayExecute  bool  `protobuf:"varint,5,opt,name=may_execute,json=mayExecute,proto3" json:"may_execute,omitempty"`
 	// Required when the connector is webhook.
-	SchemaJson   string `protobuf:"bytes,6,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	SchemaJson string `protobuf:"bytes,6,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	// webhook, builtin or none (not connected yet: no URL).
 	Connector    string `protobuf:"bytes,7,opt,name=connector,proto3" json:"connector,omitempty"`
 	ConnectorUrl string `protobuf:"bytes,8,opt,name=connector_url,json=connectorUrl,proto3" json:"connector_url,omitempty"`
 	Department   string `protobuf:"bytes,10,opt,name=department,proto3" json:"department,omitempty"`

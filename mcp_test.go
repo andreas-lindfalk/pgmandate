@@ -811,6 +811,11 @@ func (s *McpSuite) Test_TheInstructionsSayWhatARefusalMeansForTheKey() {
 	s.Require().Contains(instructions, "one refused with rate_limited stored nothing either, so send it again unchanged after retryAfterSeconds")
 	s.Require().Contains(instructions, "A conflict on the key means it was already used for another request: to retry that one, read it with get_proposal; for a new request, use a new key.")
 	s.Require().Contains(instructions, "After internal or canceled a proposal may have been stored: send the same call under the same key")
+	// A dry run's agent does only what the answer that made it says: an
+	// agent set to only propose must not read a standing order to act.
+	s.Require().Contains(instructions, "Its next says what to do about it, and you do only that")
+	s.Require().Contains(instructions, "when you are set to only propose, nothing at all")
+	s.Require().NotContains(instructions, "carries nothing out, so do it yourself", "no unconditional order to act in a dry run")
 
 	// What the instructions say about a conflict holds: a corrected request
 	// under the used key is refused again, and under a new key it is taken.

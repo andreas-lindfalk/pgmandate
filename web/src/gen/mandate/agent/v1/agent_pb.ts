@@ -634,9 +634,9 @@ export type Proposal = Message<"mandate.agent.v1.Proposal"> & {
    * Why a waiting proposal waits for a person, as a code: what the last
    * execution attempt recorded, or what rules out executing it. One of
    * no_mandate, risk_above_mandate, budget_spent, condition_not_met,
-   * flagged, action_not_executable, action_changed, payload_invalid,
-   * agent_revoked, action_failed, execution_failed or action_removed, or
-   * refused_ followed by the database's error code, as in
+   * flagged, action_not_executable, action_not_connected, action_changed,
+   * payload_invalid, agent_revoked, action_failed, execution_failed or
+   * action_removed, or refused_ followed by the database's error code, as in
    * refused_permission_denied. Codes may be added: handle one you do not
    * know as "waits for a person".
    *
@@ -685,8 +685,9 @@ export type Proposal = Message<"mandate.agent.v1.Proposal"> & {
 
   /**
    * Made while the agent was in dry run. pgmandate carries nothing of it
-   * out: act with your own credential only when this is true. Always
-   * there, false included.
+   * out. Act with your own credential only when this is true, and only as
+   * the next of the answer that made it says: an agent set to only propose
+   * is told to do nothing. Always there, false included.
    *
    * @generated from field: optional bool dry_run = 21;
    */

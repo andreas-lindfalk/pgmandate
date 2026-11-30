@@ -107,3 +107,8 @@ WHERE proposal_id = ANY(@proposal_ids::uuid[]);
 
 -- name: HasVerdict :one
 SELECT EXISTS (SELECT 1 FROM mandate.verdicts WHERE proposal_id = @proposal_id)::boolean;
+
+-- name: AgentSettings :one
+-- Read after LockAgent, so a change of mode is wholly before this proposal
+-- or wholly after it.
+SELECT mode = 'dry_run' AS dry_run, only_proposes FROM mandate.agents WHERE id = @id;

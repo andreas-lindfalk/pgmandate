@@ -105,6 +105,10 @@ type Action struct {
 	Webhook *Webhook
 	// Department is an optional label from the action's definition.
 	Department string
+	// NotConnected marks an action defined before it is connected: only a
+	// dry run proposes it, its dry runs are judged as any other, and
+	// nothing of it is approved or carried out.
+	NotConnected bool
 }
 
 // Webhook is where a decided proposal is delivered.
@@ -121,6 +125,12 @@ func (e Action) Applicable() bool {
 	return e.Apply != nil || e.Webhook != nil
 }
 
+// Proposable says whether an agent may propose the action: one that can be
+// carried out, or one not connected yet, which only a dry run proposes.
+func (e Action) Proposable() bool {
+	return e.Applicable() || e.NotConnected
+}
+
 // Actions finds actions for the tenant in scope. LookupIn runs inside the
 // caller's transaction: a lookup that opened a second connection while a
 // transaction holds one would exhaust the pool under load.
@@ -134,6 +144,11 @@ type Actions interface {
 type Deliver func(ctx context.Context, tx pgx.Tx, proposal Proposal, action Action) error
 
 type Proposal struct {
+	// AgentOnlyProposes is set by Propose on a proposal it made: whether
+	// its agent was set to only propose, read under the agent's lock, so a
+	// dry run's answer says what holds for it. False everywhere else.
+	AgentOnlyProposes bool
+
 	// Rationale, Evidence and Provenance are the agent's account, as given.
 	// A proposal made before rationales existed has none.
 	Rationale  string
@@ -421,7 +436,7 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 	if !ok {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "unknown action: "+input.Action+"; call list_actions for the actions you may propose")
 	}
-	if !action.Applicable() {
+	if !action.Proposable() {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the action "+action.Key+" has no connector here")
 	}
 	title := strings.TrimSpace(input.Title)
@@ -477,6 +492,14 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		if _, err := q.LockAgent(ctx, a.Id); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		settings, err := q.AgentSettings(ctx, a.Id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if action.NotConnected && !settings.DryRun {
+			// Nothing is stored: the request, not the key, has to change.
+			return fault.New(fault.InvalidArgument, "the action "+action.Key+" is not connected yet: only an agent in dry run may propose it")
+		}
 		id, err := q.InsertProposal(ctx, repo.InsertProposalParams{
 			Id: uuid.New(), TenantId: tenantId, AgentId: a.Id, Action: action.Key, Risk: risk, Title: title,
 			Payload: payload, Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request,
@@ -501,6 +524,7 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 			return err
 		}
 		result = toProposal(row)
+		result.AgentOnlyProposes = settings.OnlyProposes
 		// The chain is permanent: the agent's title, payload and account stay
 		// on the proposal row, never in the chain. The chain holds their
 		// digests, so a change in the table later shows, and the provenance
@@ -563,7 +587,13 @@ func Candidate(action Action, proposal Proposal) bool {
 // skip reasons name it, or empty when it is a candidate.
 func WhyNotCandidate(action Action, proposal Proposal) string {
 	switch {
-	case !action.MayExecute || !action.Applicable():
+	case action.NotConnected && !proposal.DryRun:
+		// Only a waiting proposal made before the action was disconnected:
+		// a person can only reject it, whatever else holds.
+		return SkipNotConnected
+	case !action.MayExecute:
+		return SkipNotExecutable
+	case !action.Applicable() && !action.NotConnected:
 		return SkipNotExecutable
 	case len(proposal.Flags) > 0:
 		return SkipFlagged
@@ -938,6 +968,9 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 		if !ok && status == StatusApproved {
 			return fault.New(fault.InvalidArgument, "the action "+row.Action+" is no longer defined; the proposal can only be rejected")
 		}
+		if ok && action.NotConnected && status == StatusApproved {
+			return fault.New(fault.FailedPrecondition, "the action "+row.Action+" is not connected yet, so nothing could carry an approval out; reject it, or connect the action first")
+		}
 		title, payload, risk := row.Title, json.RawMessage(row.Payload), row.Risk
 		if status == StatusApproved {
 			// A rejection takes a note only. An approval may carry an edit,
@@ -1043,6 +1076,10 @@ type Exported struct {
 	DecisionNote   string          `json:"decisionNote,omitempty"`
 	ExecutionBasis *ExecutionBasis `json:"executionBasis,omitempty"`
 	DecidedAt      string          `json:"decidedAt"`
+	// ProposedAt is when the agent proposed it, and VerdictAt when the
+	// person's verdict was recorded, if there is one.
+	ProposedAt string `json:"proposedAt"`
+	VerdictAt  string `json:"verdictAt,omitempty"`
 	// DryRun marks a proposal nothing of which was carried out: Outcome is
 	// would_allow or dismissed, and Verdict what a person would have done.
 	DryRun bool `json:"dryRun,omitempty"`
@@ -1063,9 +1100,14 @@ func WriteDecisions(w io.Writer, list []Proposal, verdicts map[uuid.UUID]Verdict
 			decidedAt = *p.DecidedAt
 		}
 		v := verdicts[p.Id]
+		verdictAt := ""
+		if v.Verdict != "" {
+			verdictAt = v.DecidedAt.UTC().Format(time.RFC3339)
+		}
 		if err := encoder.Encode(Exported{
 			ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Flags: p.Flags, Title: p.Title,
 			Payload: p.Payload, Outcome: p.Status, Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis, DecidedAt: decidedAt,
+			ProposedAt: p.CreatedAt, VerdictAt: verdictAt,
 			DryRun: p.DryRun, Verdict: v.Verdict, Reason: v.Reason, VerdictNote: v.Note,
 		}); err != nil {
 			return err
@@ -1077,6 +1119,10 @@ func WriteDecisions(w io.Writer, list []Proposal, verdicts map[uuid.UUID]Verdict
 // Reasons an execution is skipped, besides what the mandates say.
 const (
 	SkipNotExecutable = "action_not_executable"
+	// SkipNotConnected is why a live proposal of an action that is not
+	// connected yet waits: nothing could carry it out, so a person can only
+	// reject it.
+	SkipNotConnected = "action_not_connected"
 	// SkipPayloadInvalid is written when the payload no longer fits the
 	// action's schema, which changed after the agent proposed.
 	SkipPayloadInvalid = "payload_invalid"

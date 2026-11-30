@@ -33,7 +33,11 @@ type Agent struct {
 	MaxPerMinute int32 `protobuf:"varint,6,opt,name=max_per_minute,json=maxPerMinute,proto3" json:"max_per_minute,omitempty"`
 	MaxPerHour   int32 `protobuf:"varint,7,opt,name=max_per_hour,json=maxPerHour,proto3" json:"max_per_hour,omitempty"`
 	// live, or dry_run: what it proposes is recorded and never carried out.
-	Mode          string `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
+	Mode string `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
+	// In a dry run, the agent does not act itself, as in an evaluation: it is
+	// told that nothing is carried out and nothing more is to be done.
+	// Otherwise a dry-run agent is told to do the work itself, once.
+	OnlyProposes  bool `protobuf:"varint,9,opt,name=only_proposes,json=onlyProposes,proto3" json:"only_proposes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -122,6 +126,13 @@ func (x *Agent) GetMode() string {
 		return x.Mode
 	}
 	return ""
+}
+
+func (x *Agent) GetOnlyProposes() bool {
+	if x != nil {
+		return x.OnlyProposes
+	}
+	return false
 }
 
 type Token struct {
@@ -302,7 +313,10 @@ type CreateAgentRequest struct {
 	Department string                 `protobuf:"bytes,2,opt,name=department,proto3" json:"department,omitempty"`
 	// live or dry_run; empty is dry_run, so a new agent changes nothing
 	// until an owner makes it live.
-	Mode          string `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	Mode string `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	// See Agent.only_proposes. Refused with the mode live, where it would do
+	// nothing.
+	OnlyProposes  bool `protobuf:"varint,4,opt,name=only_proposes,json=onlyProposes,proto3" json:"only_proposes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -356,6 +370,13 @@ func (x *CreateAgentRequest) GetMode() string {
 		return x.Mode
 	}
 	return ""
+}
+
+func (x *CreateAgentRequest) GetOnlyProposes() bool {
+	if x != nil {
+		return x.OnlyProposes
+	}
+	return false
 }
 
 type CreateAgentResponse struct {
@@ -590,7 +611,10 @@ type SetAgentModeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// live or dry_run.
-	Mode          string `protobuf:"bytes,2,opt,name=mode,proto3" json:"mode,omitempty"`
+	Mode string `protobuf:"bytes,2,opt,name=mode,proto3" json:"mode,omitempty"`
+	// See Agent.only_proposes; unset keeps it as it is. True is refused with
+	// the mode live, where it would do nothing; false clears it.
+	OnlyProposes  *bool `protobuf:"varint,3,opt,name=only_proposes,json=onlyProposes,proto3,oneof" json:"only_proposes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -637,6 +661,13 @@ func (x *SetAgentModeRequest) GetMode() string {
 		return x.Mode
 	}
 	return ""
+}
+
+func (x *SetAgentModeRequest) GetOnlyProposes() bool {
+	if x != nil && x.OnlyProposes != nil {
+		return *x.OnlyProposes
+	}
+	return false
 }
 
 type SetAgentModeResponse struct {
@@ -960,7 +991,7 @@ var File_mandate_v1_agents_proto protoreflect.FileDescriptor
 const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\n" +
 	"\x17mandate/v1/agents.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9d\x02\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc2\x02\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
@@ -974,7 +1005,8 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\x0emax_per_minute\x18\x06 \x01(\x05R\fmaxPerMinute\x12 \n" +
 	"\fmax_per_hour\x18\a \x01(\x05R\n" +
 	"maxPerHour\x12\x12\n" +
-	"\x04mode\x18\b \x01(\tR\x04mode\"\xb5\x02\n" +
+	"\x04mode\x18\b \x01(\tR\x04mode\x12#\n" +
+	"\ronly_proposes\x18\t \x01(\bR\fonlyProposes\"\xb5\x02\n" +
 	"\x05Token\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -989,13 +1021,14 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"revoked_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\"\x13\n" +
 	"\x11ListAgentsRequest\"?\n" +
 	"\x12ListAgentsResponse\x12)\n" +
-	"\x06agents\x18\x01 \x03(\v2\x11.mandate.v1.AgentR\x06agents\"\\\n" +
+	"\x06agents\x18\x01 \x03(\v2\x11.mandate.v1.AgentR\x06agents\"\x81\x01\n" +
 	"\x12CreateAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"department\x18\x02 \x01(\tR\n" +
 	"department\x12\x12\n" +
-	"\x04mode\x18\x03 \x01(\tR\x04mode\">\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\x12#\n" +
+	"\ronly_proposes\x18\x04 \x01(\bR\fonlyProposes\">\n" +
 	"\x13CreateAgentResponse\x12'\n" +
 	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\"$\n" +
 	"\x12RevokeAgentRequest\x12\x0e\n" +
@@ -1007,10 +1040,12 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\fmax_per_hour\x18\x03 \x01(\x05R\n" +
 	"maxPerHour\"A\n" +
 	"\x16SetAgentLimitsResponse\x12'\n" +
-	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\"9\n" +
+	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\"u\n" +
 	"\x13SetAgentModeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04mode\x18\x02 \x01(\tR\x04mode\"?\n" +
+	"\x04mode\x18\x02 \x01(\tR\x04mode\x12(\n" +
+	"\ronly_proposes\x18\x03 \x01(\bH\x00R\fonlyProposes\x88\x01\x01B\x10\n" +
+	"\x0e_only_proposes\"?\n" +
 	"\x14SetAgentModeResponse\x12'\n" +
 	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\"B\n" +
 	"\x11IssueTokenRequest\x12\x19\n" +
@@ -1114,6 +1149,7 @@ func file_mandate_v1_agents_proto_init() {
 	if File_mandate_v1_agents_proto != nil {
 		return
 	}
+	file_mandate_v1_agents_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

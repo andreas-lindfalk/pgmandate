@@ -35,6 +35,10 @@ message Agent {
   int32 max_per_hour = 7;
   // live, or dry_run: what it proposes is recorded and never carried out.
   string mode = 8;
+  // In a dry run, the agent does not act itself, as in an evaluation: it is
+  // told that nothing is carried out and nothing more is to be done.
+  // Otherwise a dry-run agent is told to do the work itself, once.
+  bool only_proposes = 9;
 }
 
 message Token {
@@ -59,6 +63,9 @@ message CreateAgentRequest {
   // live or dry_run; empty is dry_run, so a new agent changes nothing
   // until an owner makes it live.
   string mode = 3;
+  // See Agent.only_proposes. Refused with the mode live, where it would do
+  // nothing.
+  bool only_proposes = 4;
 }
 
 message CreateAgentResponse {
@@ -85,6 +92,9 @@ message SetAgentModeRequest {
   string id = 1;
   // live or dry_run.
   string mode = 2;
+  // See Agent.only_proposes; unset keeps it as it is. True is refused with
+  // the mode live, where it would do nothing; false clears it.
+  optional bool only_proposes = 3;
 }
 
 message SetAgentModeResponse {

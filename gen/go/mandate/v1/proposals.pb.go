@@ -529,10 +529,11 @@ type Proposal struct {
 	// Why it waits for a person, as a code: what the last execution attempt
 	// recorded, or what rules out executing it. One of no_mandate,
 	// risk_above_mandate, budget_spent, condition_not_met, flagged,
-	// action_not_executable, action_changed, payload_invalid, agent_revoked,
-	// action_failed, execution_failed or action_removed, or refused_ followed
-	// by the database's error code, as in refused_permission_denied. Codes
-	// may be added: handle one you do not know as "waits for a person".
+	// action_not_executable, action_not_connected, action_changed,
+	// payload_invalid, agent_revoked, action_failed, execution_failed or
+	// action_removed, or refused_ followed by the database's error code, as in
+	// refused_permission_denied. Codes may be added: handle one you do not
+	// know as "waits for a person".
 	SkipReason string    `protobuf:"bytes,18,opt,name=skip_reason,json=skipReason,proto3" json:"skip_reason,omitempty"`
 	Delivery   *Delivery `protobuf:"bytes,19,opt,name=delivery,proto3" json:"delivery,omitempty"`
 	// The payload as the agent proposed it. It differs from payload_json

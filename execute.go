@@ -19,6 +19,7 @@ import (
 // proposal for a person. They are the modules' own, under one name here.
 const (
 	SkipNotExecutable   = proposals.SkipNotExecutable
+	SkipNotConnected    = proposals.SkipNotConnected
 	SkipPayloadInvalid  = proposals.SkipPayloadInvalid
 	SkipActionChanged   = proposals.SkipActionChanged
 	SkipFlagged         = proposals.SkipFlagged

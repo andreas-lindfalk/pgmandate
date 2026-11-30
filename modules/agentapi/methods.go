@@ -84,6 +84,8 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 		// autonomous: a mandate can carry it out without a person.
 		autonomous := false
 		switch {
+		case action.NotConnected:
+			view.Autonomy = "not connected yet: only an agent in dry run may propose it, and nothing of it is carried out"
 		case !action.MayExecute || (action.Risk == mandates.RiskHigh && action.Assess == nil):
 			view.Autonomy = "never without a person"
 		case !s.host.Executes():
@@ -173,9 +175,15 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 		return nil, err
 	}
 	resp := &agentv1.ProposeResponse{Proposal: view, Created: proto.Bool(created)}
-	// Only the answer that made a dry run tells the agent to act itself.
+	// Only the answer that made a dry run tells the agent what to do about
+	// it: act itself, once, or, for an agent that only proposes, nothing.
+	// Whether the agent only proposes is the setting the dry run was stored
+	// under, read in the same transaction.
 	if created && proposal.DryRun {
 		view.Next = DryRunNext
+		if proposal.AgentOnlyProposes {
+			view.Next = DryRunOnlyProposesNext
+		}
 	}
 	if !created {
 		// A repeat must not read as something that just happened: a model
@@ -355,13 +363,19 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 			done = !found || d.Status != deliveries.StatusPending
 		}
 		if done || !time.Now().Before(deadline) {
-			if p.Status == proposals.StatusPending && !recorded {
-				// Nothing recorded: what rules it out, from the action.
+			if p.Status == proposals.StatusPending {
 				action, found, err := s.host.Lookup(ctx, p.Action)
 				if err != nil {
 					return nil, err
 				}
-				reason = proposals.WaitReason(action, found, p)
+				switch {
+				case found && action.NotConnected && !p.DryRun:
+					// Disconnected since: says more than what was recorded.
+					reason = proposals.SkipNotConnected
+				case !recorded:
+					// Nothing recorded: what rules it out, from the action.
+					reason = proposals.WaitReason(action, found, p)
+				}
 			}
 			var verdict *proposals.Verdict
 			if p.Status != proposals.StatusPending {

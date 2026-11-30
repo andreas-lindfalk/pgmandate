@@ -50,6 +50,12 @@ type Agent struct {
 	// Mode is ModeLive or ModeDryRun. In dry run what the agent proposes is
 	// recorded and never carried out.
 	Mode string
+	// OnlyProposes says that in a dry run the agent does not act itself, as
+	// in an evaluation: it is told that nothing is carried out and nothing
+	// more is to be done. Otherwise a dry-run agent is told to do the work
+	// itself, with its own credential. It changes only what the agent is
+	// told.
+	OnlyProposes bool
 }
 
 // An agent's modes.
@@ -100,6 +106,25 @@ func (s *Service) SetNow(now func() time.Time) {
 // an empty mode means, so that a new agent changes nothing until an owner
 // says so. Only an owner may, which the database enforces.
 func (s *Service) Create(ctx context.Context, name, department, mode string) (Agent, error) {
+	return s.CreateWith(ctx, NewAgent{Name: name, Department: department, Mode: mode})
+}
+
+// NewAgent is what an owner registers an agent with.
+type NewAgent struct {
+	Name       string
+	Department string
+	// Mode is ModeLive or ModeDryRun; empty is ModeDryRun.
+	Mode string
+	// OnlyProposes is for a dry run in which the agent must not act itself.
+	OnlyProposes bool
+}
+
+// CreateWith is Create with every setting an agent starts with.
+func (s *Service) CreateWith(ctx context.Context, input NewAgent) (Agent, error) {
+	name, department, mode := input.Name, input.Department, input.Mode
+	if mode == ModeLive && input.OnlyProposes {
+		return Agent{}, fault.New(fault.InvalidArgument, "only proposing is for an agent in dry run; a live agent's proposals are carried out once allowed")
+	}
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
 		return Agent{}, fault.New(fault.InvalidArgument, "no tenant in scope")
@@ -125,7 +150,7 @@ func (s *Service) Create(ctx context.Context, name, department, mode string) (Ag
 	agent := Agent{Id: uuid.New(), Name: name, Department: department}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
-		if err := q.InsertAgent(ctx, repo.InsertAgentParams{Id: agent.Id, TenantId: tenantId, Name: name, Department: dept, Mode: mode}); err != nil {
+		if err := q.InsertAgent(ctx, repo.InsertAgentParams{Id: agent.Id, TenantId: tenantId, Name: name, Department: dept, Mode: mode, OnlyProposes: input.OnlyProposes}); err != nil {
 			return err
 		}
 		row, err := q.GetAgent(ctx, agent.Id)
@@ -133,7 +158,7 @@ func (s *Service) Create(ctx context.Context, name, department, mode string) (Ag
 			return err
 		}
 		agent = toAgent(row)
-		_, err = events.Append(ctx, tx, events.Event{Type: "agent.created", SubjectId: agent.Id, Payload: map[string]any{"name": name, "department": dept, "mode": mode}})
+		_, err = events.Append(ctx, tx, events.Event{Type: "agent.created", SubjectId: agent.Id, Payload: map[string]any{"name": name, "department": dept, "mode": mode, "onlyProposes": input.OnlyProposes}})
 		return err
 	})
 	return agent, fault.FromDb(err)
@@ -227,8 +252,20 @@ func (s *Service) SetLimits(ctx context.Context, id uuid.UUID, perMinute, perHou
 // changes the agent's proposals from now on, never those already made. A
 // revoked agent, or one already in the mode, is NotFound or unchanged.
 func (s *Service) SetMode(ctx context.Context, id uuid.UUID, mode string) (Agent, error) {
+	return s.SetModeWith(ctx, id, mode, nil)
+}
+
+// SetModeWith is SetMode that may also set whether the agent only proposes
+// in a dry run; nil keeps it as it is.
+func (s *Service) SetModeWith(ctx context.Context, id uuid.UUID, mode string, onlyProposes *bool) (Agent, error) {
 	if mode != ModeLive && mode != ModeDryRun {
 		return Agent{}, fault.New(fault.InvalidArgument, "the mode is live or dry_run")
+	}
+	// Turning it on for a live agent would do nothing, and read as if it
+	// did. Turning it off, or keeping what a dry-run agent had when it is
+	// made live, is allowed.
+	if mode == ModeLive && onlyProposes != nil && *onlyProposes {
+		return Agent{}, fault.New(fault.InvalidArgument, "only proposing is for an agent in dry run; set it with the mode dry_run")
 	}
 	var result Agent
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -245,7 +282,11 @@ func (s *Service) SetMode(ctx context.Context, id uuid.UUID, mode string) (Agent
 		if err != nil {
 			return err
 		}
-		changed, err := q.SetAgentMode(ctx, repo.SetAgentModeParams{Id: id, Mode: mode})
+		only := before.OnlyProposes
+		if onlyProposes != nil {
+			only = *onlyProposes
+		}
+		changed, err := q.SetAgentMode(ctx, repo.SetAgentModeParams{Id: id, Mode: mode, OnlyProposes: only})
 		if err != nil {
 			return err
 		}
@@ -257,7 +298,9 @@ func (s *Service) SetMode(ctx context.Context, id uuid.UUID, mode string) (Agent
 		if changed == 0 {
 			return nil
 		}
-		_, err = events.Append(ctx, tx, events.Event{Type: "agent.mode_changed", SubjectId: id, Payload: map[string]any{"from": before.Mode, "to": mode}})
+		_, err = events.Append(ctx, tx, events.Event{Type: "agent.mode_changed", SubjectId: id, Payload: map[string]any{
+			"from": before.Mode, "to": mode, "onlyProposes": only,
+		}})
 		return err
 	})
 	return result, fault.FromDb(err)
@@ -404,7 +447,7 @@ func (s *Service) Called(ctx context.Context, grant Grant, tool string, argument
 func toAgent(row repo.MandateAgent) Agent {
 	a := Agent{
 		Id: row.Id, Name: row.Name, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, RevokedAt: row.RevokedAt,
-		MaxPerMinute: int(row.MaxPerMinute), MaxPerHour: int(row.MaxPerHour), Mode: row.Mode,
+		MaxPerMinute: int(row.MaxPerMinute), MaxPerHour: int(row.MaxPerHour), Mode: row.Mode, OnlyProposes: row.OnlyProposes,
 	}
 	if row.Department != nil {
 		a.Department = *row.Department

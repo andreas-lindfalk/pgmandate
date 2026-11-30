@@ -503,7 +503,7 @@ func (s *AgentApiSuite) Test_EveryAnswerSaysDryRun() {
 	s.Require().NoError(json.Unmarshal([]byte(repeat), &answer))
 	s.Require().Equal(true, answer["repeat"])
 	s.Require().NotContains(answer["proposal"].(map[string]any)["next"], "Do it yourself")
-	s.Require().Contains(answer["proposal"].(map[string]any)["next"], "do not do it again")
+	s.Require().Contains(answer["proposal"].(map[string]any)["next"], "Do nothing because of this answer")
 	reread := s.mcpCall(dry.Token, "get_proposal", map[string]any{"proposal_id": p["proposalId"]})
 	s.Require().NoError(json.Unmarshal([]byte(reread), &answer))
 	s.Require().NotContains(answer["proposal"].(map[string]any)["next"], "Do it yourself")
@@ -531,4 +531,67 @@ func (s *AgentApiSuite) Test_EveryAnswerSaysDryRun() {
 	listed, err := s.client(dry.Token).ListProposals(context.Background(), &agentv1.ListProposalsRequest{Status: "would_allow"})
 	s.Require().NoError(err)
 	s.Require().Len(listed.GetProposals(), 1)
+}
+
+// An agent set to only propose, as in an evaluation, is never told to act:
+// not in the answer that makes a dry run, nor in any later one.
+func (s *AgentApiSuite) Test_AnAgentThatOnlyProposesIsToldToDoNothing() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	dry := s.W.DryRunAgent(s.T(), t)
+	only := true
+	_, err := s.W.Kernel.Agents.SetModeWith(t.Owner, dry.Id, "dry_run", &only)
+	s.Require().NoError(err)
+
+	made, err := s.client(dry.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "test.manual", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-1", Rationale: "Why."})
+	s.Require().NoError(err)
+	s.Require().True(made.GetProposal().GetDryRun())
+	s.Require().Equal(agentapi.DryRunOnlyProposesNext, made.GetProposal().GetNext())
+	s.Require().NotContains(made.GetProposal().GetNext(), "Do it yourself")
+	s.Require().Contains(made.GetProposal().GetNext(), "you must not either")
+
+	over := s.mcpCall(dry.Token, "propose", map[string]any{"action": "test.manual", "title": "T", "payload": map[string]any{}, "idempotency_key": "k-2", "rationale": "Why."})
+	var answer map[string]any
+	s.Require().NoError(json.Unmarshal([]byte(over), &answer))
+	s.Require().Equal(agentapi.DryRunOnlyProposesNext, answer["proposal"].(map[string]any)["next"], "the same over MCP")
+
+	read, err := s.client(dry.Token).GetProposal(context.Background(), &agentv1.GetProposalRequest{ProposalId: made.GetProposal().GetProposalId()})
+	s.Require().NoError(err)
+	s.Require().NotContains(read.GetProposal().GetNext(), "Do it yourself")
+	s.Require().NotContains(read.GetProposal().GetNext(), "own credential")
+
+	// Set back to acting itself, it is told so again.
+	acts := false
+	_, err = s.W.Kernel.Agents.SetModeWith(t.Owner, dry.Id, "dry_run", &acts)
+	s.Require().NoError(err)
+	again, err := s.client(dry.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "test.manual", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-3", Rationale: "Why."})
+	s.Require().NoError(err)
+	s.Require().Equal(agentapi.DryRunNext, again.GetProposal().GetNext())
+}
+
+// An action not connected yet is listed for what it is; a live agent cannot
+// propose it, and a dry-run agent can.
+func (s *AgentApiSuite) Test_AnActionNotConnectedIsForDryRunsOnly() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	_, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{Key: "items.restore", Description: "Restore an item", Risk: mandates.RiskLow, MayExecute: true,
+		Schema: json.RawMessage(`{"type":"object"}`), Connector: actions.ConnectorNone})
+	s.Require().NoError(err)
+	dry := s.W.DryRunAgent(s.T(), t)
+
+	listed, err := s.client(dry.Token).ListActions(context.Background(), &agentv1.ListActionsRequest{})
+	s.Require().NoError(err)
+	autonomy := ""
+	for _, a := range listed.GetActions() {
+		if a.GetKey() == "items.restore" {
+			autonomy = a.GetAutonomy()
+		}
+	}
+	s.Require().Equal("not connected yet: only an agent in dry run may propose it, and nothing of it is carried out", autonomy)
+
+	_, err = s.client(t.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "items.restore", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-1", Rationale: "Why."})
+	s.Require().Error(err)
+	s.Require().ErrorContains(err, "not connected yet")
+	s.Require().Equal(connect.CodeInvalidArgument, connect.CodeOf(err), "nothing was stored and the request must change: never a conflict on the key")
+	made, err := s.client(dry.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "items.restore", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-1", Rationale: "Why."})
+	s.Require().NoError(err)
+	s.Require().True(made.GetProposal().GetDryRun())
 }

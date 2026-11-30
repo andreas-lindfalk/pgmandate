@@ -12,6 +12,24 @@ import (
 	"github.com/google/uuid"
 )
 
+const agentSettings = `-- name: AgentSettings :one
+SELECT mode = 'dry_run' AS dry_run, only_proposes FROM mandate.agents WHERE id = $1
+`
+
+type AgentSettingsRow struct {
+	DryRun       bool
+	OnlyProposes bool
+}
+
+// Read after LockAgent, so a change of mode is wholly before this proposal
+// or wholly after it.
+func (q *Queries) AgentSettings(ctx context.Context, id uuid.UUID) (AgentSettingsRow, error) {
+	row := q.db.QueryRow(ctx, agentSettings, id)
+	var i AgentSettingsRow
+	err := row.Scan(&i.DryRun, &i.OnlyProposes)
+	return i, err
+}
+
 const countProposals = `-- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
