@@ -125,7 +125,7 @@ func (h *evidenceHandler) ExportDecisions(ctx context.Context, req *mandatev1.Ex
 	if req.GetAllDryRuns() && req.GetIncludeDryRuns() {
 		return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "ask for either the decided dry runs or all of them, not both"))
 	}
-	opts := pgmandate.ExportOptions{WithAccount: req.GetWithAccount()}
+	opts := pgmandate.ExportOptions{WithAccount: req.GetWithAccount(), NoActions: req.GetIncludeNoActions()}
 	switch {
 	case req.GetAllDryRuns():
 		opts.DryRuns = proposals.DryRunsAll

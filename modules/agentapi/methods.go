@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -211,6 +212,79 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 	return resp, nil
 }
 
+func (s *Service) RecordNoAction(ctx context.Context, req *agentv1.RecordNoActionRequest) (*agentv1.RecordNoActionResponse, error) {
+	arguments := map[string]any{
+		"action": logged(req.GetAction(), actionPattern), "reason": logged(req.GetReason(), reasonPattern), "titleChars": utf8.RuneCountInString(req.GetTitle()),
+		"runId": logged(req.GetRunId(), runPattern), "idempotencyKeyChars": utf8.RuneCountInString(req.GetIdempotencyKey()),
+		"rationaleChars": utf8.RuneCountInString(req.GetRationale()), "evidenceItems": len(req.GetEvidence()),
+	}
+	return serve(s, ctx, "record_no_action", arguments, req.GetRunId(), func(ctx context.Context) (*agentv1.RecordNoActionResponse, error) {
+		return s.recordNoAction(ctx, req)
+	})
+}
+
+// NoActionNext is what the answer that made a record of no action says:
+// the agent decided not to act, so there is nothing more to do, whether it
+// acts itself in a dry run or only proposes.
+const NoActionNext = "Recorded for a person to judge whether not acting was right. Do nothing more for this case: do not carry anything out with any other tool, and do not wait for it. Go on with your next task."
+
+// NoActionNotRecordedNext is what a live agent is told: in live use nobody
+// reviews such records, so nothing is kept, and nothing is wrong.
+const NoActionNotRecordedNext = "You are live, where a decision not to act is not recorded: nothing was stored and nothing is wrong. Do nothing more for this case. Go on with your next task."
+
+func (s *Service) recordNoAction(ctx context.Context, req *agentv1.RecordNoActionRequest) (*agentv1.RecordNoActionResponse, error) {
+	// none, when no action fits, has the form of a key.
+	if err := requireMatch(req.GetAction(), actionPattern, "action key", actionForm+", or none when no action fits"); err != nil {
+		return nil, err
+	}
+	if req.GetRunId() != "" {
+		if err := requireMatch(req.GetRunId(), runPattern, "run id", runForm); err != nil {
+			return nil, err
+		}
+	}
+	if req.GetIdempotencyKey() == "" {
+		return nil, fault.New(fault.InvalidArgument, "idempotency_key is required: name the case, with the key you would have proposed under")
+	}
+	evidence := make([]proposals.Evidence, 0, len(req.GetEvidence()))
+	for _, e := range req.GetEvidence() {
+		evidence = append(evidence, proposals.Evidence{Source: e.GetSource(), Ref: e.GetRef(), Summary: e.GetSummary()})
+	}
+	call, _ := callFrom(ctx)
+	record, created, err := s.host.ProposalsService().RecordNoAction(ctx, proposals.NoActionInput{
+		IdempotencyKey: req.GetIdempotencyKey(), Action: req.GetAction(), Reason: req.GetReason(), Title: req.GetTitle(),
+		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call),
+	})
+	if errors.Is(err, proposals.ErrNotRecorded) {
+		return &agentv1.RecordNoActionResponse{
+			Recorded: proto.Bool(false), Created: proto.Bool(false),
+			Outcome: "not recorded: you are live", Next: NoActionNotRecordedNext,
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.settled(ctx, record.Id, 0, true)
+	if err != nil {
+		return nil, err
+	}
+	resp := &agentv1.RecordNoActionResponse{Recorded: proto.Bool(true), Proposal: view, Created: proto.Bool(created)}
+	switch {
+	case created:
+		view.Next = NoActionNext
+	case record.Kind != proposals.KindNoAction:
+		// Cannot happen: the key's hash keeps a proposal apart. Said
+		// plainly rather than answered as a record.
+		return nil, fault.New(fault.Conflict, "this idempotency key was already used for a proposal: read it with get_proposal")
+	default:
+		resp.Repeat = true
+		resp.AccountIgnored = strings.TrimSpace(req.GetRationale()) != record.Rationale
+		view.Outcome = "a repeat: this call did nothing new. The record you sent under this key at " + record.CreatedAt + " stands as follows: " + view.Outcome
+		view.Next = "This answers a record you already sent under this key. " + view.Next
+	}
+	resp.Outcome, resp.Next = view.Outcome, view.Next
+	return resp, nil
+}
+
 // provenance is who wrote the proposal: the client's name and version when
 // they are labels the log may keep, and what the agent says of itself. An
 // MCP client's own introduction replaces what the request says.
@@ -370,7 +444,10 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 			done = !found || d.Status != deliveries.StatusPending
 		}
 		if done || !time.Now().Before(deadline) {
-			if p.Status == proposals.StatusPending {
+			// A record of no action waits only for a verdict: nothing to be
+			// skipped, and its action is not read, so a call that stored one
+			// never fails after it.
+			if p.Status == proposals.StatusPending && p.Kind != proposals.KindNoAction {
 				action, found, err := s.host.Lookup(ctx, p.Action)
 				if err != nil {
 					return nil, err
@@ -395,7 +472,7 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 				}
 			}
 			view := proposalView(p, reason, delivery, verdict)
-			if p.Status == proposals.StatusPending && !p.PastDeadline && reason == mandates.SkipConditionUnmet {
+			if p.Kind != proposals.KindNoAction && p.Status == proposals.StatusPending && !p.PastDeadline && reason == mandates.SkipConditionUnmet {
 				if view.Unmet, err = s.host.Unmet(ctx, p.AgentId, p.Action, p.Risk, p.Payload); err != nil {
 					return nil, err
 				}

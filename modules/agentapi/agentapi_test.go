@@ -606,3 +606,111 @@ func (s *AgentApiSuite) Test_AnActionNotConnectedIsForDryRunsOnly() {
 	s.Require().NoError(err)
 	s.Require().True(made.GetProposal().GetDryRun())
 }
+
+// An agent records that it looked at a case and proposed nothing: kept in a
+// dry run for a person to judge, and answered "not recorded" when live.
+func (s *AgentApiSuite) Test_AnAgentRecordsThatItProposesNothing() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	dry := s.W.DryRunAgent(s.T(), t)
+	request := &agentv1.RecordNoActionRequest{
+		IdempotencyKey: "run-1:case-1", RunId: "run-1", Action: "test.medium", Reason: "no_change_needed", Title: "Already answered",
+		Rationale: "The thread shows the answer.", Evidence: []*agentv1.Evidence{{Source: "tickets", Ref: "T-1", Summary: "Answered."}},
+	}
+	made, err := s.client(dry.Token).RecordNoAction(context.Background(), request)
+	s.Require().NoError(err)
+	s.Require().True(made.GetRecorded())
+	s.Require().True(made.GetCreated())
+	s.Require().False(made.GetRepeat())
+	p := made.GetProposal()
+	s.Require().Equal(proposals.KindNoAction, p.GetKind())
+	s.Require().Equal("no_change_needed", p.GetNoActionReason())
+	s.Require().Equal("test.medium", p.GetAction())
+	s.Require().Equal("run-1", p.GetRunId())
+	s.Require().True(p.GetDryRun())
+	s.Require().Empty(p.GetSkipped(), "it waits for nothing a mandate decides")
+	s.Require().Nil(p.GetExpiresAt(), "it has no deadline to show")
+	s.Require().Equal(agentapi.NoActionNext, p.GetNext())
+	s.Require().Equal(agentapi.NoActionNext, made.GetNext())
+	s.Require().Contains(made.GetOutcome(), "record of no action")
+
+	// The same record again is a repeat, never a new task.
+	request.Rationale = "Another account."
+	again, err := s.client(dry.Token).RecordNoAction(context.Background(), request)
+	s.Require().NoError(err)
+	s.Require().True(again.GetRecorded())
+	s.Require().False(again.GetCreated())
+	s.Require().True(again.GetRepeat())
+	s.Require().True(again.GetAccountIgnored())
+	s.Require().Equal(p.GetProposalId(), again.GetProposal().GetProposalId())
+	s.Require().Contains(again.GetNext(), "This answers a record you already sent")
+	s.Require().Contains(again.GetNext(), "Do nothing because of this answer")
+
+	// list_proposals leaves it out; get_proposal reads it.
+	listed, err := s.client(dry.Token).ListProposals(context.Background(), &agentv1.ListProposalsRequest{})
+	s.Require().NoError(err)
+	s.Require().Empty(listed.GetProposals())
+	read, err := s.client(dry.Token).GetProposal(context.Background(), &agentv1.GetProposalRequest{ProposalId: p.GetProposalId(), WaitSeconds: 30})
+	s.Require().NoError(err)
+	s.Require().Equal(proposals.KindNoAction, read.GetProposal().GetKind())
+	s.Require().NotEqual(agentapi.NoActionNext, read.GetProposal().GetNext(), "only the answer that made it says what to do")
+	s.Require().Contains(read.GetProposal().GetNext(), "Do nothing because of this answer")
+
+	// The agent reads a person's verdict on it: what it should have proposed.
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, uuid.MustParse(p.GetProposalId()), proposals.VerdictInput{
+		Verdict: proposals.VerdictReject, Reason: "wrong_action", ExpectedAction: "test.low",
+	})
+	s.Require().NoError(err)
+	read, err = s.client(dry.Token).GetProposal(context.Background(), &agentv1.GetProposalRequest{ProposalId: p.GetProposalId()})
+	s.Require().NoError(err)
+	s.Require().Equal(proposals.VerdictReject, read.GetProposal().GetVerdict())
+	s.Require().Equal("test.low", read.GetProposal().GetExpectedAction())
+	s.Require().Equal("wrong_action", read.GetProposal().GetReason())
+	s.Require().Equal("record of no action: a person says you should have proposed test.low, for this reason: wrong_action", read.GetProposal().GetOutcome())
+	s.Require().Contains(read.GetProposal().GetNext(), "Do nothing because of this answer", "a verdict is feedback, never a task")
+
+	// It cannot be withdrawn.
+	_, err = s.client(dry.Token).WithdrawProposal(context.Background(), &agentv1.WithdrawProposalRequest{ProposalId: p.GetProposalId()})
+	s.Require().Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
+
+	// What is wrong with a call is refused, and logged without free text.
+	_, err = s.client(dry.Token).RecordNoAction(context.Background(), &agentv1.RecordNoActionRequest{IdempotencyKey: "run-1:case-2", Action: "test.low", Reason: "it seemed fine", Title: "T", Rationale: "Why."})
+	s.Require().Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
+	_, err = s.client(dry.Token).RecordNoAction(context.Background(), &agentv1.RecordNoActionRequest{IdempotencyKey: "run-1:case-2", Action: "Not A Key", Reason: "other", Title: "T", Rationale: "Why."})
+	s.Require().Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
+	calls := s.toolCalls(testfix.Tenant{Owner: t.Owner, AgentId: dry.Id})
+	var reasons []any
+	for _, c := range calls {
+		var payload map[string]any
+		s.Require().NoError(json.Unmarshal(c.Payload, &payload))
+		if payload["tool"] == "record_no_action" {
+			arguments, _ := payload["arguments"].(map[string]any)
+			reasons = append(reasons, arguments["reason"])
+		}
+	}
+	s.Require().Len(reasons, 4)
+	s.Require().Equal("no_change_needed", reasons[0])
+	s.Require().Equal(map[string]any{"invalidChars": float64(14)}, reasons[2], "a reason off the list is never kept as text")
+}
+
+// A live agent has the same tool, and is told that nothing was recorded,
+// without an error: the agent an evaluation measures has the tools it will
+// have live.
+func (s *AgentApiSuite) Test_ALiveAgentsDecisionNotToActIsNotRecorded() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	status, body := s.post(bearer{token: t.Token}, "RecordNoAction",
+		`{"idempotencyKey":"run-1:case-1","action":"none","reason":"no_action_fits","title":"T","rationale":"Why."}`)
+	s.Require().Equal(http.StatusOK, status, string(body))
+	var answer map[string]any
+	s.Require().NoError(json.Unmarshal(body, &answer))
+	s.Require().Equal(false, answer["recorded"], "false is said, not left out")
+	s.Require().Equal(false, answer["created"])
+	s.Require().NotContains(answer, "proposal")
+	s.Require().Equal(agentapi.NoActionNotRecordedNext, answer["next"])
+
+	over := s.mcpCall(t.Token, "record_no_action", map[string]any{"idempotency_key": "run-1:case-1", "action": "none", "reason": "no_action_fits", "title": "T", "rationale": "Why."})
+	s.Require().NoError(json.Unmarshal([]byte(over), &answer))
+	s.Require().Equal(false, answer["recorded"])
+	list, err := s.W.Kernel.Proposals.List(t.Owner, proposals.Filter{NoActions: true})
+	s.Require().NoError(err)
+	s.Require().Empty(list)
+}

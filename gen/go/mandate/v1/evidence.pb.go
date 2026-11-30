@@ -427,9 +427,14 @@ type ExportDecisionsRequest struct {
 	// include_dry_runs, never with it: a request with both is refused.
 	AllDryRuns bool `protobuf:"varint,2,opt,name=all_dry_runs,json=allDryRuns,proto3" json:"all_dry_runs,omitempty"`
 	// Adds the agent's rationale and evidence, its own prose.
-	WithAccount   bool `protobuf:"varint,3,opt,name=with_account,json=withAccount,proto3" json:"with_account,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	WithAccount bool `protobuf:"varint,3,opt,name=with_account,json=withAccount,proto3" json:"with_account,omitempty"`
+	// Adds the records of no action among the dry runs asked for, each with
+	// kind no_action, an empty action, the action it considered in
+	// consideredAction and why in noActionReason. Needs include_dry_runs or
+	// all_dry_runs; refused without.
+	IncludeNoActions bool `protobuf:"varint,4,opt,name=include_no_actions,json=includeNoActions,proto3" json:"include_no_actions,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExportDecisionsRequest) Reset() {
@@ -479,6 +484,13 @@ func (x *ExportDecisionsRequest) GetAllDryRuns() bool {
 func (x *ExportDecisionsRequest) GetWithAccount() bool {
 	if x != nil {
 		return x.WithAccount
+	}
+	return false
+}
+
+func (x *ExportDecisionsRequest) GetIncludeNoActions() bool {
+	if x != nil {
+		return x.IncludeNoActions
 	}
 	return false
 }
@@ -561,12 +573,13 @@ const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\x04head\x18\x04 \x01(\tR\x04head\"\x14\n" +
 	"\x12ExportChainRequest\"+\n" +
 	"\x13ExportChainResponse\x12\x14\n" +
-	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"\x87\x01\n" +
+	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"\xb5\x01\n" +
 	"\x16ExportDecisionsRequest\x12(\n" +
 	"\x10include_dry_runs\x18\x01 \x01(\bR\x0eincludeDryRuns\x12 \n" +
 	"\fall_dry_runs\x18\x02 \x01(\bR\n" +
 	"allDryRuns\x12!\n" +
-	"\fwith_account\x18\x03 \x01(\bR\vwithAccount\"/\n" +
+	"\fwith_account\x18\x03 \x01(\bR\vwithAccount\x12,\n" +
+	"\x12include_no_actions\x18\x04 \x01(\bR\x10includeNoActions\"/\n" +
 	"\x17ExportDecisionsResponse\x12\x14\n" +
 	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl2\xda\x02\n" +
 	"\x0fEvidenceService\x12K\n" +

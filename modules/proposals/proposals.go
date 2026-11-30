@@ -159,12 +159,17 @@ type Proposal struct {
 	AgentId uuid.UUID
 	// DryRun says it was made while its agent was in dry run: it is never
 	// carried out. The database sets it, and it never changes.
-	DryRun  bool
-	RunId   string
-	Action  string
-	Risk    string
-	Title   string
-	Payload json.RawMessage
+	DryRun bool
+	// Kind is KindAction, or KindNoAction for a dry run's record that its
+	// agent looked at a case and proposed nothing; NoActionReason is then
+	// why, and Action the action it considered, or NoneFits.
+	Kind           string
+	NoActionReason string
+	RunId          string
+	Action         string
+	Risk           string
+	Title          string
+	Payload        json.RawMessage
 	// ProposedPayload is the payload as the agent proposed it, before any
 	// edit.
 	ProposedPayload json.RawMessage
@@ -321,7 +326,9 @@ type Filter struct {
 	// DryRun keeps only dry runs (true) or only live proposals (false);
 	// nil keeps both.
 	DryRun *bool
-	Limit  int
+	// NoActions lists records of no action instead of proposals.
+	NoActions bool
+	Limit     int
 }
 
 // AfterStore runs in the transaction that stores a proposal that may be
@@ -503,7 +510,7 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		id, err := q.InsertProposal(ctx, repo.InsertProposalParams{
 			Id: uuid.New(), TenantId: tenantId, AgentId: a.Id, Action: action.Key, Risk: risk, Title: title,
 			Payload: payload, Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request,
-			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson,
+			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson, Kind: KindAction,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Another copy of the request got there first, between the
@@ -587,6 +594,9 @@ func Candidate(action Action, proposal Proposal) bool {
 // skip reasons name it, or empty when it is a candidate.
 func WhyNotCandidate(action Action, proposal Proposal) string {
 	switch {
+	case proposal.Kind == KindNoAction:
+		// Nothing to carry out. It waits only for a person's verdict.
+		return SkipNotExecutable
 	case action.NotConnected && !proposal.DryRun:
 		// Only a waiting proposal made before the action was disconnected:
 		// a person can only reject it, whatever else holds.
@@ -701,6 +711,9 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Proposal, error) {
 	if filter.RunId != "" {
 		params.RunId = &filter.RunId
 	}
+	if filter.NoActions {
+		params.Kind = new(KindNoAction)
+	}
 	var result []Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := repo.New(tx).ListProposals(ctx, params)
@@ -720,8 +733,9 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Proposal, error) {
 
 // Count is how many proposals of the tenant in scope have the status, or
 // how many there are at all when the status is empty; dryRun, when set,
-// counts only dry runs or only live proposals.
-func (s *Service) Count(ctx context.Context, status string, dryRun *bool) (int64, error) {
+// counts only dry runs or only live proposals. noActions counts records of
+// no action instead.
+func (s *Service) Count(ctx context.Context, status string, dryRun *bool, noActions bool) (int64, error) {
 	if err := checkStatus(status); err != nil {
 		return 0, err
 	}
@@ -731,8 +745,12 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool) (int64
 		if status != "" {
 			filter = &status
 		}
+		var kind *string
+		if noActions {
+			kind = new(KindNoAction)
+		}
 		var err error
-		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{Status: filter, DryRun: dryRun})
+		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{Status: filter, DryRun: dryRun, Kind: kind})
 		return err
 	})
 	return count, err
@@ -742,7 +760,7 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool) (int64
 // of what people and mandates said, and the seed of an eval set. Dry runs
 // are left out; ForExport can hold them.
 func (s *Service) Decided(ctx context.Context) ([]Proposal, error) {
-	return s.decided(ctx, DryRunsNone)
+	return s.decided(ctx, DryRunsNone, false)
 }
 
 // DryRuns says which dry runs an export holds.
@@ -759,10 +777,10 @@ const (
 	DryRunsAll DryRuns = "all"
 )
 
-func (s *Service) decided(ctx context.Context, dryRuns DryRuns) ([]Proposal, error) {
+func (s *Service) decided(ctx context.Context, dryRuns DryRuns, noActions bool) ([]Proposal, error) {
 	var result []Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := repo.New(tx).ListDecided(ctx, string(dryRuns))
+		rows, err := repo.New(tx).ListDecided(ctx, repo.ListDecidedParams{DryRuns: string(dryRuns), NoActions: noActions})
 		if err != nil {
 			return err
 		}
@@ -856,6 +874,11 @@ func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) (Pr
 		}
 		if row.Status != StatusPending {
 			return fault.New(fault.FailedPrecondition, "the proposal is already "+row.Status+": only a waiting proposal can be withdrawn")
+		}
+		if row.Kind == KindNoAction {
+			// Withdrawing it would free nothing and lose a negative an
+			// evaluation counts on; a proposal under a new key is fine.
+			return fault.New(fault.FailedPrecondition, "a record of no action is not withdrawn: it stays for a person's verdict")
 		}
 		if err := pastDeadline(ctx, q, id); err != nil {
 			return err
@@ -1140,6 +1163,16 @@ type Exported struct {
 	// VerdictPayload is what a person would have approved, on a dry run's
 	// edit: the corrected payload, for an evaluation the label.
 	VerdictPayload json.RawMessage `json:"verdictPayload,omitempty"`
+	// Kind is action, or no_action for a dry run's record that the agent
+	// looked at a case and proposed nothing. Such a record's Action is
+	// empty, so a reader that ignores Kind never reads its verdict as about
+	// an action: ConsideredAction is the action it considered, or none,
+	// NoActionReason why it proposed nothing, and ExpectedAction, on a
+	// rejection, the action it should have proposed, when a person said.
+	Kind             string `json:"kind"`
+	ConsideredAction string `json:"consideredAction,omitempty"`
+	NoActionReason   string `json:"noActionReason,omitempty"`
+	ExpectedAction   string `json:"expectedAction,omitempty"`
 }
 
 // NewExported is one line of an export: a proposal, its verdict when it has
@@ -1160,6 +1193,10 @@ func NewExported(p Proposal, v Verdict, withAccount bool) Exported {
 	}
 	if withAccount {
 		e.Rationale, e.Evidence = p.Rationale, p.Evidence
+	}
+	e.Kind = p.Kind
+	if p.Kind == KindNoAction {
+		e.Action, e.ConsideredAction, e.NoActionReason, e.ExpectedAction = "", p.Action, p.NoActionReason, v.ExpectedAction
 	}
 	return e
 }
@@ -1245,6 +1282,11 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		}
 		if row.Status != StatusPending {
 			return fault.New(fault.FailedPrecondition, "proposal is already decided")
+		}
+		if row.Kind == KindNoAction {
+			// Nothing queues one; refused rather than skipped, so it never
+			// gains a reason to wait.
+			return fault.New(fault.FailedPrecondition, "a record of no action is never carried out")
 		}
 		if err := pastDeadline(ctx, q, id); err != nil {
 			return err
@@ -1487,7 +1529,7 @@ func (s *Service) repeated(ctx context.Context, agentId uuid.UUID, key string, r
 func sameRequest(row repo.MandateProposal, request []byte) (Proposal, error) {
 	if !bytes.Equal(row.RequestHash, request) {
 		return Proposal{}, fault.New(fault.Conflict, fmt.Sprintf(
-			"this idempotency key was already used, at %s, for proposal %s (%s) with another action or payload. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
+			"this idempotency key was already used, at %s, for proposal %s (%s) with another action or payload, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
 			row.CreatedAt.UTC().Format(time.RFC3339), row.Id, row.Action))
 	}
 	return toProposal(row), nil
@@ -1584,6 +1626,7 @@ func toProposal(row repo.MandateProposal) Proposal {
 		IdempotencyKey: row.IdempotencyKey, Status: row.Status, Edited: row.Edited, DecidedBy: row.DecidedBy,
 		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: row.ExpiresAt, DeliverWithin: intervalDuration(row.DeliverWithin), DryRun: row.DryRun,
+		Kind: row.Kind, NoActionReason: deref(row.NoActionReason),
 	}
 	if result.Flags == nil {
 		result.Flags = []string{}

@@ -112,12 +112,15 @@ The commands below act on the database directly, as the person named with -as. R
                   agent, why it waits and a link, nothing the agent wrote. notify remove turns it off.
   pgmandate revoke -tenant ID -as EMAIL -mandate ID
   pgmandate mandates -tenant ID [-all]
-  pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50]
+  pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50] [-no-actions]
+                                                               -no-actions lists the records of no action instead
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
   pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT] [-reason R]
   pgmandate dismiss -tenant ID -as EMAIL -proposal ID [-note TEXT]   set a waiting dry run aside
   pgmandate verdict -tenant ID -as EMAIL -proposal ID -verdict approve|edit|reject [-reason R] [-note TEXT] [-payload '{...}']
-                                                               what you would have done with a dry run
+                  [-expected-action KEY]                       what you would have done with a dry run; a record of no
+                                                               action takes approve (right not to act) or reject, with
+                                                               the action that should have been proposed if you say
   A reason is one of wrong_facts, wrong_amount, wrong_action, against_policy, needs_info, duplicate, other;
   a dry run's edit or rejection needs one.
   pgmandate redeliver -tenant ID -as EMAIL -proposal ID        send again a delivery that was never sent
@@ -125,10 +128,11 @@ The commands below act on the database directly, as the person named with -as. R
                                                                say whether a delivery whose outcome is unknown was done
   pgmandate events -tenant ID [-subject ID] [-limit 50]
   pgmandate verify -tenant ID [-head SEQ:HASH]                 recompute the log's hash chain, and print its head
-  pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-with-account]
+  pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-no-actions] [-with-account]
                                                                decided proposals as JSON lines (an eval set), with verdicts and
                                                                who wrote each; -dry-runs adds the dry runs a mandate would have
-                                                               allowed or a person judged, -all-dry-runs every dry run, and
+                                                               allowed or a person judged, -all-dry-runs every dry run,
+                                                               -no-actions the records of no action among them, and
                                                                -with-account the agent's rationale and evidence
   pgmandate export-chain -tenant ID                            the whole chain as JSON lines, hashes included
   pgmandate verify-export -tenant ID -file chain.jsonl [-head SEQ:HASH]
@@ -980,6 +984,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	dryRuns := flags.Bool("dry-runs", false, "for export: also the dry runs a mandate would have allowed or a person gave a verdict on")
 	allDryRuns := flags.Bool("all-dry-runs", false, "for export: every dry run, whatever became of it, with its verdict when it has one")
 	withAccount := flags.Bool("with-account", false, "for export: the agent's rationale and evidence too")
+	noActions := flags.Bool("no-actions", false, "for proposals: the records of no action instead; for export: the records of no action among the dry runs")
+	expectedAction := flags.String("expected-action", "", "for verdict: with -verdict reject of a record of no action, the action that should have been proposed")
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
@@ -1012,7 +1018,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		commands []string
 	}{
 		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}}, {"all-dry-runs", []string{"export"}}, {"with-account", []string{"export"}},
-		{"payload", []string{"verdict"}},
+		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
@@ -1282,7 +1288,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			printMandate(out, m, spent[m.Id])
 		}
 	case "proposals":
-		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit})
+		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions})
 		if err != nil {
 			return err
 		}
@@ -1312,7 +1318,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		case "reject":
 			p, err = kernel.Proposals.RejectWith(scoped, id, *note, *reason)
 		case "verdict":
-			input := proposals.VerdictInput{Verdict: *verdictFlag, Reason: *reason, Note: *note}
+			input := proposals.VerdictInput{Verdict: *verdictFlag, Reason: *reason, Note: *note, ExpectedAction: *expectedAction}
 			if *verdictPayload != "" {
 				input.Payload = json.RawMessage(*verdictPayload)
 			}
@@ -1370,7 +1376,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if *allDryRuns && *dryRuns {
 			return errors.New("export: -dry-runs or -all-dry-runs, not both")
 		}
-		opts := pgmandate.ExportOptions{WithAccount: *withAccount}
+		if *noActions && !*allDryRuns && !*dryRuns {
+			// Refused, never an export that silently lacks them.
+			return errors.New("export: records of no action are dry runs: add -all-dry-runs, or -dry-runs for those a person judged")
+		}
+		opts := pgmandate.ExportOptions{WithAccount: *withAccount, NoActions: *noActions}
 		switch {
 		case *allDryRuns:
 			opts.DryRuns = proposals.DryRunsAll
@@ -1532,6 +1542,9 @@ func printVerdict(out io.Writer, v proposals.Verdict) {
 	if v.Reason != "" {
 		line += " (" + v.Reason + ")"
 	}
+	if v.ExpectedAction != "" {
+		line += ", expected " + v.ExpectedAction
+	}
 	if v.Note != "" {
 		line += fmt.Sprintf(": %q", v.Note)
 	}
@@ -1557,10 +1570,16 @@ func printProposal(out io.Writer, p proposals.Proposal) {
 	case len(p.Flags) > 0:
 		extra = " flags " + strings.Join(p.Flags, ",")
 	}
-	if p.DryRun {
+	action := p.Action
+	switch {
+	case p.Kind == proposals.KindNoAction:
+		// The considered action is not what it asks for: it asks nothing.
+		action = "no action"
+		extra += " (considered " + p.Action + ", " + p.NoActionReason + ")"
+	case p.DryRun:
 		extra += " (dry run: never carried out)"
 	}
-	fmt.Fprintf(out, "%s %-9s %-7s %-16s %q%s\n", p.Id, p.ShownStatus(), p.Risk, p.Action, p.Title, extra)
+	fmt.Fprintf(out, "%s %-9s %-7s %-16s %q%s\n", p.Id, p.ShownStatus(), p.Risk, action, p.Title, extra)
 }
 
 func printEvent(out io.Writer, e events.Stored) {

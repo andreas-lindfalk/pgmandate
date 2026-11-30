@@ -768,6 +768,219 @@ func (x *ProposeResponse) GetAccountIgnored() bool {
 	return false
 }
 
+type RecordNoActionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required: the name of the case, as for propose: one key per case,
+	// whether you propose or record that you do not. The same key again
+	// returns the first record; with another action or reason, or a key used
+	// for a proposal, it is refused.
+	IdempotencyKey string `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	// As for propose.
+	RunId string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// The action you considered, from ListActions, or none when no action
+	// fits.
+	Action string `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	// Why you propose nothing: no_change_needed (the case needs nothing
+	// written), already_done, no_action_fits, needs_info, against_policy or
+	// other.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// A short title for the person who judges it, 1 to 200 characters.
+	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	// Required: why you propose nothing, up to 8000 characters.
+	Rationale string `protobuf:"bytes,6,opt,name=rationale,proto3" json:"rationale,omitempty"`
+	// What you looked at, up to 20 items.
+	Evidence      []*Evidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	Provenance    *Provenance `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordNoActionRequest) Reset() {
+	*x = RecordNoActionRequest{}
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordNoActionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordNoActionRequest) ProtoMessage() {}
+
+func (x *RecordNoActionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordNoActionRequest.ProtoReflect.Descriptor instead.
+func (*RecordNoActionRequest) Descriptor() ([]byte, []int) {
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *RecordNoActionRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetRationale() string {
+	if x != nil {
+		return x.Rationale
+	}
+	return ""
+}
+
+func (x *RecordNoActionRequest) GetEvidence() []*Evidence {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *RecordNoActionRequest) GetProvenance() *Provenance {
+	if x != nil {
+		return x.Provenance
+	}
+	return nil
+}
+
+type RecordNoActionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether it is recorded: false for an agent that is live, where nothing
+	// is stored. Always there.
+	Recorded *bool `protobuf:"varint,1,opt,name=recorded,proto3,oneof" json:"recorded,omitempty"`
+	// The record, as a proposal of kind no_action; unset when not recorded.
+	Proposal *Proposal `protobuf:"bytes,2,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	// Whether this call made the record. False for a repeat.
+	Created *bool `protobuf:"varint,3,opt,name=created,proto3,oneof" json:"created,omitempty"`
+	// The call repeated an earlier request under the same key, and did
+	// nothing new.
+	Repeat bool `protobuf:"varint,4,opt,name=repeat,proto3" json:"repeat,omitempty"`
+	// A repeat came with another rationale, which was ignored.
+	AccountIgnored bool `protobuf:"varint,5,opt,name=account_ignored,json=accountIgnored,proto3" json:"account_ignored,omitempty"`
+	// What happened, and what to do next, in words for a model.
+	Outcome       string `protobuf:"bytes,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	Next          string `protobuf:"bytes,7,opt,name=next,proto3" json:"next,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordNoActionResponse) Reset() {
+	*x = RecordNoActionResponse{}
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordNoActionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordNoActionResponse) ProtoMessage() {}
+
+func (x *RecordNoActionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordNoActionResponse.ProtoReflect.Descriptor instead.
+func (*RecordNoActionResponse) Descriptor() ([]byte, []int) {
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RecordNoActionResponse) GetRecorded() bool {
+	if x != nil && x.Recorded != nil {
+		return *x.Recorded
+	}
+	return false
+}
+
+func (x *RecordNoActionResponse) GetProposal() *Proposal {
+	if x != nil {
+		return x.Proposal
+	}
+	return nil
+}
+
+func (x *RecordNoActionResponse) GetCreated() bool {
+	if x != nil && x.Created != nil {
+		return *x.Created
+	}
+	return false
+}
+
+func (x *RecordNoActionResponse) GetRepeat() bool {
+	if x != nil {
+		return x.Repeat
+	}
+	return false
+}
+
+func (x *RecordNoActionResponse) GetAccountIgnored() bool {
+	if x != nil {
+		return x.AccountIgnored
+	}
+	return false
+}
+
+func (x *RecordNoActionResponse) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
+}
+
+func (x *RecordNoActionResponse) GetNext() string {
+	if x != nil {
+		return x.Next
+	}
+	return ""
+}
+
 type GetProposalRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ProposalId string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
@@ -780,7 +993,7 @@ type GetProposalRequest struct {
 
 func (x *GetProposalRequest) Reset() {
 	*x = GetProposalRequest{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +1005,7 @@ func (x *GetProposalRequest) String() string {
 func (*GetProposalRequest) ProtoMessage() {}
 
 func (x *GetProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +1018,7 @@ func (x *GetProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProposalRequest.ProtoReflect.Descriptor instead.
 func (*GetProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetProposalRequest) GetProposalId() string {
@@ -833,7 +1046,7 @@ type GetProposalResponse struct {
 
 func (x *GetProposalResponse) Reset() {
 	*x = GetProposalResponse{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -845,7 +1058,7 @@ func (x *GetProposalResponse) String() string {
 func (*GetProposalResponse) ProtoMessage() {}
 
 func (x *GetProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -858,7 +1071,7 @@ func (x *GetProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProposalResponse.ProtoReflect.Descriptor instead.
 func (*GetProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetProposalResponse) GetProposal() *Proposal {
@@ -875,6 +1088,7 @@ func (x *GetProposalResponse) GetHistory() []*Event {
 	return nil
 }
 
+// Records of no action are left out: read one with get_proposal.
 type ListProposalsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// pending, approved, rejected, executed, withdrawn, expired, would_allow or
@@ -891,7 +1105,7 @@ type ListProposalsRequest struct {
 
 func (x *ListProposalsRequest) Reset() {
 	*x = ListProposalsRequest{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -903,7 +1117,7 @@ func (x *ListProposalsRequest) String() string {
 func (*ListProposalsRequest) ProtoMessage() {}
 
 func (x *ListProposalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -916,7 +1130,7 @@ func (x *ListProposalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProposalsRequest.ProtoReflect.Descriptor instead.
 func (*ListProposalsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListProposalsRequest) GetStatus() string {
@@ -949,7 +1163,7 @@ type ListProposalsResponse struct {
 
 func (x *ListProposalsResponse) Reset() {
 	*x = ListProposalsResponse{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -961,7 +1175,7 @@ func (x *ListProposalsResponse) String() string {
 func (*ListProposalsResponse) ProtoMessage() {}
 
 func (x *ListProposalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -974,7 +1188,7 @@ func (x *ListProposalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProposalsResponse.ProtoReflect.Descriptor instead.
 func (*ListProposalsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListProposalsResponse) GetProposals() []*Proposal {
@@ -995,7 +1209,7 @@ type WithdrawProposalRequest struct {
 
 func (x *WithdrawProposalRequest) Reset() {
 	*x = WithdrawProposalRequest{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1221,7 @@ func (x *WithdrawProposalRequest) String() string {
 func (*WithdrawProposalRequest) ProtoMessage() {}
 
 func (x *WithdrawProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,7 +1234,7 @@ func (x *WithdrawProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawProposalRequest.ProtoReflect.Descriptor instead.
 func (*WithdrawProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WithdrawProposalRequest) GetProposalId() string {
@@ -1046,7 +1260,7 @@ type WithdrawProposalResponse struct {
 
 func (x *WithdrawProposalResponse) Reset() {
 	*x = WithdrawProposalResponse{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1058,7 +1272,7 @@ func (x *WithdrawProposalResponse) String() string {
 func (*WithdrawProposalResponse) ProtoMessage() {}
 
 func (x *WithdrawProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1071,7 +1285,7 @@ func (x *WithdrawProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WithdrawProposalResponse.ProtoReflect.Descriptor instead.
 func (*WithdrawProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WithdrawProposalResponse) GetProposal() *Proposal {
@@ -1137,14 +1351,24 @@ type Proposal struct {
 	Reason string `protobuf:"bytes,22,opt,name=reason,proto3" json:"reason,omitempty"`
 	// On a dry run, what a person would have done: approve, edit or reject.
 	// Empty until one says.
-	Verdict       string `protobuf:"bytes,23,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Verdict string `protobuf:"bytes,23,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	// action, or no_action for a record that you proposed nothing. A record
+	// of no action's action is the one you considered, or none; a person's
+	// approve says not acting was right, reject that you should have
+	// proposed.
+	Kind string `protobuf:"bytes,24,opt,name=kind,proto3" json:"kind,omitempty"`
+	// On a record of no action, the reason you gave.
+	NoActionReason string `protobuf:"bytes,25,opt,name=no_action_reason,json=noActionReason,proto3" json:"no_action_reason,omitempty"`
+	// On a rejected record of no action, the action a person says you
+	// should have proposed, when they said.
+	ExpectedAction string `protobuf:"bytes,26,opt,name=expected_action,json=expectedAction,proto3" json:"expected_action,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Proposal) Reset() {
 	*x = Proposal{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1156,7 +1380,7 @@ func (x *Proposal) String() string {
 func (*Proposal) ProtoMessage() {}
 
 func (x *Proposal) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1169,7 +1393,7 @@ func (x *Proposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Proposal.ProtoReflect.Descriptor instead.
 func (*Proposal) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Proposal) GetProposalId() string {
@@ -1333,6 +1557,27 @@ func (x *Proposal) GetVerdict() string {
 	return ""
 }
 
+func (x *Proposal) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Proposal) GetNoActionReason() string {
+	if x != nil {
+		return x.NoActionReason
+	}
+	return ""
+}
+
+func (x *Proposal) GetExpectedAction() string {
+	if x != nil {
+		return x.ExpectedAction
+	}
+	return ""
+}
+
 type ExecutionBasis struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MandateId     string                 `protobuf:"bytes,1,opt,name=mandate_id,json=mandateId,proto3" json:"mandate_id,omitempty"`
@@ -1346,7 +1591,7 @@ type ExecutionBasis struct {
 
 func (x *ExecutionBasis) Reset() {
 	*x = ExecutionBasis{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1358,7 +1603,7 @@ func (x *ExecutionBasis) String() string {
 func (*ExecutionBasis) ProtoMessage() {}
 
 func (x *ExecutionBasis) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1371,7 +1616,7 @@ func (x *ExecutionBasis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionBasis.ProtoReflect.Descriptor instead.
 func (*ExecutionBasis) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ExecutionBasis) GetMandateId() string {
@@ -1421,7 +1666,7 @@ type Budget struct {
 
 func (x *Budget) Reset() {
 	*x = Budget{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1433,7 +1678,7 @@ func (x *Budget) String() string {
 func (*Budget) ProtoMessage() {}
 
 func (x *Budget) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1446,7 +1691,7 @@ func (x *Budget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Budget.ProtoReflect.Descriptor instead.
 func (*Budget) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Budget) GetKind() string {
@@ -1486,7 +1731,7 @@ type Delivery struct {
 
 func (x *Delivery) Reset() {
 	*x = Delivery{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1498,7 +1743,7 @@ func (x *Delivery) String() string {
 func (*Delivery) ProtoMessage() {}
 
 func (x *Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1511,7 +1756,7 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Delivery) GetStatus() string {
@@ -1556,7 +1801,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1568,7 +1813,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_mandate_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1581,7 +1826,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_mandate_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Event) GetSeq() int64 {
@@ -1696,6 +1941,28 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x06repeat\x18\x03 \x01(\bR\x06repeat\x12'\n" +
 	"\x0faccount_ignored\x18\x04 \x01(\bR\x0eaccountIgnoredB\n" +
 	"\n" +
+	"\b_created\"\xb1\x02\n" +
+	"\x15RecordNoActionRequest\x12'\n" +
+	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12\x1c\n" +
+	"\trationale\x18\x06 \x01(\tR\trationale\x126\n" +
+	"\bevidence\x18\a \x03(\v2\x1a.mandate.agent.v1.EvidenceR\bevidence\x12<\n" +
+	"\n" +
+	"provenance\x18\b \x01(\v2\x1c.mandate.agent.v1.ProvenanceR\n" +
+	"provenance\"\x98\x02\n" +
+	"\x16RecordNoActionResponse\x12\x1f\n" +
+	"\brecorded\x18\x01 \x01(\bH\x00R\brecorded\x88\x01\x01\x126\n" +
+	"\bproposal\x18\x02 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\x12\x1d\n" +
+	"\acreated\x18\x03 \x01(\bH\x01R\acreated\x88\x01\x01\x12\x16\n" +
+	"\x06repeat\x18\x04 \x01(\bR\x06repeat\x12'\n" +
+	"\x0faccount_ignored\x18\x05 \x01(\bR\x0eaccountIgnored\x12\x18\n" +
+	"\aoutcome\x18\x06 \x01(\tR\aoutcome\x12\x12\n" +
+	"\x04next\x18\a \x01(\tR\x04nextB\v\n" +
+	"\t_recordedB\n" +
+	"\n" +
 	"\b_created\"X\n" +
 	"\x12GetProposalRequest\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
@@ -1715,7 +1982,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"proposalId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"R\n" +
 	"\x18WithdrawProposalResponse\x126\n" +
-	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\x89\x06\n" +
+	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xf0\x06\n" +
 	"\bProposal\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x16\n" +
@@ -1744,7 +2011,10 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\frefusal_json\x18\x14 \x01(\tR\vrefusalJson\x12\x1c\n" +
 	"\adry_run\x18\x15 \x01(\bH\x00R\x06dryRun\x88\x01\x01\x12\x16\n" +
 	"\x06reason\x18\x16 \x01(\tR\x06reason\x12\x18\n" +
-	"\averdict\x18\x17 \x01(\tR\averdictB\n" +
+	"\averdict\x18\x17 \x01(\tR\averdict\x12\x12\n" +
+	"\x04kind\x18\x18 \x01(\tR\x04kind\x12(\n" +
+	"\x10no_action_reason\x18\x19 \x01(\tR\x0enoActionReason\x12'\n" +
+	"\x0fexpected_action\x18\x1a \x01(\tR\x0eexpectedActionB\n" +
 	"\n" +
 	"\b_dry_run\"\xbb\x01\n" +
 	"\x0eExecutionBasis\x12\x1d\n" +
@@ -1774,10 +2044,11 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x06run_id\x18\x04 \x01(\tR\x05runId\x12!\n" +
 	"\fpayload_json\x18\x05 \x01(\tR\vpayloadJson\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xe3\x03\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt2\xc8\x04\n" +
 	"\fAgentService\x12Z\n" +
 	"\vListActions\x12$.mandate.agent.v1.ListActionsRequest\x1a%.mandate.agent.v1.ListActionsResponse\x12N\n" +
-	"\aPropose\x12 .mandate.agent.v1.ProposeRequest\x1a!.mandate.agent.v1.ProposeResponse\x12Z\n" +
+	"\aPropose\x12 .mandate.agent.v1.ProposeRequest\x1a!.mandate.agent.v1.ProposeResponse\x12c\n" +
+	"\x0eRecordNoAction\x12'.mandate.agent.v1.RecordNoActionRequest\x1a(.mandate.agent.v1.RecordNoActionResponse\x12Z\n" +
 	"\vGetProposal\x12$.mandate.agent.v1.GetProposalRequest\x1a%.mandate.agent.v1.GetProposalResponse\x12`\n" +
 	"\rListProposals\x12&.mandate.agent.v1.ListProposalsRequest\x1a'.mandate.agent.v1.ListProposalsResponse\x12i\n" +
 	"\x10WithdrawProposal\x12).mandate.agent.v1.WithdrawProposalRequest\x1a*.mandate.agent.v1.WithdrawProposalResponseBGZEgithub.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/v1;agentv1b\x06proto3"
@@ -1794,7 +2065,7 @@ func file_mandate_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_mandate_agent_v1_agent_proto_rawDescData
 }
 
-var file_mandate_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_mandate_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_mandate_agent_v1_agent_proto_goTypes = []any{
 	(*RetryAfter)(nil),               // 0: mandate.agent.v1.RetryAfter
 	(*ListActionsRequest)(nil),       // 1: mandate.agent.v1.ListActionsRequest
@@ -1806,53 +2077,60 @@ var file_mandate_agent_v1_agent_proto_goTypes = []any{
 	(*Evidence)(nil),                 // 7: mandate.agent.v1.Evidence
 	(*Provenance)(nil),               // 8: mandate.agent.v1.Provenance
 	(*ProposeResponse)(nil),          // 9: mandate.agent.v1.ProposeResponse
-	(*GetProposalRequest)(nil),       // 10: mandate.agent.v1.GetProposalRequest
-	(*GetProposalResponse)(nil),      // 11: mandate.agent.v1.GetProposalResponse
-	(*ListProposalsRequest)(nil),     // 12: mandate.agent.v1.ListProposalsRequest
-	(*ListProposalsResponse)(nil),    // 13: mandate.agent.v1.ListProposalsResponse
-	(*WithdrawProposalRequest)(nil),  // 14: mandate.agent.v1.WithdrawProposalRequest
-	(*WithdrawProposalResponse)(nil), // 15: mandate.agent.v1.WithdrawProposalResponse
-	(*Proposal)(nil),                 // 16: mandate.agent.v1.Proposal
-	(*ExecutionBasis)(nil),           // 17: mandate.agent.v1.ExecutionBasis
-	(*Budget)(nil),                   // 18: mandate.agent.v1.Budget
-	(*Delivery)(nil),                 // 19: mandate.agent.v1.Delivery
-	(*Event)(nil),                    // 20: mandate.agent.v1.Event
-	(*timestamppb.Timestamp)(nil),    // 21: google.protobuf.Timestamp
+	(*RecordNoActionRequest)(nil),    // 10: mandate.agent.v1.RecordNoActionRequest
+	(*RecordNoActionResponse)(nil),   // 11: mandate.agent.v1.RecordNoActionResponse
+	(*GetProposalRequest)(nil),       // 12: mandate.agent.v1.GetProposalRequest
+	(*GetProposalResponse)(nil),      // 13: mandate.agent.v1.GetProposalResponse
+	(*ListProposalsRequest)(nil),     // 14: mandate.agent.v1.ListProposalsRequest
+	(*ListProposalsResponse)(nil),    // 15: mandate.agent.v1.ListProposalsResponse
+	(*WithdrawProposalRequest)(nil),  // 16: mandate.agent.v1.WithdrawProposalRequest
+	(*WithdrawProposalResponse)(nil), // 17: mandate.agent.v1.WithdrawProposalResponse
+	(*Proposal)(nil),                 // 18: mandate.agent.v1.Proposal
+	(*ExecutionBasis)(nil),           // 19: mandate.agent.v1.ExecutionBasis
+	(*Budget)(nil),                   // 20: mandate.agent.v1.Budget
+	(*Delivery)(nil),                 // 21: mandate.agent.v1.Delivery
+	(*Event)(nil),                    // 22: mandate.agent.v1.Event
+	(*timestamppb.Timestamp)(nil),    // 23: google.protobuf.Timestamp
 }
 var file_mandate_agent_v1_agent_proto_depIdxs = []int32{
 	4,  // 0: mandate.agent.v1.ListActionsResponse.actions:type_name -> mandate.agent.v1.Action
 	3,  // 1: mandate.agent.v1.ListActionsResponse.limits:type_name -> mandate.agent.v1.Limits
 	5,  // 2: mandate.agent.v1.Action.mandates:type_name -> mandate.agent.v1.Mandate
-	21, // 3: mandate.agent.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
+	23, // 3: mandate.agent.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
 	7,  // 4: mandate.agent.v1.ProposeRequest.evidence:type_name -> mandate.agent.v1.Evidence
 	8,  // 5: mandate.agent.v1.ProposeRequest.provenance:type_name -> mandate.agent.v1.Provenance
-	16, // 6: mandate.agent.v1.ProposeResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	16, // 7: mandate.agent.v1.GetProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	20, // 8: mandate.agent.v1.GetProposalResponse.history:type_name -> mandate.agent.v1.Event
-	16, // 9: mandate.agent.v1.ListProposalsResponse.proposals:type_name -> mandate.agent.v1.Proposal
-	16, // 10: mandate.agent.v1.WithdrawProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	21, // 11: mandate.agent.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
-	21, // 12: mandate.agent.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
-	17, // 13: mandate.agent.v1.Proposal.execution_basis:type_name -> mandate.agent.v1.ExecutionBasis
-	19, // 14: mandate.agent.v1.Proposal.delivery:type_name -> mandate.agent.v1.Delivery
-	18, // 15: mandate.agent.v1.ExecutionBasis.budgets:type_name -> mandate.agent.v1.Budget
-	21, // 16: mandate.agent.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
-	21, // 17: mandate.agent.v1.Event.created_at:type_name -> google.protobuf.Timestamp
-	1,  // 18: mandate.agent.v1.AgentService.ListActions:input_type -> mandate.agent.v1.ListActionsRequest
-	6,  // 19: mandate.agent.v1.AgentService.Propose:input_type -> mandate.agent.v1.ProposeRequest
-	10, // 20: mandate.agent.v1.AgentService.GetProposal:input_type -> mandate.agent.v1.GetProposalRequest
-	12, // 21: mandate.agent.v1.AgentService.ListProposals:input_type -> mandate.agent.v1.ListProposalsRequest
-	14, // 22: mandate.agent.v1.AgentService.WithdrawProposal:input_type -> mandate.agent.v1.WithdrawProposalRequest
-	2,  // 23: mandate.agent.v1.AgentService.ListActions:output_type -> mandate.agent.v1.ListActionsResponse
-	9,  // 24: mandate.agent.v1.AgentService.Propose:output_type -> mandate.agent.v1.ProposeResponse
-	11, // 25: mandate.agent.v1.AgentService.GetProposal:output_type -> mandate.agent.v1.GetProposalResponse
-	13, // 26: mandate.agent.v1.AgentService.ListProposals:output_type -> mandate.agent.v1.ListProposalsResponse
-	15, // 27: mandate.agent.v1.AgentService.WithdrawProposal:output_type -> mandate.agent.v1.WithdrawProposalResponse
-	23, // [23:28] is the sub-list for method output_type
-	18, // [18:23] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	18, // 6: mandate.agent.v1.ProposeResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	7,  // 7: mandate.agent.v1.RecordNoActionRequest.evidence:type_name -> mandate.agent.v1.Evidence
+	8,  // 8: mandate.agent.v1.RecordNoActionRequest.provenance:type_name -> mandate.agent.v1.Provenance
+	18, // 9: mandate.agent.v1.RecordNoActionResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	18, // 10: mandate.agent.v1.GetProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	22, // 11: mandate.agent.v1.GetProposalResponse.history:type_name -> mandate.agent.v1.Event
+	18, // 12: mandate.agent.v1.ListProposalsResponse.proposals:type_name -> mandate.agent.v1.Proposal
+	18, // 13: mandate.agent.v1.WithdrawProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	23, // 14: mandate.agent.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
+	23, // 15: mandate.agent.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 16: mandate.agent.v1.Proposal.execution_basis:type_name -> mandate.agent.v1.ExecutionBasis
+	21, // 17: mandate.agent.v1.Proposal.delivery:type_name -> mandate.agent.v1.Delivery
+	20, // 18: mandate.agent.v1.ExecutionBasis.budgets:type_name -> mandate.agent.v1.Budget
+	23, // 19: mandate.agent.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
+	23, // 20: mandate.agent.v1.Event.created_at:type_name -> google.protobuf.Timestamp
+	1,  // 21: mandate.agent.v1.AgentService.ListActions:input_type -> mandate.agent.v1.ListActionsRequest
+	6,  // 22: mandate.agent.v1.AgentService.Propose:input_type -> mandate.agent.v1.ProposeRequest
+	10, // 23: mandate.agent.v1.AgentService.RecordNoAction:input_type -> mandate.agent.v1.RecordNoActionRequest
+	12, // 24: mandate.agent.v1.AgentService.GetProposal:input_type -> mandate.agent.v1.GetProposalRequest
+	14, // 25: mandate.agent.v1.AgentService.ListProposals:input_type -> mandate.agent.v1.ListProposalsRequest
+	16, // 26: mandate.agent.v1.AgentService.WithdrawProposal:input_type -> mandate.agent.v1.WithdrawProposalRequest
+	2,  // 27: mandate.agent.v1.AgentService.ListActions:output_type -> mandate.agent.v1.ListActionsResponse
+	9,  // 28: mandate.agent.v1.AgentService.Propose:output_type -> mandate.agent.v1.ProposeResponse
+	11, // 29: mandate.agent.v1.AgentService.RecordNoAction:output_type -> mandate.agent.v1.RecordNoActionResponse
+	13, // 30: mandate.agent.v1.AgentService.GetProposal:output_type -> mandate.agent.v1.GetProposalResponse
+	15, // 31: mandate.agent.v1.AgentService.ListProposals:output_type -> mandate.agent.v1.ListProposalsResponse
+	17, // 32: mandate.agent.v1.AgentService.WithdrawProposal:output_type -> mandate.agent.v1.WithdrawProposalResponse
+	27, // [27:33] is the sub-list for method output_type
+	21, // [21:27] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_mandate_agent_v1_agent_proto_init() }
@@ -1863,16 +2141,17 @@ func file_mandate_agent_v1_agent_proto_init() {
 	file_mandate_agent_v1_agent_proto_msgTypes[2].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[5].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{}
-	file_mandate_agent_v1_agent_proto_msgTypes[16].OneofWrappers = []any{}
+	file_mandate_agent_v1_agent_proto_msgTypes[11].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[18].OneofWrappers = []any{}
-	file_mandate_agent_v1_agent_proto_msgTypes[19].OneofWrappers = []any{}
+	file_mandate_agent_v1_agent_proto_msgTypes[20].OneofWrappers = []any{}
+	file_mandate_agent_v1_agent_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_agent_v1_agent_proto_rawDesc), len(file_mandate_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

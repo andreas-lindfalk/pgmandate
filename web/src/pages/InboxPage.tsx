@@ -18,6 +18,8 @@ import {
   formatDateTime,
   formatRelative,
   hostOf,
+  noActionReasonLabel,
+  noActionVerdictLabel,
   prettyJson,
   reasonLabel,
   reasons,
@@ -35,18 +37,28 @@ import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 // Waiting dry runs have a tab of their own: nobody decides them, so they
-// stay out of the queue a person works and out of its count.
-const tabs: readonly { key: string; label: string; status: string; dryRun?: boolean }[] = [
+// stay out of the queue a person works and out of its count. Records that
+// an agent proposed nothing have theirs too, out of every other tab.
+const tabs: readonly { key: string; label: string; status: string; dryRun?: boolean; noActions?: boolean }[] = [
   { key: "pending", label: "Waiting", status: "pending", dryRun: false },
   { key: "executed", label: "Allowed by mandate", status: "executed" },
   { key: "approved", label: "Approved", status: "approved" },
   { key: "rejected", label: "Rejected", status: "rejected" },
   { key: "withdrawn", label: "Withdrawn", status: "withdrawn" },
   { key: "expired", label: "Expired", status: "expired" },
-  { key: "dry_run", label: "Dry runs", status: "pending", dryRun: true },
+  { key: "dry_run", label: "Dry runs waiting", status: "pending", dryRun: true },
   { key: "would_allow", label: "Dry runs allowed", status: "would_allow" },
   { key: "dismissed", label: "Dry runs dismissed", status: "dismissed" },
+  { key: "no_action", label: "No action", status: "pending", noActions: true },
+  { key: "no_action_judged", label: "No action judged", status: "dismissed", noActions: true },
 ];
+
+/** A record that the agent looked at a case and proposed nothing. */
+const isNoAction = (p: Proposal) => p.kind === "no_action";
+
+/** What became of a record of no action: the person's verdict, or set aside without one, which nobody can label any more. */
+const noActionState = (p: Proposal) =>
+  p.status === "pending" ? "Waiting" : p.verdict ? (noActionVerdictLabel[p.verdict.verdict] ?? p.verdict.verdict) : "Set aside";
 
 function RiskBadge({ risk }: { risk: string }) {
   return <Badge tone={riskTone[risk] ?? "neutral"}>{riskLabel[risk] ?? risk} risk</Badge>;
@@ -116,9 +128,10 @@ function Row({ proposal, description, selected, onSelect }: { proposal: Proposal
         className={cn("flex w-full flex-col gap-1.5 border-t border-border px-5 py-4 text-left transition-colors hover:bg-row-hover", selected && "bg-selected")}
       >
         <span className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[12px] text-accent">{proposal.action}</span>
+          {isNoAction(proposal) ? <Badge tone="accent">no action</Badge> : <span className="font-mono text-[12px] text-accent">{proposal.action}</span>}
           <RiskBadge risk={proposal.risk} />
-          {proposal.dryRun ? <Badge tone="accent">dry run</Badge> : null}
+          {proposal.dryRun && !isNoAction(proposal) ? <Badge tone="accent">dry run</Badge> : null}
+          {isNoAction(proposal) && proposal.status !== "pending" ? <Badge tone="neutral">{noActionState(proposal)}</Badge> : null}
           {proposal.flags.length ? (
             <Badge tone="danger">
               <ShieldAlert /> flagged
@@ -128,7 +141,9 @@ function Row({ proposal, description, selected, onSelect }: { proposal: Proposal
           <span className="ml-auto text-[12px] text-muted">{formatRelative(proposal.createdAt)}</span>
         </span>
         {/* What the action does leads; the agent's own words follow, marked as theirs. */}
-        <span className="block font-medium">{description || proposal.action}</span>
+        <span className="block font-medium">
+          {isNoAction(proposal) ? `Proposed nothing: ${(noActionReasonLabel[proposal.noActionReason] ?? proposal.noActionReason).toLowerCase()}` : description || proposal.action}
+        </span>
         <span className="block text-[13px]">
           <span className="text-muted">Agent's summary: </span>
           {proposal.title}
@@ -463,6 +478,9 @@ const wouldHave: Record<string, string> = { approve: "approved it", edit: "appro
 /** The option a live rejection takes when no reason is given: the select cannot hold an empty value. */
 const noReason = "none";
 
+/** The option a rejected record of no action takes when the person names no action. */
+const noExpected = "-";
+
 function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const queryClient = useQueryClient();
   const one = useQuery({ queryKey: ["proposal", id], queryFn: () => api.proposals.getProposal({ id }), refetchInterval: 5_000 });
@@ -473,6 +491,9 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   // payload they would have approved.
   const [verdict, setVerdict] = React.useState("");
   const [verdictPayload, setVerdictPayload] = React.useState("");
+  // On a rejected record of no action, the action that should have been
+  // proposed; empty when the person does not say.
+  const [expectedAction, setExpectedAction] = React.useState("");
   // The server asks for a confirmation the page did not foresee, such as
   // an edit its own assessment makes high risk: then the page asks too.
   const [confirmAsked, setConfirmAsked] = React.useState(false);
@@ -544,6 +565,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         reason: verdict === "approve" ? "" : reason,
         note,
         payloadJson: verdictPayloadChanged ? verdictPayload : "",
+        expectedAction: verdict === "reject" && expectedAction !== noExpected ? expectedAction : "",
       }),
     onSuccess: () => {
       toast.success("Verdict recorded");
@@ -584,6 +606,10 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   // done, or dismisses it.
   const dry = p.dryRun;
   const judging = dry && !p.verdict && (pending || p.status === "would_allow");
+  // A record that the agent proposed nothing: nothing to carry out, edit or
+  // see in a payload, only whether not acting was right.
+  const noAction = isNoAction(p);
+  const choices = noAction ? noActionVerdictLabel : verdictLabel;
   const verdictEvent = one.data.history.find((e) => e.type === "proposal.verdict");
   return (
     <div className="flex flex-col gap-5">
@@ -593,12 +619,12 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
       {one.isError ? <StaleNote error={one.error} /> : null}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[12px] text-accent">{p.action}</span>
+          {noAction ? <Badge tone="accent">no action</Badge> : <span className="font-mono text-[12px] text-accent">{p.action}</span>}
           <RiskBadge risk={p.risk} />
           <Badge tone={p.status === "pending" ? "warning" : ["rejected", "withdrawn", "expired", "dismissed"].includes(p.status) ? "neutral" : "success"}>
-            {statusLabel[p.status] ?? p.status}
+            {noAction ? noActionState(p) : (statusLabel[p.status] ?? p.status)}
           </Badge>
-          {dry ? <Badge tone="accent">dry run</Badge> : null}
+          {dry && !noAction ? <Badge tone="accent">dry run</Badge> : null}
           {p.flags.map((flag) => (
             <Badge key={flag} tone="danger">
               {flagLabel[flag] ?? flag}
@@ -607,7 +633,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {p.edited ? <Badge tone="accent">edited by the approver</Badge> : null}
         </div>
         <h2 ref={heading} tabIndex={-1} className="mt-3 font-serif text-[26px] leading-tight outline-none">
-          {action?.description || p.action}
+          {noAction ? "The agent proposed nothing" : action?.description || p.action}
         </h2>
         <p className="mt-2 text-[14px]">
           <span className="label-mono mr-2 text-[11px] text-muted">Agent's summary</span>
@@ -615,7 +641,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         </p>
         <p className="mt-1 text-[13px] text-muted">
           Proposed by {p.agentName || shortId(p.agentId)} · {formatDateTime(p.createdAt)}
-          {pending ? ` · waits until ${formatDateTime(p.expiresAt)}` : ""}
+          {pending && !noAction ? ` · waits until ${formatDateTime(p.expiresAt)}` : ""}
           {p.runId ? (
             <span title="The agent's own id for the run this proposal belongs to">{` · run ${p.runId}`}</span>
           ) : null}
@@ -624,7 +650,27 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
 
       {p.fields.length > 0 ? <FieldsCard fields={p.fields} /> : null}
 
-      {dry ? (
+      {noAction ? (
+        <Card className="border-accent/40 p-4 text-[13.5px]">
+          <p className="font-medium">{judging ? "A decision not to act, for you to judge." : "A decision not to act."}</p>
+          <p className="mt-1 text-muted">
+            The agent looked at this case and proposed nothing.{" "}
+            {p.action === "none" ? (
+              "It found no action that fits."
+            ) : (
+              <>
+                It considered <span className="font-mono text-[12.5px]">{p.action}</span>
+                {action?.description ? ` (${action.description.replace(/\.$/, "")})` : ""}.
+              </>
+            )}{" "}
+            {/* "None fits" because none fits says it once. */}
+            {p.action === "none" && p.noActionReason === "no_action_fits"
+              ? ""
+              : `Its reason: ${(noActionReasonLabel[p.noActionReason] ?? p.noActionReason).toLowerCase()}.`}
+            {judging ? " Say whether not acting was right; if it should have proposed, say what. It never expires, so an evaluation keeps it." : ""}
+          </p>
+        </Card>
+      ) : dry ? (
         <Card className="border-accent/40 p-4 text-[13.5px]">
           <p className="font-medium">A dry run: nothing here is carried out.</p>
           <p className="mt-1 text-muted">
@@ -668,7 +714,22 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           ) : null}
         </Card>
       ) : null}
-      {dry && p.verdict ? (
+      {noAction && p.verdict ? (
+        <Card className="bg-sunken p-4 text-[13.5px]">
+          {verdictEvent?.actorName || "A person"}{" "}
+          {p.verdict.verdict === "approve" ? "agreed that not acting was right" : "says the agent should have proposed"}
+          {p.verdict.expectedAction ? (
+            <>
+              {" "}
+              <span className="font-mono text-[12.5px]">{p.verdict.expectedAction}</span>
+            </>
+          ) : (
+            p.verdict.verdict === "approve" ? "" : " something"
+          )}
+          {p.verdict.reason ? ` (${(reasonLabel[p.verdict.reason] ?? p.verdict.reason).toLowerCase()})` : ""}, {formatDateTime(p.verdict.decidedAt)}
+          {p.verdict.note ? `: “${p.verdict.note}”` : "."}
+        </Card>
+      ) : dry && p.verdict ? (
         <Card className="bg-sunken p-4 text-[13.5px]">
           {verdictEvent?.actorName || "A person"} would have {wouldHave[p.verdict.verdict] ?? p.verdict.verdict}
           {p.verdict.reason ? ` (${(reasonLabel[p.verdict.reason] ?? p.verdict.reason).toLowerCase()})` : ""}, {formatDateTime(p.verdict.decidedAt)}
@@ -697,80 +758,84 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         </Card>
       ) : null}
 
-      <div>
-        <p className="label-mono mb-2 text-[12px] text-muted">Where it goes</p>
-        {/* Where an approval goes depends on the action, so nothing is
-            claimed until the actions have loaded. A failed refetch keeps
-            the data it had, and that is still shown. */}
-        {!dry && !actionGone && !actions.data ? (
-          actions.isError ? (
-            <ErrorState title="Could not load the action" error={actions.error} onRetry={() => actions.refetch()} />
-          ) : (
-            <Skeleton className="h-5 w-2/3" />
-          )
-        ) : (
-          <p className="text-[14px]">
-            {dry
-              ? "Nowhere: a dry run is never carried out by pgmandate."
-              : notConnected
-              ? "Nowhere yet: the action is not connected to any system, so this can only be rejected."
-              : actionGone
-              ? "The action has been removed, so this can only be rejected."
-              : action?.connector === "webhook" && action.connectorUrl
-                ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
-                : "An approval is carried out by this server's own code."}
-          </p>
-        )}
-      </div>
-
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <p className="label-mono text-[12px] text-muted">Payload</p>
-          {/* An edit belongs to an approval: none is offered where none is possible. */}
-          {pending && !dry && !actionGone && !notConnected ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (!editing) setPayload(prettyJson(original));
-                setEditing(!editing);
-              }}
-            >
-              {editing ? "Discard edits" : "Edit before approving"}
-            </Button>
-          ) : null}
-        </div>
-        {editing ? (
-          <>
-            <Textarea
-              value={payload}
-              onChange={(e) => setPayload(e.target.value)}
-              className="font-mono text-[12px]"
-              rows={9}
-              aria-label="Payload, edited before approval"
-              aria-invalid={!!payloadError}
-              aria-describedby="payload-hint"
-            />
-            <p id="payload-hint" className={cn("mt-1 text-[12px]", payloadError ? "text-danger-ink" : "text-muted")}>
-              {payloadError || "Your edit is checked against the action's schema and recorded as an edit."}
-            </p>
-          </>
-        ) : (
-          <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
-            {prettyJson(p.payloadJson)}
-          </pre>
-        )}
-        {p.edited && p.proposedPayloadJson ? (
-          <div className="mt-3">
-            <p className="label-mono mb-2 text-[12px] text-muted">As the agent proposed it, before the edit</p>
-            <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
-              {prettyJson(p.proposedPayloadJson)}
-            </pre>
+      {noAction ? null : (
+        <>
+          <div>
+            <p className="label-mono mb-2 text-[12px] text-muted">Where it goes</p>
+            {/* Where an approval goes depends on the action, so nothing is
+                claimed until the actions have loaded. A failed refetch keeps
+                the data it had, and that is still shown. */}
+            {!dry && !actionGone && !actions.data ? (
+              actions.isError ? (
+                <ErrorState title="Could not load the action" error={actions.error} onRetry={() => actions.refetch()} />
+              ) : (
+                <Skeleton className="h-5 w-2/3" />
+              )
+            ) : (
+              <p className="text-[14px]">
+                {dry
+                  ? "Nowhere: a dry run is never carried out by pgmandate."
+                  : notConnected
+                  ? "Nowhere yet: the action is not connected to any system, so this can only be rejected."
+                  : actionGone
+                  ? "The action has been removed, so this can only be rejected."
+                  : action?.connector === "webhook" && action.connectorUrl
+                    ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
+                    : "An approval is carried out by this server's own code."}
+              </p>
+            )}
           </div>
-        ) : null}
-      </div>
 
-      <Checks proposal={p} hasSchema={actions.data ? !!action?.schemaJson : undefined} />
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <p className="label-mono text-[12px] text-muted">Payload</p>
+              {/* An edit belongs to an approval: none is offered where none is possible. */}
+              {pending && !dry && !actionGone && !notConnected ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (!editing) setPayload(prettyJson(original));
+                    setEditing(!editing);
+                  }}
+                >
+                  {editing ? "Discard edits" : "Edit before approving"}
+                </Button>
+              ) : null}
+            </div>
+            {editing ? (
+              <>
+                <Textarea
+                  value={payload}
+                  onChange={(e) => setPayload(e.target.value)}
+                  className="font-mono text-[12px]"
+                  rows={9}
+                  aria-label="Payload, edited before approval"
+                  aria-invalid={!!payloadError}
+                  aria-describedby="payload-hint"
+                />
+                <p id="payload-hint" className={cn("mt-1 text-[12px]", payloadError ? "text-danger-ink" : "text-muted")}>
+                  {payloadError || "Your edit is checked against the action's schema and recorded as an edit."}
+                </p>
+              </>
+            ) : (
+              <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+                {prettyJson(p.payloadJson)}
+              </pre>
+            )}
+            {p.edited && p.proposedPayloadJson ? (
+              <div className="mt-3">
+                <p className="label-mono mb-2 text-[12px] text-muted">As the agent proposed it, before the edit</p>
+                <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
+                  {prettyJson(p.proposedPayloadJson)}
+                </pre>
+              </div>
+            ) : null}
+          </div>
+
+          <Checks proposal={p} hasSchema={actions.data ? !!action?.schemaJson : undefined} />
+        </>
+      )}
       <Account proposal={p} />
 
       {judging ? (
@@ -778,7 +843,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           <fieldset>
             <legend className="text-[14px] font-medium">What would you have done?</legend>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Object.entries(verdictLabel).map(([value, label]) => (
+              {Object.entries(choices).map(([value, label]) => (
                 <label
                   key={value}
                   className={cn(
@@ -805,6 +870,20 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {verdict && verdict !== "approve" ? (
             <Field label="Why" htmlFor="verdict-reason" hint="Counted with the others, so the agent and its rules can be set against them.">
               <Select id="verdict-reason" value={reason === noReason ? "" : reason} onValueChange={setReason} options={reasons} placeholder="Choose a reason" />
+            </Field>
+          ) : null}
+          {noAction && verdict === "reject" ? (
+            <Field label="What it should have proposed" htmlFor="verdict-expected" hint="The label an evaluation counts. Optional.">
+              <Select
+                id="verdict-expected"
+                value={expectedAction}
+                onValueChange={setExpectedAction}
+                options={[
+                  { value: noExpected, label: "Not saying" },
+                  ...(actions.data?.actions ?? []).filter((a) => a.proposable).map((a) => ({ value: a.key, label: a.key })),
+                ]}
+                placeholder="Choose an action"
+              />
             </Field>
           ) : null}
           {verdict === "edit" ? (
@@ -918,7 +997,7 @@ export function InboxPage() {
   const oldestFirst = current.status === "pending";
   const list = useQuery({
     queryKey: ["proposals", tab],
-    queryFn: () => api.proposals.listProposals({ status: current.status, dryRun: current.dryRun, limit: 200, oldestFirst }),
+    queryFn: () => api.proposals.listProposals({ status: current.status, dryRun: current.dryRun, noActions: current.noActions, limit: 200, oldestFirst }),
     refetchInterval: 10_000,
   });
   const proposals = list.data?.proposals ?? [];
@@ -978,7 +1057,8 @@ export function InboxPage() {
             className={cn("-mb-px border-b-2 px-3 py-3 text-[14px]", tab === t.key ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground")}
           >
             {t.label}
-            {t.key === "pending" && tab === "pending" && total ? ` (${total})` : ""}
+            {/* A queue says how long it is: what waits for a person, and the records of no action waiting for a verdict. */}
+            {(t.key === "pending" || t.key === "no_action") && tab === t.key && total ? ` (${total})` : ""}
           </button>
         ))}
       </div>

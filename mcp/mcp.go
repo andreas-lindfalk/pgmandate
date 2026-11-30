@@ -41,6 +41,8 @@ Every proposal also needs a rationale: your account for the person who decides, 
 
 State the facts in the payload exactly as you found them. Never change a value, or split one action into several, so that it meets a mandate's condition: when it does not, a person decides, and that is the intended outcome. If an answer says a field is missing or of the wrong type ("unmet"), that is yours to correct: withdraw the proposal with withdraw_proposal and propose a corrected one under a new key. Withdraw a proposal too when you no longer want it, so that a person never approves two versions of the same change.
 
+When you look at a case and decide that nothing is to be proposed, say so with record_no_action: the action you considered (or none when none fits), why, your rationale and evidence, under the key you would have proposed under. In a dry run it is kept for a person to judge whether not acting was right; when you are live nothing is stored and the answer says so. Either way, do nothing more for that case.
+
 A proposal that waits may wait for hours. Do not propose it again and do not poll in a loop: go on with other work and read it later with get_proposal. Never wait longer than your client allows a tool call to take. A proposal whose text matches known attempts to steer a model is flagged and waits for a person.
 
 Every proposal says dryRun. When the answer to the propose call that made a proposal (created true) says dryRun true, you are in dry run: pgmandate records what you propose and carries nothing out. Its next says what to do about it, and you do only that: either do it yourself with your own credential, once, as you would have, or, when you are set to only propose, nothing at all. Without such a next, do nothing. A repeat or a later read of that proposal never asks you to do anything. When dryRun is false, never do the action yourself: pgmandate carries it out once allowed, and doing it too would do it twice.
@@ -115,6 +117,18 @@ func (in proposeInput) rawPayload() (json.RawMessage, error) {
 	return arguments.Payload, nil
 }
 
+type noActionInput struct {
+	IdempotencyKey string          `json:"idempotency_key" jsonschema:"required: your name for the case, made like a proposal's key, such as <run id>:<step>: one key per case, whether you propose or record that you do not. The same key again returns the first record"`
+	Action         string          `json:"action" jsonschema:"the action you considered, from list_actions, or none when no action fits"`
+	Reason         string          `json:"reason" jsonschema:"why you propose nothing: no_change_needed (the case needs nothing written), already_done, no_action_fits, needs_info, against_policy or other"`
+	Title          string          `json:"title" jsonschema:"a short title for the person who judges it, 1 to 200 characters"`
+	RunId          string          `json:"run_id,omitempty" jsonschema:"your id for this chain of work, as for propose"`
+	Rationale      string          `json:"rationale" jsonschema:"required: why you propose nothing, up to 8000 characters, kept for good as a proposal's rationale is: refer to people by id, never include credentials, tokens or personal data"`
+	Evidence       []evidenceInput `json:"evidence,omitempty" jsonschema:"what you looked at, up to 20 items"`
+	Model          string          `json:"model,omitempty" jsonschema:"the model you run on, as for propose"`
+	AgentVersion   string          `json:"agent_version,omitempty" jsonschema:"your own version, as for propose"`
+}
+
 type proposalInput struct {
 	ProposalId  string `json:"proposal_id" jsonschema:"the proposal's id"`
 	WaitSeconds int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds (at most 50, and never longer than your client allows a tool call) for a decision and its delivery before answering; 0 answers at once"`
@@ -153,6 +167,18 @@ func register(server *sdk.Server, service *agentapi.Service) {
 				req.Evidence = append(req.Evidence, &agentv1.Evidence{Source: e.Source, Ref: e.Ref, Summary: e.Summary})
 			}
 			return service.Propose(ctx, req)
+		})
+
+	add(server, "record_no_action", "Record that you looked at a case and propose nothing for it: the action you considered, or none, and why. In a dry run a person judges whether not acting was right; when you are live nothing is stored, and the answer says so without an error. Use the key you would have proposed under; the same key again returns the first record.", false, true,
+		func(ctx context.Context, in noActionInput) (proto.Message, error) {
+			req := &agentv1.RecordNoActionRequest{
+				IdempotencyKey: in.IdempotencyKey, Action: in.Action, Reason: in.Reason, Title: in.Title, RunId: in.RunId,
+				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion},
+			}
+			for _, e := range in.Evidence {
+				req.Evidence = append(req.Evidence, &agentv1.Evidence{Source: e.Source, Ref: e.Ref, Summary: e.Summary})
+			}
+			return service.RecordNoAction(ctx, req)
 		})
 
 	add(server, "get_proposal", "Read one of your proposals: the decision, what allowed or stopped it, whether it was carried out, the result, and its history. With wait_seconds it waits for a decision.", true, true,

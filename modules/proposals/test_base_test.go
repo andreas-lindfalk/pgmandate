@@ -2,6 +2,7 @@ package proposals_test
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -138,4 +139,22 @@ func (s *IntegrationSuite) waitingOnALock(table, what string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	s.Require().FailNow("timed out waiting for " + what + " to wait on a lock")
+}
+
+// lastEvent is the newest event of a type about a proposal.
+func (s *IntegrationSuite) lastEvent(ctx context.Context, id uuid.UUID, eventType string) map[string]any {
+	s.T().Helper()
+	var found map[string]any
+	s.Require().NoError(db.InTx(ctx, s.W.Pg.App, func(tx pgx.Tx) error {
+		list, err := events.List(ctx, tx, &id, 0)
+		for _, e := range list {
+			if e.Type == eventType {
+				found = map[string]any{}
+				s.Require().NoError(json.Unmarshal(e.Payload, &found))
+			}
+		}
+		return err
+	}))
+	s.Require().NotNil(found, "no %s about %s", eventType, id)
+	return found
 }

@@ -46,24 +46,6 @@ func (s *VerdictsSuite) verdictOf(ctx context.Context, id uuid.UUID) (proposals.
 	return v, ok
 }
 
-// lastEvent is the newest event of a type about a proposal.
-func (s *VerdictsSuite) lastEvent(ctx context.Context, id uuid.UUID, eventType string) map[string]any {
-	s.T().Helper()
-	var found map[string]any
-	s.Require().NoError(db.InTx(ctx, s.W.Pg.App, func(tx pgx.Tx) error {
-		list, err := events.List(ctx, tx, &id, 0)
-		for _, e := range list {
-			if e.Type == eventType {
-				found = map[string]any{}
-				s.Require().NoError(json.Unmarshal(e.Payload, &found))
-			}
-		}
-		return err
-	}))
-	s.Require().NotNil(found, "no %s about %s", eventType, id)
-	return found
-}
-
 // decideAndJudge runs a decision and a verdict on it in one transaction, as
 // the app role in the scope of ctx, past the service.
 func (s *VerdictsSuite) decideAndJudge(ctx context.Context, decide, judge string, id uuid.UUID, verdict string, reason any) error {

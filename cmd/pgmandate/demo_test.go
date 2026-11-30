@@ -355,6 +355,41 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", editedId, "-verdict", "edit", "-reason", "wrong_facts", "-payload", `{"subject":"Paper, A4"}`}, &out))
 	require.Contains(t, out.String(), "verdict edit (wrong_facts)")
 	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", editedId, "-payload", `{}`}, &out), "-payload is for verdict")
+	// A record that the agent proposed nothing, and a person's verdict on
+	// it that names what it should have proposed.
+	agentPath, agentHandler := pgmandate.New(appPool, pgmandate.Options{}).AgentHandler()
+	agentMux := http.NewServeMux()
+	agentMux.Handle(agentPath, agentHandler)
+	agentServer := httptest.NewServer(agentMux)
+	defer agentServer.Close()
+	req, err := http.NewRequest(http.MethodPost, agentServer.URL+"/mandate.agent.v1.AgentService/RecordNoAction", strings.NewReader(
+		`{"idempotencyKey":"dry-4:1","action":"tickets.create","reason":"already_done","title":"Asked before","rationale":"A ticket exists."}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+agentToken)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	var recorded struct {
+		Recorded bool `json:"recorded"`
+		Proposal struct {
+			ProposalId string `json:"proposalId"`
+		} `json:"proposal"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&recorded))
+	require.NoError(t, resp.Body.Close())
+	require.True(t, recorded.Recorded)
+	noActionId := recorded.Proposal.ProposalId
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId}, &out))
+	require.NotContains(t, out.String(), noActionId, "listed only when asked for")
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-no-actions"}, &out))
+	require.Regexp(t, `(?m)^`+noActionId+` pending   low     no action +"Asked before" \(considered tickets\.create, already_done\)$`, out.String())
+	require.ErrorContains(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-verdict", "edit", "-reason", "wrong_action"}, &out), "nothing to edit")
+	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-expected-action", "tickets.create"}, &out), "-expected-action is for verdict")
+	out.Reset()
+	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-verdict", "reject", "-reason", "wrong_action", "-expected-action", "tickets.create"}, &out))
+	require.Contains(t, out.String(), "verdict reject (wrong_action), expected tickets.create")
 	// An agent set to only propose, and an action not connected yet.
 	out.Reset()
 	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))
@@ -456,6 +491,13 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.Contains(t, out.String(), `"rationale":"Tried from a shell."`)
 	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-with-account"}, &out), "-with-account is for export")
 	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-dry-runs", "-all-dry-runs"}, &out), "not both")
+	require.NotContains(t, out.String(), noActionId)
+	out.Reset()
+	require.NoError(t, run(ctx, "export", []string{"-tenant", tenantId, "-dry-runs", "-no-actions"}, &out))
+	require.Regexp(t, `"proposalId":"`+noActionId+`","agentId":"[0-9a-f-]{36}","action":""[^\n]*"kind":"no_action","consideredAction":"tickets.create","noActionReason":"already_done","expectedAction":"tickets.create"`, out.String())
+	out.Reset()
+	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-no-actions"}, &out), "records of no action are dry runs: add -all-dry-runs")
+	require.Empty(t, out.String(), "refused, never an export without them")
 	// The mandates command counts what each mandate has spent, as the
 	// database does: the demo's mandates have spent some and none.
 	out.Reset()

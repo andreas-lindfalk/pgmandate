@@ -2,6 +2,18 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: a decision not to act
+
+The pre-pilot's first run: most cases the agent looked at needed nothing written, and left no trace, so the labelled set had no negatives and a missed proposal could not be counted. Left for after the pre-pilot in the entry below; the pre-pilot showed it matters ([design-reviewing.md](design-reviewing.md#a-decision-not-to-act)).
+
+- **Stored as a proposal of the kind *no action*,** not in a table of its own, so a case keeps one idempotency key whether the agent proposes or not, and the record takes the same rate limits, log, verdicts and export. The key's hash includes the kind and the reason, so it is never taken for a proposal of the action it names. The price is a kind every reader of proposals has to know; lists, counts and the export leave records of no action out unless asked for, so a reader written before them sees nothing new.
+- **Recorded only in a dry run; the tool is in every mode.** A live agent is answered "not recorded" rather than refused, so the agent an evaluation measures has the tools it will have live. In live use nobody reviews such records and they would fill the queue a person works; they can come later if a use shows up.
+- **Never carried out, approved, withdrawn or expired,** by the service and the database alike. Withdrawing or expiring would lose a negative an evaluation counts on, unseen in a large one; the key stays taken either way. A person may still set one aside.
+- **A person's verdict is approve or reject,** with the verdicts' reasons, and on a rejection optionally the action that should have been proposed (`expectedAction`), which is the label an evaluation needs. An edit has nothing to change, and is refused.
+- **In the export, `action` is empty** and the considered action is in `consideredAction`, so a reader that ignores `kind` never reads "approve" as approving that action. Every line now says its `kind`.
+- **`none` is reserved** for when no action fits: refused as an action key by the service, `Register` and the database. The database's check is `NOT VALID`, so a database of 0.1.x that already has such a name upgrades and keeps it.
+- **Steering text flags it and makes it high risk,** as on a proposal, so a reviewer looks closer at a decision that text tried to steer.
+
 ## 2026-11-30: an export an evaluation can read
 
 The pre-pilot's first feedback, checked against v0.1.4: the export left out what an evaluation needs.

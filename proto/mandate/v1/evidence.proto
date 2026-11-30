@@ -73,6 +73,11 @@ message ExportDecisionsRequest {
   bool all_dry_runs = 2;
   // Adds the agent's rationale and evidence, its own prose.
   bool with_account = 3;
+  // Adds the records of no action among the dry runs asked for, each with
+  // kind no_action, an empty action, the action it considered in
+  // consideredAction and why in noActionReason. Needs include_dry_runs or
+  // all_dry_runs; refused without.
+  bool include_no_actions = 4;
 }
 
 message ExportDecisionsResponse {

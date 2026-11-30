@@ -43,6 +43,15 @@ func (h *actionHandler) ListActions(ctx context.Context, req *mandatev1.ListActi
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
+	// What an agent may propose, as list_actions answers it.
+	listed, err := h.kernel.ListActions(ctx)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	proposable := map[string]bool{}
+	for _, a := range listed {
+		proposable[a.Key] = true
+	}
 	resp := &mandatev1.ListActionsResponse{}
 	seen := map[string]bool{}
 	for _, e := range defined {
@@ -50,7 +59,9 @@ func (h *actionHandler) ListActions(ctx context.Context, req *mandatev1.ListActi
 		if e.RemovedAt != nil && !req.GetIncludeRemoved() {
 			continue
 		}
-		resp.Actions = append(resp.Actions, toAction(e))
+		view := toAction(e)
+		view.Proposable = proposable[e.Key]
+		resp.Actions = append(resp.Actions, view)
 	}
 	for _, code := range h.kernel.Builtin() {
 		if seen[code.Key] {
@@ -59,7 +70,7 @@ func (h *actionHandler) ListActions(ctx context.Context, req *mandatev1.ListActi
 		resp.Actions = append(resp.Actions, &mandatev1.Action{
 			Key: code.Key, Description: code.Description, Risk: code.Risk, MayExecute: code.MayExecute,
 			WaitSeconds: int64(actions.DefaultWaitLimit / time.Second),
-			SchemaJson:  jsonText(code.Schema), Connector: actions.ConnectorBuiltin, BuiltinOnly: true,
+			SchemaJson:  jsonText(code.Schema), Connector: actions.ConnectorBuiltin, BuiltinOnly: true, Proposable: proposable[code.Key],
 		})
 	}
 	return resp, nil

@@ -40,7 +40,7 @@ func toDelivery(d deliveries.Delivery) *mandatev1.Delivery {
 }
 
 func toVerdict(v proposals.Verdict) *mandatev1.Verdict {
-	return &mandatev1.Verdict{Verdict: v.Verdict, Reason: v.Reason, Note: v.Note, DecidedBy: v.DecidedBy.String(), DecidedAt: ts(v.DecidedAt), PayloadJson: jsonText(v.Payload)}
+	return &mandatev1.Verdict{Verdict: v.Verdict, Reason: v.Reason, Note: v.Note, DecidedBy: v.DecidedBy.String(), DecidedAt: ts(v.DecidedAt), PayloadJson: jsonText(v.Payload), ExpectedAction: v.ExpectedAction}
 }
 
 func toShown(shown []actions.Shown) []*mandatev1.ShownField {
@@ -57,12 +57,17 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		PayloadJson: string(p.Payload), ExpiresAt: ts(p.ExpiresAt), Flags: p.Flags, Status: p.ShownStatus(), Edited: p.Edited, DecidedBy: idText(p.DecidedBy),
 		DecidedAt: tsText(p.DecidedAt), DecisionNote: p.DecisionNote, CreatedAt: tsText(&p.CreatedAt), ExecutionBasis: toBasis(p.ExecutionBasis),
 		SkipReason: skipReason, ProposedPayloadJson: string(p.ProposedPayload), Rationale: p.Rationale, DryRun: p.DryRun,
+		Kind: p.Kind, NoActionReason: p.NoActionReason,
 		Provenance: &mandatev1.Provenance{
 			Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		},
 	}
 	for _, e := range p.Evidence {
 		out.Evidence = append(out.Evidence, &mandatev1.Evidence{Source: e.Source, Ref: e.Ref, Summary: e.Summary})
+	}
+	if p.Kind == proposals.KindNoAction {
+		// It never expires: no deadline is shown.
+		out.ExpiresAt = nil
 	}
 	if delivery != nil {
 		out.Delivery = toDelivery(*delivery)
@@ -125,11 +130,11 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 }
 
 func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.ListProposalsRequest) (*mandatev1.ListProposalsResponse, error) {
-	list, err := h.kernel.Proposals.List(ctx, proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, Limit: int(req.GetLimit())})
+	list, err := h.kernel.Proposals.List(ctx, proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(), Limit: int(req.GetLimit())})
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	total, err := h.kernel.Proposals.Count(ctx, req.GetStatus(), req.DryRun)
+	total, err := h.kernel.Proposals.Count(ctx, req.GetStatus(), req.DryRun, req.GetNoActions())
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
@@ -277,7 +282,7 @@ func (h *proposalHandler) RecordVerdict(ctx context.Context, req *mandatev1.Reco
 	if err != nil {
 		return nil, err
 	}
-	input := proposals.VerdictInput{Verdict: req.GetVerdict(), Reason: req.GetReason(), Note: req.GetNote()}
+	input := proposals.VerdictInput{Verdict: req.GetVerdict(), Reason: req.GetReason(), Note: req.GetNote(), ExpectedAction: req.GetExpectedAction()}
 	if req.GetPayloadJson() != "" {
 		input.Payload = json.RawMessage(req.GetPayloadJson())
 	}

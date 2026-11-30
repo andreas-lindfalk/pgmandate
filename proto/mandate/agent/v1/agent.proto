@@ -9,12 +9,13 @@ option go_package = "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/
 // The agent contract. An agent calls it with its bearer token (mnd_...)
 // and nothing else: a person's session is refused. The same service is
 // served over MCP, where each method is a tool (list_actions, propose,
-// get_proposal, list_proposals, withdraw_proposal), and as JSON over HTTP
+// record_no_action, get_proposal, list_proposals, withdraw_proposal), and as
+// JSON over HTTP
 // at /mandate.agent.v1.AgentService/<Method>.
 //
 // In JSON, a field at its zero value is left out and a list left out is
-// empty, except where zero says something: created, dry_run, remaining,
-// spent and attempts are always there.
+// empty, except where zero says something: created, recorded, dry_run,
+// remaining, spent and attempts are always there.
 //
 // JSON objects an agent sends or reads (a payload, a schema, a result, a
 // refusal) travel as JSON text in fields named *_json, so every digit of a
@@ -37,6 +38,12 @@ service AgentService {
   // same idempotency key. When a mandate may allow it, the answer waits
   // up to two seconds for the decision and its delivery.
   rpc Propose(ProposeRequest) returns (ProposeResponse);
+  // RecordNoAction records that the agent looked at a case and proposes
+  // nothing for it: the action it considered, or none, and why. Only an
+  // agent in dry run records one, for a person to judge; for an agent that
+  // is live nothing is stored, and the answer says so without an error.
+  // The same idempotency key again returns the first record.
+  rpc RecordNoAction(RecordNoActionRequest) returns (RecordNoActionResponse);
   // GetProposal reads one of the agent's own proposals, waiting up to
   // wait_seconds (at most 50) for it to be decided and delivered.
   rpc GetProposal(GetProposalRequest) returns (GetProposalResponse);
@@ -167,6 +174,48 @@ message ProposeResponse {
   bool account_ignored = 4;
 }
 
+message RecordNoActionRequest {
+  // Required: the name of the case, as for propose: one key per case,
+  // whether you propose or record that you do not. The same key again
+  // returns the first record; with another action or reason, or a key used
+  // for a proposal, it is refused.
+  string idempotency_key = 1;
+  // As for propose.
+  string run_id = 2;
+  // The action you considered, from ListActions, or none when no action
+  // fits.
+  string action = 3;
+  // Why you propose nothing: no_change_needed (the case needs nothing
+  // written), already_done, no_action_fits, needs_info, against_policy or
+  // other.
+  string reason = 4;
+  // A short title for the person who judges it, 1 to 200 characters.
+  string title = 5;
+  // Required: why you propose nothing, up to 8000 characters.
+  string rationale = 6;
+  // What you looked at, up to 20 items.
+  repeated Evidence evidence = 7;
+  Provenance provenance = 8;
+}
+
+message RecordNoActionResponse {
+  // Whether it is recorded: false for an agent that is live, where nothing
+  // is stored. Always there.
+  optional bool recorded = 1;
+  // The record, as a proposal of kind no_action; unset when not recorded.
+  Proposal proposal = 2;
+  // Whether this call made the record. False for a repeat.
+  optional bool created = 3;
+  // The call repeated an earlier request under the same key, and did
+  // nothing new.
+  bool repeat = 4;
+  // A repeat came with another rationale, which was ignored.
+  bool account_ignored = 5;
+  // What happened, and what to do next, in words for a model.
+  string outcome = 6;
+  string next = 7;
+}
+
 message GetProposalRequest {
   string proposal_id = 1;
   // Wait up to this many seconds, at most 50, for a decision and its
@@ -180,6 +229,7 @@ message GetProposalResponse {
   repeated Event history = 2;
 }
 
+// Records of no action are left out: read one with get_proposal.
 message ListProposalsRequest {
   // pending, approved, rejected, executed, withdrawn, expired, would_allow or
   // dismissed; empty for all.
@@ -261,6 +311,16 @@ message Proposal {
   // On a dry run, what a person would have done: approve, edit or reject.
   // Empty until one says.
   string verdict = 23;
+  // action, or no_action for a record that you proposed nothing. A record
+  // of no action's action is the one you considered, or none; a person's
+  // approve says not acting was right, reject that you should have
+  // proposed.
+  string kind = 24;
+  // On a record of no action, the reason you gave.
+  string no_action_reason = 25;
+  // On a rejected record of no action, the action a person says you
+  // should have proposed, when they said.
+  string expected_action = 26;
 }
 
 message ExecutionBasis {

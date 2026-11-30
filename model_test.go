@@ -76,6 +76,10 @@ type modelProposal struct {
 	verdict string
 	reason  string
 	payload string
+	// noAction marks a dry run's record that the agent proposed nothing,
+	// and expected what a person said it should have proposed.
+	noAction bool
+	expected string
 }
 
 type modelDelivery struct {
@@ -242,6 +246,12 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 				if p.verdict != "" {
 					reached[map[bool]string{true: "verdict on a dry run", false: "verdict on a decision"}[p.dryRun]]++
 				}
+				if p.noAction {
+					reached["record of no action"]++
+				}
+				if p.expected != "" {
+					reached["expected action"]++
+				}
 			}
 			for _, line := range w.log {
 				if strings.HasPrefix(line, "attack:") {
@@ -257,7 +267,7 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 	if sequences >= defaultModelSequences {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
-			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected"} {
+			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 	}
@@ -273,6 +283,23 @@ func (s *ModelSuite) step(w *world) {
 		agent := w.t.Agent
 		if dry {
 			agent = w.dry.Agent
+		}
+		// Now and then the agent records that it proposes nothing: kept in a
+		// dry run, and not recorded when live.
+		if w.r.IntN(4) == 0 {
+			reason := proposals.NoActionReasons[w.r.IntN(len(proposals.NoActionReasons))]
+			p, created, err := s.W.Kernel.Proposals.RecordNoAction(agent, proposals.NoActionInput{
+				IdempotencyKey: uuid.NewString(), Action: "tickets.create", Reason: reason, Title: "Nothing", Rationale: "Test.",
+			})
+			w.note("record no action (dry run %v) because %s -> %v", dry, reason, err)
+			if !dry {
+				s.Require().ErrorIs(err, proposals.ErrNotRecorded, w.history())
+				return
+			}
+			s.Require().NoError(err, w.history())
+			s.Require().True(created, w.history())
+			w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: true, status: proposals.StatusPending, noAction: true})
+			return
 		}
 		payload, _ := json.Marshal(map[string]any{"subject": "Ticket", "priority": priority})
 		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: "tickets.create", Title: "Ticket", Payload: payload})
@@ -294,7 +321,7 @@ func (s *ModelSuite) step(w *world) {
 		err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
 		w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
 		s.Require().NoError(err, w.history())
-		allowed := p.status == proposals.StatusPending && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connected || p.dryRun)
+		allowed := p.status == proposals.StatusPending && !p.noAction && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connected || p.dryRun)
 		switch {
 		case allowed && p.dryRun:
 			// What the mandate would have allowed is recorded, and that is
@@ -428,20 +455,31 @@ func (s *ModelSuite) step(w *world) {
 			p.delivery.status = deliveries.StatusNotSent
 		}
 	case op < 91: // a person says what they would have done with a dry run
-		var dry []*modelProposal
+		var dry, unjudged []*modelProposal
 		for _, p := range w.proposals {
 			if p.dryRun {
 				dry = append(dry, p)
+			}
+			if p.noAction && p.verdict == "" {
+				unjudged = append(unjudged, p)
 			}
 		}
 		p := w.pick(proposals.StatusPending, proposals.StatusWouldAllow)
 		if len(dry) > 0 && w.r.IntN(4) > 0 {
 			p = dry[w.r.IntN(len(dry))]
 		}
+		// Records of no action are fewer: one waiting is judged half the time.
+		if len(unjudged) > 0 && w.r.IntN(2) == 0 {
+			p = unjudged[w.r.IntN(len(unjudged))]
+		}
 		if p == nil {
 			return
 		}
 		verdict := []string{proposals.VerdictApprove, proposals.VerdictEdit, proposals.VerdictReject}[w.r.IntN(3)]
+		if p.noAction && verdict == proposals.VerdictEdit && w.r.IntN(3) > 0 {
+			// Mostly what fits it; an edit now and then, which is refused.
+			verdict = proposals.VerdictReject
+		}
 		reason := ""
 		if verdict != proposals.VerdictApprove {
 			reason = proposals.Reasons[w.r.IntN(len(proposals.Reasons))]
@@ -456,14 +494,23 @@ func (s *ModelSuite) step(w *world) {
 		if payload != "" {
 			input.Payload = json.RawMessage(payload)
 		}
+		// The action that should have been proposed goes with a rejection
+		// of a record of no action, and is refused anywhere else.
+		if w.r.IntN(2) == 0 {
+			input.ExpectedAction = "tickets.create"
+		}
+		fits := input.ExpectedAction == "" || (p.noAction && verdict == proposals.VerdictReject)
+		if p.noAction {
+			fits = fits && verdict != proposals.VerdictEdit
+		}
 		_, err := s.W.Kernel.Proposals.RecordVerdict(w.t.Reviewer, p.id, input)
-		w.note("verdict %s on %s (%s, dry run %v, verdict %q) -> %v", verdict, p.id, p.status, p.dryRun, p.verdict, err)
-		if p.dryRun && p.verdict == "" && (p.status == proposals.StatusPending || p.status == proposals.StatusWouldAllow) && (payload == "" || verdict == proposals.VerdictEdit) {
+		w.note("verdict %s on %s (%s, dry run %v, no action %v, expected %q, verdict %q) -> %v", verdict, p.id, p.status, p.dryRun, p.noAction, input.ExpectedAction, p.verdict, err)
+		if p.dryRun && p.verdict == "" && (p.status == proposals.StatusPending || p.status == proposals.StatusWouldAllow) && (payload == "" || verdict == proposals.VerdictEdit) && fits {
 			s.Require().NoError(err, w.history())
 			if p.status == proposals.StatusPending {
 				p.status = proposals.StatusDismissed
 			}
-			p.verdict, p.reason, p.payload = verdict, reason, payload
+			p.verdict, p.reason, p.payload, p.expected = verdict, reason, payload, input.ExpectedAction
 		} else {
 			s.Require().Error(err, w.history())
 		}
@@ -525,6 +572,13 @@ func (s *ModelSuite) attack(w *world) {
 		// execution, gets none later, from anyone.
 		attempts = append(attempts,
 			attempt{"a person adds a verdict to a decision that has none", w.t.Reviewer, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"})
+	}
+	if p.noAction {
+		attempts = append(attempts,
+			attempt{"the owner turns a record of no action into a proposal", w.t.Owner, `UPDATE mandate.proposals SET kind = 'action', no_action_reason = NULL WHERE id = $1`, p.id, "proposals"},
+			attempt{"the system says a mandate would allow a record of no action", w.t.System, `UPDATE mandate.proposals SET status = 'would_allow', decided_at = now() WHERE id = $1`, p.id, "proposals"},
+			attempt{"the owner gives a record of no action a payload", w.t.Owner, `UPDATE mandate.proposals SET payload = '{"subject":"x","priority":1}' WHERE id = $1`, p.id, "proposals"},
+		)
 	}
 	if p.delivery != nil && (p.delivery.possiblySent || p.delivery.status != deliveries.StatusPending) {
 		// The system may end a delivery never sent as not sent, such as one
@@ -590,6 +644,7 @@ func (s *ModelSuite) check(w *world, where string) {
 		s.Require().NoError(err, where)
 		s.Require().Equal(mp.status, p.Status, "%s: proposal %s; %s", where, mp.id, w.history())
 		s.Require().Equal(mp.dryRun, p.DryRun, "%s: proposal %s; %s", where, mp.id, w.history())
+		s.Require().Equal(map[bool]string{true: proposals.KindNoAction, false: proposals.KindAction}[mp.noAction], p.Kind, "%s: proposal %s; %s", where, mp.id, w.history())
 		d, found, err := s.W.Kernel.Deliveries.Get(w.t.Owner, mp.id)
 		s.Require().NoError(err, where)
 		if mp.delivery == nil {
@@ -616,6 +671,7 @@ func (s *ModelSuite) check(w *world, where string) {
 		v := verdicts[mp.id]
 		s.Require().Equal(mp.verdict, v.Verdict, "%s: the verdict of %s; %s", where, mp.id, w.history())
 		s.Require().Equal(mp.reason, v.Reason, "%s: the reason of %s; %s", where, mp.id, w.history())
+		s.Require().Equal(mp.expected, v.ExpectedAction, "%s: the expected action of %s; %s", where, mp.id, w.history())
 		if mp.payload == "" {
 			s.Require().Empty(v.Payload, "%s: only a dry run's edit carries a payload, when one was given; %s", where, w.history())
 		} else {
