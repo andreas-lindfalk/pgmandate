@@ -1,0 +1,225 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 376" width="1020" height="376" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">How pgmandate sits between agents and your systems</title>
+  <desc id="desc">An animation in two scenes. First: an agent with no credentials proposes a high-risk refund to pgmandate, which runs on Postgres. It waits until a person approves it in the inbox. Only then is it delivered, signed, to a receiver that holds the credential, checks the facts and writes to your system, and the result goes back to the agent. Second: the person has granted a mandate for refunds up to 200 euros, at most 40 a month. A 40 euro refund fits it, so nobody is asked. Before anything is sent, Postgres itself checks the mandate: the rule, the budget and the end date. Only then does the refund go to the receiver. In both scenes the database checks the decision when it is written, before the proposal leaves pgmandate.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/>
+    </marker>
+    <style>
+      .box { stroke-width: 1.5; }
+      .title { font-size: 16px; font-weight: 600; fill: #1f2328; }
+      .sub { font-size: 13px; fill: #424a53; }
+      .edge { stroke: #8c959f; stroke-width: 2; fill: none; }
+      .pill { fill: #f6f8fa; stroke: #d0d7de; }
+      .label { font-size: 12.5px; fill: #1f2328; }
+      .hl { fill: none; stroke-width: 4; }
+      .token rect { stroke-width: 2; }
+      .token text { font-size: 13px; font-weight: 600; fill: #1f2328; }
+      .bar { fill: #f6f8fa; stroke: #d0d7de; }
+      .caption { font-size: 17px; fill: #1f2328; }
+      .scene { font-size: 13px; font-weight: 600; fill: #1f2328; }
+      .still { opacity: 0; }
+      @keyframes k1 { 0.000% { opacity: 0 } 0.000% { opacity: 0 } 0.741% { opacity: 1 } 8.519% { opacity: 1 } 9.259% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap0 { animation: k1 54.0s linear infinite; opacity: 0; }
+      @keyframes k2 { 0.000% { opacity: 0 } 9.259% { opacity: 0 } 10.000% { opacity: 1 } 17.778% { opacity: 1 } 18.519% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap1 { animation: k2 54.0s linear infinite; opacity: 0; }
+      @keyframes k3 { 0.000% { opacity: 0 } 18.519% { opacity: 0 } 19.259% { opacity: 1 } 24.259% { opacity: 1 } 25.000% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap2 { animation: k3 54.0s linear infinite; opacity: 0; }
+      @keyframes k4 { 0.000% { opacity: 0 } 25.000% { opacity: 0 } 25.741% { opacity: 1 } 33.519% { opacity: 1 } 34.259% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap3 { animation: k4 54.0s linear infinite; opacity: 0; }
+      @keyframes k5 { 0.000% { opacity: 0 } 34.259% { opacity: 0 } 35.000% { opacity: 1 } 40.926% { opacity: 1 } 41.667% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap4 { animation: k5 54.0s linear infinite; opacity: 0; }
+      @keyframes k6 { 0.000% { opacity: 0 } 41.667% { opacity: 0 } 42.407% { opacity: 1 } 47.407% { opacity: 1 } 48.148% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap5 { animation: k6 54.0s linear infinite; opacity: 0; }
+      @keyframes k7 { 0.000% { opacity: 0 } 48.148% { opacity: 0 } 48.889% { opacity: 1 } 57.593% { opacity: 1 } 58.333% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap6 { animation: k7 54.0s linear infinite; opacity: 0; }
+      @keyframes k8 { 0.000% { opacity: 0 } 58.333% { opacity: 0 } 59.074% { opacity: 1 } 65.000% { opacity: 1 } 65.741% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap7 { animation: k8 54.0s linear infinite; opacity: 0; }
+      @keyframes k9 { 0.000% { opacity: 0 } 65.741% { opacity: 0 } 66.481% { opacity: 1 } 77.037% { opacity: 1 } 77.778% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap8 { animation: k9 54.0s linear infinite; opacity: 0; }
+      @keyframes k10 { 0.000% { opacity: 0 } 77.778% { opacity: 0 } 78.519% { opacity: 1 } 85.370% { opacity: 1 } 86.111% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap9 { animation: k10 54.0s linear infinite; opacity: 0; }
+      @keyframes k11 { 0.000% { opacity: 0 } 86.111% { opacity: 0 } 86.852% { opacity: 1 } 98.333% { opacity: 1 } 99.074% { opacity: 0 } 100.000% { opacity: 0 } }
+      .cap10 { animation: k11 54.0s linear infinite; opacity: 0; }
+      @keyframes k12 { 0.000% { opacity: 0 } 0.000% { opacity: 0 } 0.741% { opacity: 1 } 47.407% { opacity: 1 } 48.148% { opacity: 0 } 100.000% { opacity: 0 } }
+      .scene1 { animation: k12 54.0s linear infinite; opacity: 0; }
+      @keyframes k13 { 0.000% { opacity: 0 } 48.148% { opacity: 0 } 48.889% { opacity: 1 } 98.333% { opacity: 1 } 99.074% { opacity: 0 } 100.000% { opacity: 0 } }
+      .scene2 { animation: k13 54.0s linear infinite; opacity: 0; }
+      @keyframes k14 { 0.000% { transform: translate(190px, 88px); opacity: 0 } 1.481% { transform: translate(190px, 88px); opacity: 0 } 2.222% { transform: translate(190px, 88px); opacity: 1 } 2.963% { transform: translate(190px, 88px); opacity: 1 } 6.667% { transform: translate(318px, 88px); opacity: 1 } 9.630% { transform: translate(318px, 88px); opacity: 1 } 12.222% { transform: translate(318px, 197px); opacity: 1 } 25.741% { transform: translate(318px, 197px); opacity: 1 } 27.407% { transform: translate(318px, 88px); opacity: 1 } 27.963% { transform: translate(318px, 88px); opacity: 0 } 28.148% { transform: translate(548px, 88px); opacity: 0 } 28.704% { transform: translate(548px, 88px); opacity: 1 } 31.667% { transform: translate(648px, 88px); opacity: 1 } 35.000% { transform: translate(648px, 88px); opacity: 1 } 35.185% { transform: translate(648px, 88px); opacity: 1 } 35.926% { transform: translate(648px, 88px); opacity: 0 } 100.000% { transform: translate(648px, 88px); opacity: 0 } }
+      .tok1 { animation: k14 54.0s linear infinite; opacity: 0; }
+      @keyframes k15 { 0.000% { stroke: #d0d7de; fill: #ffffff } 11.852% { stroke: #d0d7de; fill: #ffffff } 12.593% { stroke: #bf8700; fill: #fff8c5 } 22.593% { stroke: #bf8700; fill: #fff8c5 } 23.333% { stroke: #1a7f37; fill: #dafbe1 } 100.000% { stroke: #1a7f37; fill: #dafbe1 } }
+      .tok1 .state { animation: k15 54.0s linear infinite;  }
+      @keyframes k16 { 0.000% { opacity: 0 } 12.222% { opacity: 0 } 12.963% { opacity: 1 } 22.222% { opacity: 1 } 22.963% { opacity: 0 } 100.000% { opacity: 0 } }
+      .waits { animation: k16 54.0s linear infinite; opacity: 0; }
+      @keyframes k17 { 0.000% { opacity: 0 } 22.963% { opacity: 0 } 23.704% { opacity: 1 } 25.370% { opacity: 1 } 26.111% { opacity: 0 } 100.000% { opacity: 0 } }
+      .approved { animation: k17 54.0s linear infinite; opacity: 0; }
+      @keyframes k18 { 0.000% { opacity: 0 } 22.963% { opacity: 0 } 23.704% { opacity: 1 } 27.778% { opacity: 1 } 28.519% { opacity: 0 } 66.111% { opacity: 0 } 66.852% { opacity: 1 } 73.148% { opacity: 1 } 73.889% { opacity: 0 } 100.000% { opacity: 0 } }
+      .checks { animation: k18 54.0s linear infinite; opacity: 0; }
+      @keyframes k19 { 0.000% { transform: translate(430px, 232px); opacity: 0 } 20.000% { transform: translate(430px, 232px); opacity: 0 } 20.741% { transform: translate(430px, 232px); opacity: 1 } 22.778% { transform: translate(430px, 186px); opacity: 1 } 23.148% { transform: translate(430px, 186px); opacity: 1 } 23.889% { transform: translate(430px, 186px); opacity: 0 } 100.000% { transform: translate(430px, 186px); opacity: 0 } }
+      .tick1 { animation: k19 54.0s linear infinite; opacity: 0; }
+      @keyframes k20 { 0.000% { transform: translate(836px, 100px); opacity: 0 } 37.222% { transform: translate(836px, 100px); opacity: 0 } 37.963% { transform: translate(836px, 100px); opacity: 1 } 39.630% { transform: translate(880px, 100px); opacity: 1 } 39.815% { transform: translate(880px, 100px); opacity: 1 } 40.556% { transform: translate(880px, 100px); opacity: 0 } 100.000% { transform: translate(880px, 100px); opacity: 0 } }
+      .write1 { animation: k20 54.0s linear infinite; opacity: 0; }
+      @keyframes k21 { 0.000% { transform: translate(648px, 114px); opacity: 0 } 42.222% { transform: translate(648px, 114px); opacity: 0 } 42.963% { transform: translate(648px, 114px); opacity: 1 } 44.444% { transform: translate(552px, 114px); opacity: 1 } 44.815% { transform: translate(552px, 114px); opacity: 0 } 45.000% { transform: translate(308px, 114px); opacity: 0 } 45.370% { transform: translate(308px, 114px); opacity: 1 } 47.222% { transform: translate(210px, 114px); opacity: 1 } 47.407% { transform: translate(210px, 114px); opacity: 1 } 48.148% { transform: translate(210px, 114px); opacity: 0 } 100.000% { transform: translate(210px, 114px); opacity: 0 } }
+      .res1 { animation: k21 54.0s linear infinite; opacity: 0; }
+      @keyframes k22 { 0.000% { opacity: 0 } 48.889% { opacity: 0 } 49.630% { opacity: 1 } 98.333% { opacity: 1 } 99.074% { opacity: 0 } 100.000% { opacity: 0 } }
+      .mandate { animation: k22 54.0s linear infinite; opacity: 0; }
+      @keyframes k23 { 0.000% { opacity: 0 } 48.889% { opacity: 0 } 49.630% { opacity: 1 } 71.296% { opacity: 1 } 72.037% { opacity: 0 } 100.000% { opacity: 0 } }
+      .used12 { animation: k23 54.0s linear infinite; opacity: 0; }
+      @keyframes k24 { 0.000% { opacity: 0 } 71.296% { opacity: 0 } 72.037% { opacity: 1 } 98.333% { opacity: 1 } 99.074% { opacity: 0 } 100.000% { opacity: 0 } }
+      .used13 { animation: k24 54.0s linear infinite; opacity: 0; }
+      @keyframes k25 { 0.000% { transform: translate(190px, 88px); opacity: 0 } 58.889% { transform: translate(190px, 88px); opacity: 0 } 59.630% { transform: translate(190px, 88px); opacity: 1 } 59.815% { transform: translate(190px, 88px); opacity: 1 } 63.148% { transform: translate(318px, 88px); opacity: 1 } 63.889% { transform: translate(318px, 88px); opacity: 0 } 72.778% { transform: translate(548px, 88px); opacity: 0 } 73.519% { transform: translate(548px, 88px); opacity: 1 } 76.481% { transform: translate(648px, 88px); opacity: 1 } 78.333% { transform: translate(648px, 88px); opacity: 1 } 78.519% { transform: translate(648px, 88px); opacity: 1 } 79.259% { transform: translate(648px, 88px); opacity: 0 } 100.000% { transform: translate(648px, 88px); opacity: 0 } }
+      .tok2 { animation: k25 54.0s linear infinite; opacity: 0; }
+      @keyframes k26 { 0.000% { transform: translate(836px, 100px); opacity: 0 } 80.000% { transform: translate(836px, 100px); opacity: 0 } 80.741% { transform: translate(836px, 100px); opacity: 1 } 81.852% { transform: translate(880px, 100px); opacity: 1 } 81.852% { transform: translate(880px, 100px); opacity: 1 } 82.593% { transform: translate(880px, 100px); opacity: 0 } 100.000% { transform: translate(880px, 100px); opacity: 0 } }
+      .write2 { animation: k26 54.0s linear infinite; opacity: 0; }
+      @keyframes k27 { 0.000% { transform: translate(648px, 114px); opacity: 0 } 82.037% { transform: translate(648px, 114px); opacity: 0 } 82.778% { transform: translate(648px, 114px); opacity: 1 } 83.333% { transform: translate(552px, 114px); opacity: 1 } 83.519% { transform: translate(552px, 114px); opacity: 0 } 83.704% { transform: translate(308px, 114px); opacity: 0 } 84.074% { transform: translate(308px, 114px); opacity: 1 } 85.000% { transform: translate(210px, 114px); opacity: 1 } 86.111% { transform: translate(210px, 114px); opacity: 1 } 86.852% { transform: translate(210px, 114px); opacity: 0 } 100.000% { transform: translate(210px, 114px); opacity: 0 } }
+      .res2 { animation: k27 54.0s linear infinite; opacity: 0; }
+      @keyframes k28 { 0.000% { opacity: 0 } 0.370% { opacity: 0 } 1.111% { opacity: 1 } 2.963% { opacity: 1 } 3.704% { opacity: 0 } 46.481% { opacity: 0 } 47.222% { opacity: 1 } 47.407% { opacity: 1 } 48.148% { opacity: 0 } 58.519% { opacity: 0 } 59.259% { opacity: 1 } 59.815% { opacity: 1 } 60.556% { opacity: 0 } 84.444% { opacity: 0 } 85.185% { opacity: 1 } 86.111% { opacity: 1 } 86.852% { opacity: 0 } 100.000% { opacity: 0 } }
+      .hl-agent { animation: k28 54.0s linear infinite; opacity: 0; }
+      @keyframes k29 { 0.000% { opacity: 0 } 12.963% { opacity: 0 } 13.704% { opacity: 1 } 22.593% { opacity: 1 } 23.333% { opacity: 0 } 48.519% { opacity: 0 } 49.259% { opacity: 1 } 52.963% { opacity: 1 } 53.704% { opacity: 0 } 100.000% { opacity: 0 } }
+      .hl-person { animation: k29 54.0s linear infinite; opacity: 0; }
+      @keyframes k30 { 0.000% { opacity: 0 } 30.926% { opacity: 0 } 31.667% { opacity: 1 } 37.593% { opacity: 1 } 38.333% { opacity: 0 } 76.111% { opacity: 0 } 76.852% { opacity: 1 } 80.000% { opacity: 1 } 80.741% { opacity: 0 } 100.000% { opacity: 0 } }
+      .hl-receiver { animation: k30 54.0s linear infinite; opacity: 0; }
+      @keyframes k31 { 0.000% { opacity: 0 } 39.074% { opacity: 0 } 39.815% { opacity: 1 } 41.667% { opacity: 1 } 42.407% { opacity: 0 } 81.481% { opacity: 0 } 82.222% { opacity: 1 } 82.593% { opacity: 1 } 83.333% { opacity: 0 } 100.000% { opacity: 0 } }
+      .hl-system { animation: k31 54.0s linear infinite; opacity: 0; }
+      @keyframes k32 { 0.000% { opacity: 0 } 9.630% { opacity: 0 } 10.370% { opacity: 1 } 11.852% { opacity: 1 } 12.593% { opacity: 0 } 22.963% { opacity: 0 } 23.704% { opacity: 1 } 27.778% { opacity: 1 } 28.519% { opacity: 0 } 66.111% { opacity: 0 } 66.852% { opacity: 1 } 73.148% { opacity: 1 } 73.889% { opacity: 0 } 86.481% { opacity: 0 } 87.222% { opacity: 1 } 98.333% { opacity: 1 } 99.074% { opacity: 0 } 100.000% { opacity: 0 } }
+      .hl-pg { animation: k32 54.0s linear infinite; opacity: 0; }
+      /* Without motion: the picture as it was, and one line that says it all. */
+      @media (prefers-reduced-motion: reduce) {
+        * { animation: none !important; }
+        .still { opacity: 1; }
+      }
+    </style>
+  </defs>
+
+  <!-- Which scene is playing -->
+  <g class="scene1">
+    <rect class="bar" x="20" y="8" width="190" height="26" rx="13"/>
+    <text class="scene" x="115" y="26" text-anchor="middle">1 · A person decides</text>
+  </g>
+  <g class="scene2">
+    <rect class="bar" x="20" y="8" width="190" height="26" rx="13"/>
+    <text class="scene" x="115" y="26" text-anchor="middle">2 · A mandate decides</text>
+  </g>
+
+  <!-- Agent -->
+  <rect class="box" x="20" y="55" width="170" height="90" rx="10" fill="#ddf4ff" stroke="#54aeff"/>
+  <text class="title" x="105" y="90" text-anchor="middle">Agent</text>
+  <text class="sub" x="105" y="110" text-anchor="middle">any framework</text>
+  <text class="sub" x="105" y="127" text-anchor="middle">holds no credentials</text>
+  <rect class="hl hl-agent" x="20" y="55" width="170" height="90" rx="10" stroke="#0969da"/>
+
+  <!-- pgmandate, a cylinder -->
+  <path class="box" d="M330,62 a100,12 0 0 1 200,0 v96 a100,12 0 0 1 -200,0 z" fill="#fff1e5" stroke="#fb8f44"/>
+  <path d="M330,62 a100,12 0 0 0 200,0" fill="none" stroke="#fb8f44" stroke-width="1.5"/>
+  <text class="title" x="430" y="104" text-anchor="middle">pgmandate</text>
+  <text class="sub" x="430" y="124" text-anchor="middle">on Postgres:</text>
+  <text class="sub" x="430" y="141" text-anchor="middle">rules, mandates, the log</text>
+  <path class="hl hl-pg" d="M330,62 a100,12 0 0 1 200,0 v96 a100,12 0 0 1 -200,0 z" stroke="#bc4c00"/>
+
+  <!-- Receiver -->
+  <rect class="box" x="660" y="55" width="160" height="90" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+  <text class="title" x="740" y="90" text-anchor="middle">Receiver</text>
+  <text class="sub" x="740" y="110" text-anchor="middle">holds the credential,</text>
+  <text class="sub" x="740" y="127" text-anchor="middle">checks the facts</text>
+  <rect class="hl hl-receiver" x="660" y="55" width="160" height="90" rx="10" stroke="#1a7f37"/>
+
+  <!-- Your system -->
+  <rect class="box" x="880" y="65" width="120" height="70" rx="10" fill="#f6f8fa" stroke="#afb8c1"/>
+  <text class="title" x="940" y="96" text-anchor="middle">Your</text>
+  <text class="title" x="940" y="116" text-anchor="middle">system</text>
+  <rect class="hl hl-system" x="880" y="65" width="120" height="70" rx="10" stroke="#57606a"/>
+
+  <!-- Person -->
+  <rect class="box" x="345" y="225" width="170" height="60" rx="10" fill="#fbefff" stroke="#c297ff"/>
+  <text class="title" x="430" y="251" text-anchor="middle">Person</text>
+  <text class="sub" x="430" y="270" text-anchor="middle">in the inbox</text>
+  <rect class="hl hl-person" x="345" y="225" width="170" height="60" rx="10" stroke="#8250df"/>
+
+  <!-- Agent and pgmandate -->
+  <line class="edge" x1="192" y1="88" x2="326" y2="88" marker-end="url(#arrow)"/>
+  <line class="edge" x1="326" y1="114" x2="192" y2="114" marker-end="url(#arrow)"/>
+  <rect class="pill" x="222" y="54" width="74" height="20" rx="10"/>
+  <text class="label" x="259" y="68" text-anchor="middle">propose</text>
+  <rect class="pill" x="198" y="128" width="122" height="20" rx="10"/>
+  <text class="label" x="259" y="142" text-anchor="middle">decision, result</text>
+
+  <!-- pgmandate and the receiver -->
+  <line class="edge" x1="534" y1="88" x2="656" y2="88" marker-end="url(#arrow)"/>
+  <line class="edge" x1="656" y1="114" x2="534" y2="114" marker-end="url(#arrow)"/>
+  <rect class="pill" x="542" y="54" width="106" height="20" rx="10"/>
+  <text class="label" x="595" y="68" text-anchor="middle">signed delivery</text>
+  <rect class="pill" x="566" y="128" width="58" height="20" rx="10"/>
+  <text class="label" x="595" y="142" text-anchor="middle">result</text>
+
+  <!-- The receiver writes -->
+  <line class="edge" x1="822" y1="100" x2="876" y2="100" marker-end="url(#arrow)"/>
+  <rect class="pill" x="824" y="66" width="50" height="20" rx="10"/>
+  <text class="label" x="849" y="80" text-anchor="middle">write</text>
+
+  <!-- The person decides -->
+  <line class="edge" x1="430" y1="221" x2="430" y2="174" marker-end="url(#arrow)"/>
+  <rect class="pill" x="440" y="186" width="176" height="20" rx="10"/>
+  <text class="label" x="528" y="200" text-anchor="middle">decides, grants mandates</text>
+
+  <!-- Scene two: the mandate Alice granted, and how much of it is used -->
+  <g class="mandate">
+    <rect x="640" y="216" width="250" height="68" rx="10" fill="#fff8c5" stroke="#d4a72c" stroke-width="1.5"/>
+    <text class="title" x="765" y="240" text-anchor="middle">Mandate</text>
+    <text class="sub" x="765" y="258" text-anchor="middle">refunds up to €200, until March</text>
+    <text class="sub used12" x="765" y="275" text-anchor="middle">12 of 40 used this month</text>
+    <text class="sub used13" x="765" y="275" text-anchor="middle" font-weight="600">13 of 40 used this month</text>
+  </g>
+
+  <!-- Scene one: what the waiting proposal says -->
+  <g class="waits">
+    <rect class="pill" x="128" y="187" width="130" height="20" rx="10"/>
+    <text class="label" x="193" y="201" text-anchor="middle">waits for a person</text>
+  </g>
+  <g class="approved">
+    <rect x="128" y="187" width="130" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b"/>
+    <text class="label" x="193" y="201" text-anchor="middle">approved by Alice</text>
+  </g>
+  <g class="checks">
+    <rect x="336" y="20" width="188" height="22" rx="11" fill="#fff1e5" stroke="#fb8f44"/>
+    <text class="label" x="430" y="35" text-anchor="middle" font-weight="600">Postgres checks the rules</text>
+  </g>
+
+  <!-- The proposals, results and marks that move -->
+  <g class="token tok1">
+    <rect class="state" x="-52" y="-13" width="104" height="26" rx="13" fill="#ffffff" stroke="#d0d7de"/>
+    <text x="0" y="5" text-anchor="middle">refund €900</text>
+  </g>
+  <g class="token tok2">
+    <rect x="-48" y="-13" width="96" height="26" rx="13" fill="#dafbe1" stroke="#1a7f37"/>
+    <text x="0" y="5" text-anchor="middle">refund €40</text>
+  </g>
+  <g class="token tick1">
+    <circle r="13" fill="#8250df"/>
+    <path d="M-6,0 L-2,5 L7,-5" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g class="token write1"><circle r="7" fill="#1a7f37"/></g>
+  <g class="token write2"><circle r="7" fill="#1a7f37"/></g>
+  <g class="token res1">
+    <rect x="-30" y="-12" width="60" height="24" rx="12" fill="#dafbe1" stroke="#1a7f37"/>
+    <text x="0" y="5" text-anchor="middle">done</text>
+  </g>
+  <g class="token res2">
+    <rect x="-30" y="-12" width="60" height="24" rx="12" fill="#dafbe1" stroke="#1a7f37"/>
+    <text x="0" y="5" text-anchor="middle">done</text>
+  </g>
+
+  <!-- What is happening, in words -->
+  <rect class="bar" x="70" y="326" width="880" height="38" rx="19"/>
+    <text class="caption cap0" x="510" y="351" text-anchor="middle">The agent holds no key to your system. It can only propose.</text>
+    <text class="caption cap1" x="510" y="351" text-anchor="middle">A €900 refund is high risk, so it waits for a person.</text>
+    <text class="caption cap2" x="510" y="351" text-anchor="middle">Alice reads it in the inbox and approves.</text>
+    <text class="caption cap3" x="510" y="351" text-anchor="middle">Only then is it sent, signed, to the receiver, which holds the key.</text>
+    <text class="caption cap4" x="510" y="351" text-anchor="middle">The receiver checks the facts and does the write.</text>
+    <text class="caption cap5" x="510" y="351" text-anchor="middle">The result goes back to the agent.</text>
+    <text class="caption cap6" x="510" y="351" text-anchor="middle">Alice has also granted a mandate: refunds up to €200, at most 40 a month.</text>
+    <text class="caption cap7" x="510" y="351" text-anchor="middle">A €40 refund fits it, so nobody has to be asked.</text>
+    <text class="caption cap8" x="510" y="351" text-anchor="middle">Before anything is sent, Postgres itself checks the mandate: the rule, the budget, the end date.</text>
+    <text class="caption cap9" x="510" y="351" text-anchor="middle">The receiver writes, and the result goes back.</text>
+    <text class="caption cap10" x="510" y="351" text-anchor="middle">The rules are in the database itself, so a bug in the service cannot get past them.</text>
+  <text class="caption still" x="510" y="351" text-anchor="middle">Agents propose. A person, or a mandate a person granted, decides.</text>
+</svg>

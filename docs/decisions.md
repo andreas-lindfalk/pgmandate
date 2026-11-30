@@ -2,6 +2,16 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-27: the README's diagram moves
+
+The README opened with a still diagram. A reader had to work out the order of its arrows, and what a mandate changes, from the text around it.
+
+- **The diagram is animated, in two scenes,** `docs/img/overview-animated.svg`. In the first, a high-risk refund waits until a person approves it, and only then goes, signed, to the receiver. In the second, a mandate covers a small refund, which goes straight on, and its count of the month rises by one. A line under the diagram says what is happening, held about 0.4 seconds a word, as in the films.
+- **An SVG with CSS keyframes, not a GIF or a video.** It is the same drawing as the still one, sharp at any size, about 20 kB, and it plays as an image on GitHub, where scripts do not run. A reader who has asked for reduced motion gets the still picture and one line. Its text sits on light fills, so it reads in both of GitHub's themes.
+- **A video from a video model was considered and dropped.** Such a model cannot show the real interface or a precise diagram, and on this page it would read as an advertisement beside films of the real thing.
+- **Written by a script,** `docs/film/overview.py` (`make overview-svg`), which holds the timeline and the captions, so that a change of wording or tempo is a change of one line.
+- **The still diagram stays** in [scope.md](scope.md), which is read as a reference.
+
 ## 2026-11-27: the two evaluators held together by generated cases
 
 The first item of the roadmap's evidence track. A condition is evaluated by the service and again by the database, and a table of cases written by hand held the two together. Now cases made from a seed do too.

@@ -1,4 +1,4 @@
-.PHONY: up down reset gen web web-dev test lint run migrate demo demo-terminal-gif demo-ui-gifs tidy check
+.PHONY: up down reset gen web web-dev test lint run migrate demo overview-svg demo-terminal-gif demo-ui-gifs tidy check
 
 COMPOSE := docker compose -f deploy/compose.yaml
 
@@ -37,6 +37,9 @@ migrate:
 
 demo: ## Play the demo against the local Postgres (a little over a minute)
 	go run ./cmd/pgmandate demo
+
+overview-svg: ## Write the README's animated diagram into docs/img/overview-animated.svg (see docs/film/overview.py)
+	python3 docs/film/overview.py docs/img/overview-animated.svg
 
 demo-terminal-gif: ## Record the terminal film into docs/terminal.gif (needs make up, vhs and tmux; see docs/film/terminal.tape)
 	vhs docs/film/terminal.tape

@@ -6,7 +6,7 @@ pgmandate sits between your AI agents and the systems they change. An agent hold
 
 Think of pull requests for agent actions. A proposal is the pull request, a mandate is the branch rule that allows auto-merge, and the log is the history.
 
-![An agent with no credentials proposes to pgmandate, on Postgres. A person decides, or grants mandates that decide. A decided proposal goes, signed, to a receiver that holds the credential and writes to your system. The result goes back to the agent.](docs/img/overview.svg)
+![An animation in two scenes. An agent with no credentials proposes a refund to pgmandate, on Postgres. A high-risk refund waits until a person approves it in the inbox; one that a mandate covers goes straight on. Either way it is then delivered, signed, to a receiver that holds the credential, checks the facts and writes to your system, and the result goes back to the agent.](docs/img/overview-animated.svg)
 
 Every step is a row in pgmandate's own Postgres. Your systems can run on any database, in any language.
 
