@@ -15,7 +15,7 @@ import (
 const getActionByKey = `-- name: GetActionByKey :one
 SELECT id, tenant_id, key, description, risk,
     extract(epoch FROM wait_limit)::bigint AS wait_seconds, extract(epoch FROM deliver_within)::bigint AS deliver_seconds, may_execute, schema, connector_kind, connector_url, connector_audience,
-    department, created_by, created_at, updated_by, updated_at, removed_at
+    department, fields, created_by, created_at, updated_by, updated_at, removed_at
 FROM mandate.actions WHERE key = $1
 `
 
@@ -33,6 +33,7 @@ type GetActionByKeyRow struct {
 	ConnectorUrl      *string
 	ConnectorAudience *string
 	Department        *string
+	Fields            []byte
 	CreatedBy         *uuid.UUID
 	CreatedAt         time.Time
 	UpdatedBy         *uuid.UUID
@@ -57,6 +58,7 @@ func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKe
 		&i.ConnectorUrl,
 		&i.ConnectorAudience,
 		&i.Department,
+		&i.Fields,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedBy,
@@ -68,9 +70,9 @@ func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKe
 
 const insertAction = `-- name: InsertAction :exec
 
-INSERT INTO mandate.actions (id, tenant_id, key, description, risk, wait_limit, deliver_within, may_execute, schema, connector_kind, connector_url, department)
+INSERT INTO mandate.actions (id, tenant_id, key, description, risk, wait_limit, deliver_within, may_execute, schema, connector_kind, connector_url, department, fields)
 VALUES ($1, $2, $3, $4, $5, make_interval(secs => $6::bigint), make_interval(secs => $7::bigint), $8, $9, $10,
-        $11, $12)
+        $11, $12, $13::jsonb)
 `
 
 type InsertActionParams struct {
@@ -86,6 +88,7 @@ type InsertActionParams struct {
 	ConnectorKind  string
 	ConnectorUrl   *string
 	Department     *string
+	Fields         []byte
 }
 
 // The audience is the database's to draw (see actions_guard): it is never
@@ -104,6 +107,7 @@ func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) erro
 		arg.ConnectorKind,
 		arg.ConnectorUrl,
 		arg.Department,
+		arg.Fields,
 	)
 	return err
 }
@@ -111,7 +115,7 @@ func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) erro
 const listActions = `-- name: ListActions :many
 SELECT id, tenant_id, key, description, risk,
     extract(epoch FROM wait_limit)::bigint AS wait_seconds, extract(epoch FROM deliver_within)::bigint AS deliver_seconds, may_execute, schema, connector_kind, connector_url, connector_audience,
-    department, created_by, created_at, updated_by, updated_at, removed_at
+    department, fields, created_by, created_at, updated_by, updated_at, removed_at
 FROM mandate.actions
 WHERE $1::boolean OR removed_at IS NULL
 ORDER BY key
@@ -131,6 +135,7 @@ type ListActionsRow struct {
 	ConnectorUrl      *string
 	ConnectorAudience *string
 	Department        *string
+	Fields            []byte
 	CreatedBy         *uuid.UUID
 	CreatedAt         time.Time
 	UpdatedBy         *uuid.UUID
@@ -161,6 +166,7 @@ func (q *Queries) ListActions(ctx context.Context, includeRemoved bool) ([]ListA
 			&i.ConnectorUrl,
 			&i.ConnectorAudience,
 			&i.Department,
+			&i.Fields,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedBy,
@@ -193,8 +199,8 @@ const updateAction = `-- name: UpdateAction :exec
 UPDATE mandate.actions
 SET description = $1, risk = $2, wait_limit = make_interval(secs => $3::bigint), deliver_within = make_interval(secs => $4::bigint), may_execute = $5, schema = $6,
     connector_kind = $7, connector_url = $8, department = $9,
-    removed_at = NULL
-WHERE id = $10
+    fields = $10::jsonb, removed_at = NULL
+WHERE id = $11
 `
 
 type UpdateActionParams struct {
@@ -207,6 +213,7 @@ type UpdateActionParams struct {
 	ConnectorKind  string
 	ConnectorUrl   *string
 	Department     *string
+	Fields         []byte
 	Id             uuid.UUID
 }
 
@@ -221,6 +228,7 @@ func (q *Queries) UpdateAction(ctx context.Context, arg UpdateActionParams) erro
 		arg.ConnectorKind,
 		arg.ConnectorUrl,
 		arg.Department,
+		arg.Fields,
 		arg.Id,
 	)
 	return err

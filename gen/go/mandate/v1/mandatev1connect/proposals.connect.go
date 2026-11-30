@@ -48,6 +48,9 @@ const (
 	// ProposalServiceDismissProposalProcedure is the fully-qualified name of the ProposalService's
 	// DismissProposal RPC.
 	ProposalServiceDismissProposalProcedure = "/mandate.v1.ProposalService/DismissProposal"
+	// ProposalServiceRecordVerdictProcedure is the fully-qualified name of the ProposalService's
+	// RecordVerdict RPC.
+	ProposalServiceRecordVerdictProcedure = "/mandate.v1.ProposalService/RecordVerdict"
 	// ProposalServiceRedeliverProposalProcedure is the fully-qualified name of the ProposalService's
 	// RedeliverProposal RPC.
 	ProposalServiceRedeliverProposalProcedure = "/mandate.v1.ProposalService/RedeliverProposal"
@@ -65,6 +68,11 @@ type ProposalServiceClient interface {
 	// DismissProposal sets a waiting dry run aside. A dry run is never
 	// approved or rejected.
 	DismissProposal(context.Context, *v1.DismissProposalRequest) (*v1.DismissProposalResponse, error)
+	// RecordVerdict records what a person would have done with a dry run:
+	// one that waits, which it then sets aside, or one a mandate would have
+	// allowed. Nothing is carried out. A live proposal's verdict is its
+	// decision.
+	RecordVerdict(context.Context, *v1.RecordVerdictRequest) (*v1.RecordVerdictResponse, error)
 	// RedeliverProposal sends again a delivery that was never sent, before
 	// its deadline.
 	RedeliverProposal(context.Context, *v1.RedeliverProposalRequest) (*v1.RedeliverProposalResponse, error)
@@ -114,6 +122,12 @@ func NewProposalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(proposalServiceMethods.ByName("DismissProposal")),
 			connect.WithClientOptions(opts...),
 		),
+		recordVerdict: connect.NewClient[v1.RecordVerdictRequest, v1.RecordVerdictResponse](
+			httpClient,
+			baseURL+ProposalServiceRecordVerdictProcedure,
+			connect.WithSchema(proposalServiceMethods.ByName("RecordVerdict")),
+			connect.WithClientOptions(opts...),
+		),
 		redeliverProposal: connect.NewClient[v1.RedeliverProposalRequest, v1.RedeliverProposalResponse](
 			httpClient,
 			baseURL+ProposalServiceRedeliverProposalProcedure,
@@ -136,6 +150,7 @@ type proposalServiceClient struct {
 	approveProposal   *connect.Client[v1.ApproveProposalRequest, v1.ApproveProposalResponse]
 	rejectProposal    *connect.Client[v1.RejectProposalRequest, v1.RejectProposalResponse]
 	dismissProposal   *connect.Client[v1.DismissProposalRequest, v1.DismissProposalResponse]
+	recordVerdict     *connect.Client[v1.RecordVerdictRequest, v1.RecordVerdictResponse]
 	redeliverProposal *connect.Client[v1.RedeliverProposalRequest, v1.RedeliverProposalResponse]
 	settleDelivery    *connect.Client[v1.SettleDeliveryRequest, v1.SettleDeliveryResponse]
 }
@@ -185,6 +200,15 @@ func (c *proposalServiceClient) DismissProposal(ctx context.Context, req *v1.Dis
 	return nil, err
 }
 
+// RecordVerdict calls mandate.v1.ProposalService.RecordVerdict.
+func (c *proposalServiceClient) RecordVerdict(ctx context.Context, req *v1.RecordVerdictRequest) (*v1.RecordVerdictResponse, error) {
+	response, err := c.recordVerdict.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // RedeliverProposal calls mandate.v1.ProposalService.RedeliverProposal.
 func (c *proposalServiceClient) RedeliverProposal(ctx context.Context, req *v1.RedeliverProposalRequest) (*v1.RedeliverProposalResponse, error) {
 	response, err := c.redeliverProposal.CallUnary(ctx, connect.NewRequest(req))
@@ -212,6 +236,11 @@ type ProposalServiceHandler interface {
 	// DismissProposal sets a waiting dry run aside. A dry run is never
 	// approved or rejected.
 	DismissProposal(context.Context, *v1.DismissProposalRequest) (*v1.DismissProposalResponse, error)
+	// RecordVerdict records what a person would have done with a dry run:
+	// one that waits, which it then sets aside, or one a mandate would have
+	// allowed. Nothing is carried out. A live proposal's verdict is its
+	// decision.
+	RecordVerdict(context.Context, *v1.RecordVerdictRequest) (*v1.RecordVerdictResponse, error)
 	// RedeliverProposal sends again a delivery that was never sent, before
 	// its deadline.
 	RedeliverProposal(context.Context, *v1.RedeliverProposalRequest) (*v1.RedeliverProposalResponse, error)
@@ -257,6 +286,12 @@ func NewProposalServiceHandler(svc ProposalServiceHandler, opts ...connect.Handl
 		connect.WithSchema(proposalServiceMethods.ByName("DismissProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	proposalServiceRecordVerdictHandler := connect.NewUnaryHandlerSimple(
+		ProposalServiceRecordVerdictProcedure,
+		svc.RecordVerdict,
+		connect.WithSchema(proposalServiceMethods.ByName("RecordVerdict")),
+		connect.WithHandlerOptions(opts...),
+	)
 	proposalServiceRedeliverProposalHandler := connect.NewUnaryHandlerSimple(
 		ProposalServiceRedeliverProposalProcedure,
 		svc.RedeliverProposal,
@@ -281,6 +316,8 @@ func NewProposalServiceHandler(svc ProposalServiceHandler, opts ...connect.Handl
 			proposalServiceRejectProposalHandler.ServeHTTP(w, r)
 		case ProposalServiceDismissProposalProcedure:
 			proposalServiceDismissProposalHandler.ServeHTTP(w, r)
+		case ProposalServiceRecordVerdictProcedure:
+			proposalServiceRecordVerdictHandler.ServeHTTP(w, r)
 		case ProposalServiceRedeliverProposalProcedure:
 			proposalServiceRedeliverProposalHandler.ServeHTTP(w, r)
 		case ProposalServiceSettleDeliveryProcedure:
@@ -312,6 +349,10 @@ func (UnimplementedProposalServiceHandler) RejectProposal(context.Context, *v1.R
 
 func (UnimplementedProposalServiceHandler) DismissProposal(context.Context, *v1.DismissProposalRequest) (*v1.DismissProposalResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.ProposalService.DismissProposal is not implemented"))
+}
+
+func (UnimplementedProposalServiceHandler) RecordVerdict(context.Context, *v1.RecordVerdictRequest) (*v1.RecordVerdictResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.ProposalService.RecordVerdict is not implemented"))
 }
 
 func (UnimplementedProposalServiceHandler) RedeliverProposal(context.Context, *v1.RedeliverProposalRequest) (*v1.RedeliverProposalResponse, error) {

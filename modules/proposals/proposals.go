@@ -291,6 +291,9 @@ type Decision struct {
 	// Confirm must be true to approve a high risk proposal.
 	Confirm bool
 	Note    string
+	// Reason is why a person rejected, or approved with an edit, from
+	// Reasons; empty for none. An approval that changes nothing takes none.
+	Reason string
 }
 
 type Filter struct {
@@ -706,11 +709,16 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool) (int64
 }
 
 // Decided lists every decided proposal, oldest decision first: the record
-// of what people and mandates said, and the seed of an eval set.
+// of what people and mandates said, and the seed of an eval set. Dry runs
+// are left out; DecidedWithVerdicts can hold them.
 func (s *Service) Decided(ctx context.Context) ([]Proposal, error) {
+	return s.decided(ctx, false)
+}
+
+func (s *Service) decided(ctx context.Context, includeDryRuns bool) ([]Proposal, error) {
 	var result []Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := repo.New(tx).ListDecided(ctx)
+		rows, err := repo.New(tx).ListDecided(ctx, includeDryRuns)
 		for _, row := range rows {
 			result = append(result, toProposal(row))
 		}
@@ -890,6 +898,12 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 	if utf8.RuneCountInString(strings.TrimSpace(decision.Note)) > maxNote {
 		return Proposal{}, fault.New(fault.InvalidArgument, fmt.Sprintf("the note can be at most %d characters", maxNote))
 	}
+	if decision.Reason != "" && status == StatusApproved && decision.Payload == nil && strings.TrimSpace(decision.Title) == "" {
+		return Proposal{}, fault.New(fault.InvalidArgument, "a reason goes with an edit or a rejection: this approval changes nothing")
+	}
+	if err := checkReason(decision.Reason); err != nil {
+		return Proposal{}, err
+	}
 	var result Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
@@ -971,13 +985,25 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 			return err
 		}
 		result = toProposal(decided)
+		if status == StatusApproved && decision.Reason != "" && !result.Edited {
+			// An edit that left everything as it was is no edit.
+			return fault.New(fault.InvalidArgument, "a reason goes with an edit or a rejection: this approval changes nothing")
+		}
 		// The decision is logged before its consequences, so the chain
 		// reads in causal order. It names the payload decided on.
 		payloadDigest, err := events.Digest(result.Payload)
 		if err != nil {
 			return err
 		}
+		// The person's verdict is written with the decision, and the
+		// database holds the two to agree.
+		if err := writeVerdict(ctx, q, result, decision.Reason); err != nil {
+			return err
+		}
 		decidedEvent := map[string]any{"action": result.Action, "edited": result.Edited, "note": result.DecisionNote, "risk": risk, "payloadSha256": payloadDigest}
+		if status == StatusRejected || decision.Reason != "" {
+			decidedEvent["reason"] = decision.Reason
+		}
 		// An approval names the connector it was made against, so a later
 		// move of the action shows as a move, not as what was approved.
 		if status == StatusApproved && action.Webhook != nil {
@@ -1000,8 +1026,9 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 }
 
 // Exported is one line of a decisions export: what was proposed and what
-// was decided, by a person or by a mandate. Hosts turn these into
-// regression fixtures for the agents that propose.
+// was decided, by a person or by a mandate, or on a dry run what would
+// have been. Hosts turn these into regression fixtures for the agents that
+// propose.
 type Exported struct {
 	ProposalId     uuid.UUID       `json:"proposalId"`
 	AgentId        uuid.UUID       `json:"agentId"`
@@ -1016,19 +1043,30 @@ type Exported struct {
 	DecisionNote   string          `json:"decisionNote,omitempty"`
 	ExecutionBasis *ExecutionBasis `json:"executionBasis,omitempty"`
 	DecidedAt      string          `json:"decidedAt"`
+	// DryRun marks a proposal nothing of which was carried out: Outcome is
+	// would_allow or dismissed, and Verdict what a person would have done.
+	DryRun bool `json:"dryRun,omitempty"`
+	// Verdict is the person's view (approve, edit or reject), Reason why
+	// they edited or rejected, and VerdictNote a dry run's note.
+	Verdict     string `json:"verdict,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	VerdictNote string `json:"verdictNote,omitempty"`
 }
 
-// WriteDecisions writes decided proposals as JSON lines.
-func WriteDecisions(w io.Writer, list []Proposal) error {
+// WriteDecisions writes decided proposals as JSON lines, each with its
+// verdict when it has one.
+func WriteDecisions(w io.Writer, list []Proposal, verdicts map[uuid.UUID]Verdict) error {
 	encoder := json.NewEncoder(w)
 	for _, p := range list {
 		decidedAt := ""
 		if p.DecidedAt != nil {
 			decidedAt = *p.DecidedAt
 		}
+		v := verdicts[p.Id]
 		if err := encoder.Encode(Exported{
 			ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Flags: p.Flags, Title: p.Title,
 			Payload: p.Payload, Outcome: p.Status, Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis, DecidedAt: decidedAt,
+			DryRun: p.DryRun, Verdict: v.Verdict, Reason: v.Reason, VerdictNote: v.Note,
 		}); err != nil {
 			return err
 		}

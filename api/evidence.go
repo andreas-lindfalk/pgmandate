@@ -120,13 +120,13 @@ func (h *evidenceHandler) ExportChain(ctx context.Context, _ *mandatev1.ExportCh
 	return &mandatev1.ExportChainResponse{Jsonl: out.String()}, nil
 }
 
-func (h *evidenceHandler) ExportDecisions(ctx context.Context, _ *mandatev1.ExportDecisionsRequest) (*mandatev1.ExportDecisionsResponse, error) {
-	list, err := h.kernel.Proposals.Decided(ctx)
+func (h *evidenceHandler) ExportDecisions(ctx context.Context, req *mandatev1.ExportDecisionsRequest) (*mandatev1.ExportDecisionsResponse, error) {
+	list, verdicts, err := h.kernel.Proposals.DecidedWithVerdicts(ctx, req.GetIncludeDryRuns())
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
 	var out strings.Builder
-	if err := proposals.WriteDecisions(&out, list); err != nil {
+	if err := proposals.WriteDecisions(&out, list, verdicts); err != nil {
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.ExportDecisionsResponse{Jsonl: out.String()}, nil

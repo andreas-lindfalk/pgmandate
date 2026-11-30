@@ -33,7 +33,7 @@ func TestExplainRefusedNamesTheCode(t *testing.T) {
 	reason := proposals.SkipRefused + "permission_denied"
 	require.Equal(t, "the database refused to carry it out under its own rules (permission_denied), so a person must look at it", explain(reason))
 
-	view := proposalView(proposals.Proposal{Status: proposals.StatusPending}, reason, nil)
+	view := proposalView(proposals.Proposal{Status: proposals.StatusPending}, reason, nil, nil)
 	require.Equal(t, reason, view.Skipped)
 	require.Equal(t, "waits for a person: the database refused to carry it out under its own rules (permission_denied), so a person must look at it", view.Outcome)
 	require.Equal(t, pendingNext, view.Next)
@@ -42,18 +42,54 @@ func TestExplainRefusedNamesTheCode(t *testing.T) {
 // A pending proposal past its deadline that the sweep has not reached yet
 // shows as expired, live or dry run: nobody can decide it any more.
 func TestPastDeadlineShowsAsExpired(t *testing.T) {
-	live := proposalView(proposals.Proposal{Status: proposals.StatusPending, PastDeadline: true}, mandates.SkipNoMandate, nil)
+	live := proposalView(proposals.Proposal{Status: proposals.StatusPending, PastDeadline: true}, mandates.SkipNoMandate, nil, nil)
 	require.Equal(t, proposals.StatusExpired, live.Status)
 	require.Contains(t, live.Outcome, "expired: nobody decided it before ")
 	require.Empty(t, live.Skipped, "an expired proposal no longer waits for a person")
 
-	dry := proposalView(proposals.Proposal{Status: proposals.StatusPending, PastDeadline: true, DryRun: true}, mandates.SkipNoMandate, nil)
+	dry := proposalView(proposals.Proposal{Status: proposals.StatusPending, PastDeadline: true, DryRun: true}, mandates.SkipNoMandate, nil, nil)
 	require.Equal(t, proposals.StatusExpired, dry.Status)
 	require.Contains(t, dry.Outcome, "dry run: nobody looked at it before ")
 	require.Empty(t, dry.Skipped)
 	require.Equal(t, dryRunReadNext, dry.Next)
 
-	fresh := proposalView(proposals.Proposal{Status: proposals.StatusPending}, "", nil)
+	fresh := proposalView(proposals.Proposal{Status: proposals.StatusPending}, "", nil, nil)
 	require.Equal(t, proposals.StatusPending, fresh.Status)
 	require.Equal(t, "waits for a person", fresh.Outcome)
+}
+
+// A person's reason reaches the agent: on a live rejection, and on a dry
+// run with what they would have done.
+func TestTheAgentReadsAPersonsVerdict(t *testing.T) {
+	rejected := proposalView(proposals.Proposal{Status: proposals.StatusRejected}, "", nil,
+		&proposals.Verdict{Verdict: proposals.VerdictReject, Reason: "wrong_amount"})
+	require.Equal(t, "wrong_amount", rejected.GetReason())
+	require.Empty(t, rejected.GetVerdict(), "a live proposal's verdict is its status")
+	require.Equal(t, "rejected by a person, for this reason: wrong_amount", rejected.GetOutcome())
+	require.Contains(t, rejected.GetNext(), "Read the reason and the note")
+
+	plain := proposalView(proposals.Proposal{Status: proposals.StatusRejected}, "", nil, &proposals.Verdict{Verdict: proposals.VerdictReject})
+	require.Empty(t, plain.GetReason())
+	require.Equal(t, "rejected by a person", plain.GetOutcome())
+
+	allowed := proposalView(proposals.Proposal{Status: proposals.StatusWouldAllow, DryRun: true}, "", nil,
+		&proposals.Verdict{Verdict: proposals.VerdictReject, Reason: "against_policy"})
+	require.Equal(t, "reject", allowed.GetVerdict())
+	require.Equal(t, "against_policy", allowed.GetReason())
+	require.Equal(t, "dry run: a mandate would have allowed it without a person, and a person would have rejected it, for this reason: against_policy; nothing was carried out", allowed.GetOutcome())
+	require.Equal(t, dryRunReadNext, allowed.GetNext(), "a verdict never tells a dry run's agent to act")
+
+	set := proposalView(proposals.Proposal{Status: proposals.StatusDismissed, DryRun: true}, "", nil,
+		&proposals.Verdict{Verdict: proposals.VerdictEdit, Reason: "wrong_amount"})
+	require.Equal(t, "dry run: a person would have approved it with changes, for this reason: wrong_amount; nothing was carried out", set.GetOutcome())
+	approved := proposalView(proposals.Proposal{Status: proposals.StatusDismissed, DryRun: true}, "", nil, &proposals.Verdict{Verdict: proposals.VerdictApprove})
+	require.Equal(t, "dry run: a person would have approved it; nothing was carried out", approved.GetOutcome())
+	require.Empty(t, approved.GetReason())
+
+	none := proposalView(proposals.Proposal{Status: proposals.StatusDismissed, DryRun: true}, "", nil, nil)
+	require.Equal(t, "dry run: a person looked at it and set it aside; nothing was carried out", none.GetOutcome())
+	require.Empty(t, none.GetVerdict())
+	for _, verdict := range []string{proposals.VerdictApprove, proposals.VerdictEdit, proposals.VerdictReject} {
+		require.NotEmpty(t, wouldHave[verdict], verdict)
+	}
 }

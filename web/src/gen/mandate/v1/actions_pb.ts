@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/actions.proto.
  */
 export const file_mandate_v1_actions: GenFile = /*@__PURE__*/
-  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEikwMKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDIi0KEkxpc3RBY3Rpb25zUmVxdWVzdBIXCg9pbmNsdWRlX3JlbW92ZWQYASABKAgiOgoTTGlzdEFjdGlvbnNSZXNwb25zZRIjCgdhY3Rpb25zGAEgAygLMhIubWFuZGF0ZS52MS5BY3Rpb24i3AEKE0RlZmluZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgDEhMKC21heV9leGVjdXRlGAUgASgIEhMKC3NjaGVtYV9qc29uGAYgASgJEhEKCWNvbm5lY3RvchgHIAEoCRIVCg1jb25uZWN0b3JfdXJsGAggASgJEhIKCmRlcGFydG1lbnQYCiABKAkSFwoPZGVsaXZlcl9zZWNvbmRzGAsgASgDIjoKFERlZmluZUFjdGlvblJlc3BvbnNlEiIKBmFjdGlvbhgBIAEoCzISLm1hbmRhdGUudjEuQWN0aW9uIiIKE1JlbW92ZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJIhYKFFJlbW92ZUFjdGlvblJlc3BvbnNlMoUCCg1BY3Rpb25TZXJ2aWNlEk4KC0xpc3RBY3Rpb25zEh4ubWFuZGF0ZS52MS5MaXN0QWN0aW9uc1JlcXVlc3QaHy5tYW5kYXRlLnYxLkxpc3RBY3Rpb25zUmVzcG9uc2USUQoMRGVmaW5lQWN0aW9uEh8ubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXF1ZXN0GiAubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXNwb25zZRJRCgxSZW1vdmVBY3Rpb24SHy5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlcXVlc3QaIC5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEitgMKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDEiEKBmZpZWxkcxgRIAMoCzIRLm1hbmRhdGUudjEuRmllbGQiMgoFRmllbGQSDAoEcGF0aBgBIAEoCRINCgVsYWJlbBgCIAEoCRIMCgRsaW5rGAMgASgJIi0KEkxpc3RBY3Rpb25zUmVxdWVzdBIXCg9pbmNsdWRlX3JlbW92ZWQYASABKAgiOgoTTGlzdEFjdGlvbnNSZXNwb25zZRIjCgdhY3Rpb25zGAEgAygLMhIubWFuZGF0ZS52MS5BY3Rpb24i/wEKE0RlZmluZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgDEhMKC21heV9leGVjdXRlGAUgASgIEhMKC3NjaGVtYV9qc29uGAYgASgJEhEKCWNvbm5lY3RvchgHIAEoCRIVCg1jb25uZWN0b3JfdXJsGAggASgJEhIKCmRlcGFydG1lbnQYCiABKAkSFwoPZGVsaXZlcl9zZWNvbmRzGAsgASgDEiEKBmZpZWxkcxgMIAMoCzIRLm1hbmRhdGUudjEuRmllbGQiOgoURGVmaW5lQWN0aW9uUmVzcG9uc2USIgoGYWN0aW9uGAEgASgLMhIubWFuZGF0ZS52MS5BY3Rpb24iIgoTUmVtb3ZlQWN0aW9uUmVxdWVzdBILCgNrZXkYASABKAkiFgoUUmVtb3ZlQWN0aW9uUmVzcG9uc2UyhQIKDUFjdGlvblNlcnZpY2USTgoLTGlzdEFjdGlvbnMSHi5tYW5kYXRlLnYxLkxpc3RBY3Rpb25zUmVxdWVzdBofLm1hbmRhdGUudjEuTGlzdEFjdGlvbnNSZXNwb25zZRJRCgxEZWZpbmVBY3Rpb24SHy5tYW5kYXRlLnYxLkRlZmluZUFjdGlvblJlcXVlc3QaIC5tYW5kYXRlLnYxLkRlZmluZUFjdGlvblJlc3BvbnNlElEKDFJlbW92ZUFjdGlvbhIfLm1hbmRhdGUudjEuUmVtb3ZlQWN0aW9uUmVxdWVzdBogLm1hbmRhdGUudjEuUmVtb3ZlQWN0aW9uUmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Action
@@ -114,6 +114,13 @@ export type Action = Message<"mandate.v1.Action"> & {
    * @generated from field: int64 deliver_seconds = 16;
    */
   deliverSeconds: bigint;
+
+  /**
+   * What a reviewer is shown of a proposal's payload.
+   *
+   * @generated from field: repeated mandate.v1.Field fields = 17;
+   */
+  fields: Field[];
 };
 
 /**
@@ -122,6 +129,44 @@ export type Action = Message<"mandate.v1.Action"> & {
  */
 export const ActionSchema: GenMessage<Action> = /*@__PURE__*/
   messageDesc(file_mandate_v1_actions, 0);
+
+/**
+ * A value of the payload a reviewer is shown: where it is, what a person
+ * calls it, and where they look it up. Nothing that decides reads it.
+ *
+ * @generated from message mandate.v1.Field
+ */
+export type Field = Message<"mandate.v1.Field"> & {
+  /**
+   * Dotted keys into the payload, such as order.id.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * At most 80 characters.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * Optional: an http(s) URL with one {value}, in its path or its query,
+   * after the host, such as https://shop.example/orders/{value}. The value
+   * fills one encoded part; it never chooses where the link goes.
+   *
+   * @generated from field: string link = 3;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message mandate.v1.Field.
+ * Use `create(FieldSchema)` to create a new message.
+ */
+export const FieldSchema: GenMessage<Field> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_actions, 1);
 
 /**
  * @generated from message mandate.v1.ListActionsRequest
@@ -138,7 +183,7 @@ export type ListActionsRequest = Message<"mandate.v1.ListActionsRequest"> & {
  * Use `create(ListActionsRequestSchema)` to create a new message.
  */
 export const ListActionsRequestSchema: GenMessage<ListActionsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 1);
+  messageDesc(file_mandate_v1_actions, 2);
 
 /**
  * @generated from message mandate.v1.ListActionsResponse
@@ -155,7 +200,7 @@ export type ListActionsResponse = Message<"mandate.v1.ListActionsResponse"> & {
  * Use `create(ListActionsResponseSchema)` to create a new message.
  */
 export const ListActionsResponseSchema: GenMessage<ListActionsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 2);
+  messageDesc(file_mandate_v1_actions, 3);
 
 /**
  * @generated from message mandate.v1.DefineActionRequest
@@ -218,6 +263,14 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
    * @generated from field: int64 deliver_seconds = 11;
    */
   deliverSeconds: bigint;
+
+  /**
+   * The fields a reviewer is shown, at most 50, paths unique. They replace
+   * the action's; none clears them.
+   *
+   * @generated from field: repeated mandate.v1.Field fields = 12;
+   */
+  fields: Field[];
 };
 
 /**
@@ -225,7 +278,7 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
  * Use `create(DefineActionRequestSchema)` to create a new message.
  */
 export const DefineActionRequestSchema: GenMessage<DefineActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 3);
+  messageDesc(file_mandate_v1_actions, 4);
 
 /**
  * @generated from message mandate.v1.DefineActionResponse
@@ -242,7 +295,7 @@ export type DefineActionResponse = Message<"mandate.v1.DefineActionResponse"> & 
  * Use `create(DefineActionResponseSchema)` to create a new message.
  */
 export const DefineActionResponseSchema: GenMessage<DefineActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 4);
+  messageDesc(file_mandate_v1_actions, 5);
 
 /**
  * @generated from message mandate.v1.RemoveActionRequest
@@ -259,7 +312,7 @@ export type RemoveActionRequest = Message<"mandate.v1.RemoveActionRequest"> & {
  * Use `create(RemoveActionRequestSchema)` to create a new message.
  */
 export const RemoveActionRequestSchema: GenMessage<RemoveActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 5);
+  messageDesc(file_mandate_v1_actions, 6);
 
 /**
  * @generated from message mandate.v1.RemoveActionResponse
@@ -272,7 +325,7 @@ export type RemoveActionResponse = Message<"mandate.v1.RemoveActionResponse"> & 
  * Use `create(RemoveActionResponseSchema)` to create a new message.
  */
 export const RemoveActionResponseSchema: GenMessage<RemoveActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 6);
+  messageDesc(file_mandate_v1_actions, 7);
 
 /**
  * @generated from service mandate.v1.ActionService

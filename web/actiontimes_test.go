@@ -35,8 +35,8 @@ func TestDefineActionNeverSendsAnEmptyTimeAsZero(t *testing.T) {
 
 	require.Regexp(t, `<Input id="action-wait" type="number" required `, dialog)
 	require.Regexp(t, `<Input id="action-deliver" type="number" required `, dialog)
-	require.Contains(t, dialog, "if (schemaError || timesProblem) return;", "a submit with a problem time sends nothing")
-	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
+	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem) return;", "a submit with a problem time sends nothing")
+	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
 	require.Contains(t, dialog, `aria-describedby={timesProblem ? "action-times-problem" : undefined}`)
 	require.Regexp(t, `\{timesProblem \? \(\s*<p id="action-times-problem"[^>]*>\s*\{timesProblem\}`, dialog, "the reason is said beside the fields")
 }

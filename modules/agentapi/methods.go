@@ -285,6 +285,10 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 		if err != nil {
 			return nil, err
 		}
+		verdicts, err := s.host.ProposalsService().VerdictsOf(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
 		resp := &agentv1.ListProposalsResponse{Proposals: make([]*agentv1.Proposal, 0, len(list))}
 		for _, p := range list {
 			reason := reasons[p.Id]
@@ -292,7 +296,11 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 			if found, ok := delivered[p.Id]; ok {
 				d = &found
 			}
-			resp.Proposals = append(resp.Proposals, proposalView(p, reason, d))
+			var v *proposals.Verdict
+			if found, ok := verdicts[p.Id]; ok {
+				v = &found
+			}
+			resp.Proposals = append(resp.Proposals, proposalView(p, reason, d, v))
 		}
 		return resp, nil
 	})
@@ -308,7 +316,7 @@ func (s *Service) WithdrawProposal(ctx context.Context, req *agentv1.WithdrawPro
 		if err != nil {
 			return nil, err
 		}
-		return &agentv1.WithdrawProposalResponse{Proposal: proposalView(p, "", nil)}, nil
+		return &agentv1.WithdrawProposalResponse{Proposal: proposalView(p, "", nil, nil)}, nil
 	})
 }
 
@@ -355,7 +363,17 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 				}
 				reason = proposals.WaitReason(action, found, p)
 			}
-			view := proposalView(p, reason, delivery)
+			var verdict *proposals.Verdict
+			if p.Status != proposals.StatusPending {
+				verdicts, err := service.VerdictsOf(ctx, []uuid.UUID{id})
+				if err != nil {
+					return nil, err
+				}
+				if found, ok := verdicts[id]; ok {
+					verdict = &found
+				}
+			}
+			view := proposalView(p, reason, delivery, verdict)
 			if p.Status == proposals.StatusPending && !p.PastDeadline && reason == mandates.SkipConditionUnmet {
 				if view.Unmet, err = s.host.Unmet(ctx, p.AgentId, p.Action, p.Risk, p.Payload); err != nil {
 					return nil, err

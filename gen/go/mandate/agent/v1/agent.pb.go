@@ -1106,7 +1106,15 @@ type Proposal struct {
 	// Made while the agent was in dry run. pgmandate carries nothing of it
 	// out: act with your own credential only when this is true. Always
 	// there, false included.
-	DryRun        *bool `protobuf:"varint,21,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
+	DryRun *bool `protobuf:"varint,21,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
+	// Why a person rejected it, or on a dry run why they would have edited
+	// or rejected it: one of wrong_facts, wrong_amount, wrong_action,
+	// against_policy, needs_info, duplicate or other. Empty when they gave
+	// none. Reasons may be added.
+	Reason string `protobuf:"bytes,22,opt,name=reason,proto3" json:"reason,omitempty"`
+	// On a dry run, what a person would have done: approve, edit or reject.
+	// Empty until one says.
+	Verdict       string `protobuf:"bytes,23,opt,name=verdict,proto3" json:"verdict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1286,6 +1294,20 @@ func (x *Proposal) GetDryRun() bool {
 		return *x.DryRun
 	}
 	return false
+}
+
+func (x *Proposal) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *Proposal) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
 }
 
 type ExecutionBasis struct {
@@ -1665,7 +1687,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"proposalId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"R\n" +
 	"\x18WithdrawProposalResponse\x126\n" +
-	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xd7\x05\n" +
+	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\x89\x06\n" +
 	"\bProposal\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x16\n" +
@@ -1692,7 +1714,9 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\vresult_json\x18\x13 \x01(\tR\n" +
 	"resultJson\x12!\n" +
 	"\frefusal_json\x18\x14 \x01(\tR\vrefusalJson\x12\x1c\n" +
-	"\adry_run\x18\x15 \x01(\bH\x00R\x06dryRun\x88\x01\x01B\n" +
+	"\adry_run\x18\x15 \x01(\bH\x00R\x06dryRun\x88\x01\x01\x12\x16\n" +
+	"\x06reason\x18\x16 \x01(\tR\x06reason\x12\x18\n" +
+	"\averdict\x18\x17 \x01(\tR\averdictB\n" +
 	"\n" +
 	"\b_dry_run\"\xbb\x01\n" +
 	"\x0eExecutionBasis\x12\x1d\n" +

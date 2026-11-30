@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/proposals.proto.
  */
 export const file_mandate_v1_proposals: GenFile = /*@__PURE__*/
-  fileDesc("ChptYW5kYXRlL3YxL3Byb3Bvc2Fscy5wcm90bxIKbWFuZGF0ZS52MSKCAQoORXhlY3V0aW9uQmFzaXMSEgoKbWFuZGF0ZV9pZBgBIAEoCRISCgpwb2xpY3lfcmVmGAIgASgJEhAKCG1heF9yaXNrGAMgASgJEiMKB2J1ZGdldHMYBCADKAsyEi5tYW5kYXRlLnYxLkJ1ZGdldBIRCgljb25kaXRpb24YByABKAkiNAoGQnVkZ2V0EgwKBGtpbmQYASABKAkSDQoFbGltaXQYAiABKAMSDQoFc3BlbnQYAyABKAMijAMKCERlbGl2ZXJ5EgoKAmlkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIQCghhdHRlbXB0cxgDIAEoBRILCgN1cmwYBCABKAkSEgoKbGFzdF9lcnJvchgFIAEoCRIvCgtmaW5pc2hlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbm90X2FmdGVyGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtyZXN1bHRfanNvbhgIIAEoCRIUCgxtYXhfYXR0ZW1wdHMYCSABKAUSFwoPYXR0ZW1wdHNfdW5zZW50GAogASgFEhAKCGF1ZGllbmNlGAsgASgJEjUKEXNlbmRfYWdhaW5fYmVmb3JlGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxzZXR0bGVfYWZ0ZXIYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNldHRsZWRfYnkYDiABKAkiMQoVU2V0dGxlRGVsaXZlcnlSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBGRvbmUYAiABKAgiQAoWU2V0dGxlRGVsaXZlcnlSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiJgoYUmVkZWxpdmVyUHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJIkMKGVJlZGVsaXZlclByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsIrMFCghQcm9wb3NhbBIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRISCgphZ2VudF9uYW1lGAMgASgJEg4KBnJ1bl9pZBgEIAEoCRIOCgZhY3Rpb24YBSABKAkSDAoEcmlzaxgGIAEoCRINCgV0aXRsZRgHIAEoCRIUCgxwYXlsb2FkX2pzb24YCCABKAkSLgoKZXhwaXJlc19hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZmxhZ3MYCiADKAkSDgoGc3RhdHVzGAsgASgJEg4KBmVkaXRlZBgMIAEoCBISCgpkZWNpZGVkX2J5GA0gASgJEi4KCmRlY2lkZWRfYXQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhUKDWRlY2lzaW9uX25vdGUYDyABKAkSLgoKY3JlYXRlZF9hdBgQIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoPZXhlY3V0aW9uX2Jhc2lzGBEgASgLMhoubWFuZGF0ZS52MS5FeGVjdXRpb25CYXNpcxITCgtza2lwX3JlYXNvbhgSIAEoCRImCghkZWxpdmVyeRgTIAEoCzIULm1hbmRhdGUudjEuRGVsaXZlcnkSHQoVcHJvcG9zZWRfcGF5bG9hZF9qc29uGBQgASgJEhUKDWFwcHJvdmFsX3Jpc2sYFSABKAkSEQoJcmF0aW9uYWxlGBYgASgJEiYKCGV2aWRlbmNlGBcgAygLMhQubWFuZGF0ZS52MS5FdmlkZW5jZRIqCgpwcm92ZW5hbmNlGBggASgLMhYubWFuZGF0ZS52MS5Qcm92ZW5hbmNlEhgKEHVubWV0X2NvbmRpdGlvbnMYGSADKAkSDwoHZHJ5X3J1bhgaIAEoCCI4CghFdmlkZW5jZRIOCgZzb3VyY2UYASABKAkSCwoDcmVmGAIgASgJEg8KB3N1bW1hcnkYAyABKAkiWgoKUHJvdmVuYW5jZRIOCgZjbGllbnQYASABKAkSFgoOY2xpZW50X3ZlcnNpb24YAiABKAkSDQoFbW9kZWwYAyABKAkSFQoNYWdlbnRfdmVyc2lvbhgEIAEoCSJtChRMaXN0UHJvcG9zYWxzUmVxdWVzdBIOCgZzdGF0dXMYASABKAkSDQoFbGltaXQYAiABKAUSFAoMb2xkZXN0X2ZpcnN0GAMgASgIEhQKB2RyeV9ydW4YBCABKAhIAIgBAUIKCghfZHJ5X3J1biJPChVMaXN0UHJvcG9zYWxzUmVzcG9uc2USJwoJcHJvcG9zYWxzGAEgAygLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbBINCgV0b3RhbBgCIAEoAyIgChJHZXRQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkiYQoTR2V0UHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwSIgoHaGlzdG9yeRgCIAMoCzIRLm1hbmRhdGUudjEuRXZlbnQiaAoWQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxwYXlsb2FkX2pzb24YAyABKAkSDwoHY29uZmlybRgEIAEoCBIMCgRub3RlGAUgASgJIkEKF0FwcHJvdmVQcm9wb3NhbFJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbCIxChVSZWplY3RQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbm90ZRgCIAEoCSJAChZSZWplY3RQcm9wb3NhbFJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbCIyChZEaXNtaXNzUHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5vdGUYAiABKAkiQQoXRGlzbWlzc1Byb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsMoMFCg9Qcm9wb3NhbFNlcnZpY2USVAoNTGlzdFByb3Bvc2FscxIgLm1hbmRhdGUudjEuTGlzdFByb3Bvc2Fsc1JlcXVlc3QaIS5tYW5kYXRlLnYxLkxpc3RQcm9wb3NhbHNSZXNwb25zZRJOCgtHZXRQcm9wb3NhbBIeLm1hbmRhdGUudjEuR2V0UHJvcG9zYWxSZXF1ZXN0Gh8ubWFuZGF0ZS52MS5HZXRQcm9wb3NhbFJlc3BvbnNlEloKD0FwcHJvdmVQcm9wb3NhbBIiLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBojLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVzcG9uc2USVwoOUmVqZWN0UHJvcG9zYWwSIS5tYW5kYXRlLnYxLlJlamVjdFByb3Bvc2FsUmVxdWVzdBoiLm1hbmRhdGUudjEuUmVqZWN0UHJvcG9zYWxSZXNwb25zZRJaCg9EaXNtaXNzUHJvcG9zYWwSIi5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlcXVlc3QaIy5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlc3BvbnNlEmAKEVJlZGVsaXZlclByb3Bvc2FsEiQubWFuZGF0ZS52MS5SZWRlbGl2ZXJQcm9wb3NhbFJlcXVlc3QaJS5tYW5kYXRlLnYxLlJlZGVsaXZlclByb3Bvc2FsUmVzcG9uc2USVwoOU2V0dGxlRGVsaXZlcnkSIS5tYW5kYXRlLnYxLlNldHRsZURlbGl2ZXJ5UmVxdWVzdBoiLm1hbmRhdGUudjEuU2V0dGxlRGVsaXZlcnlSZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_mandate_v1_evidence]);
+  fileDesc("ChptYW5kYXRlL3YxL3Byb3Bvc2Fscy5wcm90bxIKbWFuZGF0ZS52MSKCAQoORXhlY3V0aW9uQmFzaXMSEgoKbWFuZGF0ZV9pZBgBIAEoCRISCgpwb2xpY3lfcmVmGAIgASgJEhAKCG1heF9yaXNrGAMgASgJEiMKB2J1ZGdldHMYBCADKAsyEi5tYW5kYXRlLnYxLkJ1ZGdldBIRCgljb25kaXRpb24YByABKAkiNAoGQnVkZ2V0EgwKBGtpbmQYASABKAkSDQoFbGltaXQYAiABKAMSDQoFc3BlbnQYAyABKAMijAMKCERlbGl2ZXJ5EgoKAmlkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIQCghhdHRlbXB0cxgDIAEoBRILCgN1cmwYBCABKAkSEgoKbGFzdF9lcnJvchgFIAEoCRIvCgtmaW5pc2hlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbm90X2FmdGVyGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtyZXN1bHRfanNvbhgIIAEoCRIUCgxtYXhfYXR0ZW1wdHMYCSABKAUSFwoPYXR0ZW1wdHNfdW5zZW50GAogASgFEhAKCGF1ZGllbmNlGAsgASgJEjUKEXNlbmRfYWdhaW5fYmVmb3JlGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxzZXR0bGVfYWZ0ZXIYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNldHRsZWRfYnkYDiABKAkiMQoVU2V0dGxlRGVsaXZlcnlSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBGRvbmUYAiABKAgiQAoWU2V0dGxlRGVsaXZlcnlSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiJgoYUmVkZWxpdmVyUHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJIkMKGVJlZGVsaXZlclByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsIoEGCghQcm9wb3NhbBIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRISCgphZ2VudF9uYW1lGAMgASgJEg4KBnJ1bl9pZBgEIAEoCRIOCgZhY3Rpb24YBSABKAkSDAoEcmlzaxgGIAEoCRINCgV0aXRsZRgHIAEoCRIUCgxwYXlsb2FkX2pzb24YCCABKAkSLgoKZXhwaXJlc19hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZmxhZ3MYCiADKAkSDgoGc3RhdHVzGAsgASgJEg4KBmVkaXRlZBgMIAEoCBISCgpkZWNpZGVkX2J5GA0gASgJEi4KCmRlY2lkZWRfYXQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhUKDWRlY2lzaW9uX25vdGUYDyABKAkSLgoKY3JlYXRlZF9hdBgQIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoPZXhlY3V0aW9uX2Jhc2lzGBEgASgLMhoubWFuZGF0ZS52MS5FeGVjdXRpb25CYXNpcxITCgtza2lwX3JlYXNvbhgSIAEoCRImCghkZWxpdmVyeRgTIAEoCzIULm1hbmRhdGUudjEuRGVsaXZlcnkSHQoVcHJvcG9zZWRfcGF5bG9hZF9qc29uGBQgASgJEhUKDWFwcHJvdmFsX3Jpc2sYFSABKAkSEQoJcmF0aW9uYWxlGBYgASgJEiYKCGV2aWRlbmNlGBcgAygLMhQubWFuZGF0ZS52MS5FdmlkZW5jZRIqCgpwcm92ZW5hbmNlGBggASgLMhYubWFuZGF0ZS52MS5Qcm92ZW5hbmNlEhgKEHVubWV0X2NvbmRpdGlvbnMYGSADKAkSDwoHZHJ5X3J1bhgaIAEoCBImCgZmaWVsZHMYGyADKAsyFi5tYW5kYXRlLnYxLlNob3duRmllbGQSJAoHdmVyZGljdBgcIAEoCzITLm1hbmRhdGUudjEuVmVyZGljdCJGCgpTaG93bkZpZWxkEgwKBHBhdGgYASABKAkSDQoFbGFiZWwYAiABKAkSDQoFdmFsdWUYAyABKAkSDAoEbGluaxgEIAEoCSJ8CgdWZXJkaWN0Eg8KB3ZlcmRpY3QYASABKAkSDgoGcmVhc29uGAIgASgJEgwKBG5vdGUYAyABKAkSEgoKZGVjaWRlZF9ieRgEIAEoCRIuCgpkZWNpZGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI4CghFdmlkZW5jZRIOCgZzb3VyY2UYASABKAkSCwoDcmVmGAIgASgJEg8KB3N1bW1hcnkYAyABKAkiWgoKUHJvdmVuYW5jZRIOCgZjbGllbnQYASABKAkSFgoOY2xpZW50X3ZlcnNpb24YAiABKAkSDQoFbW9kZWwYAyABKAkSFQoNYWdlbnRfdmVyc2lvbhgEIAEoCSJtChRMaXN0UHJvcG9zYWxzUmVxdWVzdBIOCgZzdGF0dXMYASABKAkSDQoFbGltaXQYAiABKAUSFAoMb2xkZXN0X2ZpcnN0GAMgASgIEhQKB2RyeV9ydW4YBCABKAhIAIgBAUIKCghfZHJ5X3J1biJPChVMaXN0UHJvcG9zYWxzUmVzcG9uc2USJwoJcHJvcG9zYWxzGAEgAygLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbBINCgV0b3RhbBgCIAEoAyIgChJHZXRQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkiYQoTR2V0UHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwSIgoHaGlzdG9yeRgCIAMoCzIRLm1hbmRhdGUudjEuRXZlbnQieAoWQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxwYXlsb2FkX2pzb24YAyABKAkSDwoHY29uZmlybRgEIAEoCBIMCgRub3RlGAUgASgJEg4KBnJlYXNvbhgGIAEoCSJBChdBcHByb3ZlUHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiQQoVUmVqZWN0UHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5vdGUYAiABKAkSDgoGcmVhc29uGAMgASgJIkAKFlJlamVjdFByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsIjIKFkRpc21pc3NQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbm90ZRgCIAEoCSJBChdEaXNtaXNzUHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiUQoUUmVjb3JkVmVyZGljdFJlcXVlc3QSCgoCaWQYASABKAkSDwoHdmVyZGljdBgCIAEoCRIOCgZyZWFzb24YAyABKAkSDAoEbm90ZRgEIAEoCSI/ChVSZWNvcmRWZXJkaWN0UmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsMtkFCg9Qcm9wb3NhbFNlcnZpY2USVAoNTGlzdFByb3Bvc2FscxIgLm1hbmRhdGUudjEuTGlzdFByb3Bvc2Fsc1JlcXVlc3QaIS5tYW5kYXRlLnYxLkxpc3RQcm9wb3NhbHNSZXNwb25zZRJOCgtHZXRQcm9wb3NhbBIeLm1hbmRhdGUudjEuR2V0UHJvcG9zYWxSZXF1ZXN0Gh8ubWFuZGF0ZS52MS5HZXRQcm9wb3NhbFJlc3BvbnNlEloKD0FwcHJvdmVQcm9wb3NhbBIiLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBojLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVzcG9uc2USVwoOUmVqZWN0UHJvcG9zYWwSIS5tYW5kYXRlLnYxLlJlamVjdFByb3Bvc2FsUmVxdWVzdBoiLm1hbmRhdGUudjEuUmVqZWN0UHJvcG9zYWxSZXNwb25zZRJaCg9EaXNtaXNzUHJvcG9zYWwSIi5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlcXVlc3QaIy5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlc3BvbnNlElQKDVJlY29yZFZlcmRpY3QSIC5tYW5kYXRlLnYxLlJlY29yZFZlcmRpY3RSZXF1ZXN0GiEubWFuZGF0ZS52MS5SZWNvcmRWZXJkaWN0UmVzcG9uc2USYAoRUmVkZWxpdmVyUHJvcG9zYWwSJC5tYW5kYXRlLnYxLlJlZGVsaXZlclByb3Bvc2FsUmVxdWVzdBolLm1hbmRhdGUudjEuUmVkZWxpdmVyUHJvcG9zYWxSZXNwb25zZRJXCg5TZXR0bGVEZWxpdmVyeRIhLm1hbmRhdGUudjEuU2V0dGxlRGVsaXZlcnlSZXF1ZXN0GiIubWFuZGF0ZS52MS5TZXR0bGVEZWxpdmVyeVJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_mandate_v1_evidence]);
 
 /**
  * @generated from message mandate.v1.ExecutionBasis
@@ -425,6 +425,22 @@ export type Proposal = Message<"mandate.v1.Proposal"> & {
    * @generated from field: bool dry_run = 26;
    */
   dryRun: boolean;
+
+  /**
+   * The action's fields, read from the payload, in the owner's order. A
+   * field the payload does not have is left out.
+   *
+   * @generated from field: repeated mandate.v1.ShownField fields = 27;
+   */
+  fields: ShownField[];
+
+  /**
+   * A person's view of it: their decision, or on a dry run what they would
+   * have done. Unset when there is none.
+   *
+   * @generated from field: mandate.v1.Verdict verdict = 28;
+   */
+  verdict?: Verdict | undefined;
 };
 
 /**
@@ -433,6 +449,93 @@ export type Proposal = Message<"mandate.v1.Proposal"> & {
  */
 export const ProposalSchema: GenMessage<Proposal> = /*@__PURE__*/
   messageDesc(file_mandate_v1_proposals, 7);
+
+/**
+ * A field of the action, as it reads on this proposal.
+ *
+ * @generated from message mandate.v1.ShownField
+ */
+export type ShownField = Message<"mandate.v1.ShownField"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * A string as it is, a number as written, anything else as compact JSON.
+   *
+   * @generated from field: string value = 3;
+   */
+  value: string;
+
+  /**
+   * The field's link filled with the value; empty when it has none, or the
+   * value is not a string or a number.
+   *
+   * @generated from field: string link = 4;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message mandate.v1.ShownField.
+ * Use `create(ShownFieldSchema)` to create a new message.
+ */
+export const ShownFieldSchema: GenMessage<ShownField> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_proposals, 8);
+
+/**
+ * A person's view of a proposal, never changed.
+ *
+ * @generated from message mandate.v1.Verdict
+ */
+export type Verdict = Message<"mandate.v1.Verdict"> & {
+  /**
+   * approve, edit (approve, with changes) or reject.
+   *
+   * @generated from field: string verdict = 1;
+   */
+  verdict: string;
+
+  /**
+   * For an edit or a rejection, one of wrong_facts, wrong_amount,
+   * wrong_action, against_policy, needs_info, duplicate or other. Always
+   * there for a dry run's edit or rejection; may be empty for a live
+   * rejection. Reasons may be added.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * A dry run's note. A live decision's note is the proposal's.
+   *
+   * @generated from field: string note = 3;
+   */
+  note: string;
+
+  /**
+   * @generated from field: string decided_by = 4;
+   */
+  decidedBy: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp decided_at = 5;
+   */
+  decidedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.Verdict.
+ * Use `create(VerdictSchema)` to create a new message.
+ */
+export const VerdictSchema: GenMessage<Verdict> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_proposals, 9);
 
 /**
  * One thing the agent says it looked at. A claim for a person to check.
@@ -461,7 +564,7 @@ export type Evidence = Message<"mandate.v1.Evidence"> & {
  * Use `create(EvidenceSchema)` to create a new message.
  */
 export const EvidenceSchema: GenMessage<Evidence> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 8);
+  messageDesc(file_mandate_v1_proposals, 10);
 
 /**
  * Who wrote a proposal: the MCP client as it introduced itself, and the
@@ -496,7 +599,7 @@ export type Provenance = Message<"mandate.v1.Provenance"> & {
  * Use `create(ProvenanceSchema)` to create a new message.
  */
 export const ProvenanceSchema: GenMessage<Provenance> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 9);
+  messageDesc(file_mandate_v1_proposals, 11);
 
 /**
  * @generated from message mandate.v1.ListProposalsRequest
@@ -537,7 +640,7 @@ export type ListProposalsRequest = Message<"mandate.v1.ListProposalsRequest"> & 
  * Use `create(ListProposalsRequestSchema)` to create a new message.
  */
 export const ListProposalsRequestSchema: GenMessage<ListProposalsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 10);
+  messageDesc(file_mandate_v1_proposals, 12);
 
 /**
  * @generated from message mandate.v1.ListProposalsResponse
@@ -561,7 +664,7 @@ export type ListProposalsResponse = Message<"mandate.v1.ListProposalsResponse"> 
  * Use `create(ListProposalsResponseSchema)` to create a new message.
  */
 export const ListProposalsResponseSchema: GenMessage<ListProposalsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 11);
+  messageDesc(file_mandate_v1_proposals, 13);
 
 /**
  * @generated from message mandate.v1.GetProposalRequest
@@ -578,7 +681,7 @@ export type GetProposalRequest = Message<"mandate.v1.GetProposalRequest"> & {
  * Use `create(GetProposalRequestSchema)` to create a new message.
  */
 export const GetProposalRequestSchema: GenMessage<GetProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 12);
+  messageDesc(file_mandate_v1_proposals, 14);
 
 /**
  * @generated from message mandate.v1.GetProposalResponse
@@ -600,7 +703,7 @@ export type GetProposalResponse = Message<"mandate.v1.GetProposalResponse"> & {
  * Use `create(GetProposalResponseSchema)` to create a new message.
  */
 export const GetProposalResponseSchema: GenMessage<GetProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 13);
+  messageDesc(file_mandate_v1_proposals, 15);
 
 /**
  * @generated from message mandate.v1.ApproveProposalRequest
@@ -632,6 +735,13 @@ export type ApproveProposalRequest = Message<"mandate.v1.ApproveProposalRequest"
    * @generated from field: string note = 5;
    */
   note: string;
+
+  /**
+   * Why it was edited, as for a verdict; only with an edit, empty for none.
+   *
+   * @generated from field: string reason = 6;
+   */
+  reason: string;
 };
 
 /**
@@ -639,7 +749,7 @@ export type ApproveProposalRequest = Message<"mandate.v1.ApproveProposalRequest"
  * Use `create(ApproveProposalRequestSchema)` to create a new message.
  */
 export const ApproveProposalRequestSchema: GenMessage<ApproveProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 14);
+  messageDesc(file_mandate_v1_proposals, 16);
 
 /**
  * @generated from message mandate.v1.ApproveProposalResponse
@@ -656,7 +766,7 @@ export type ApproveProposalResponse = Message<"mandate.v1.ApproveProposalRespons
  * Use `create(ApproveProposalResponseSchema)` to create a new message.
  */
 export const ApproveProposalResponseSchema: GenMessage<ApproveProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 15);
+  messageDesc(file_mandate_v1_proposals, 17);
 
 /**
  * @generated from message mandate.v1.RejectProposalRequest
@@ -671,6 +781,13 @@ export type RejectProposalRequest = Message<"mandate.v1.RejectProposalRequest"> 
    * @generated from field: string note = 2;
    */
   note: string;
+
+  /**
+   * Why, as for a verdict; empty for none.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
 };
 
 /**
@@ -678,7 +795,7 @@ export type RejectProposalRequest = Message<"mandate.v1.RejectProposalRequest"> 
  * Use `create(RejectProposalRequestSchema)` to create a new message.
  */
 export const RejectProposalRequestSchema: GenMessage<RejectProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 16);
+  messageDesc(file_mandate_v1_proposals, 18);
 
 /**
  * @generated from message mandate.v1.RejectProposalResponse
@@ -695,7 +812,7 @@ export type RejectProposalResponse = Message<"mandate.v1.RejectProposalResponse"
  * Use `create(RejectProposalResponseSchema)` to create a new message.
  */
 export const RejectProposalResponseSchema: GenMessage<RejectProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 17);
+  messageDesc(file_mandate_v1_proposals, 19);
 
 /**
  * @generated from message mandate.v1.DismissProposalRequest
@@ -717,7 +834,7 @@ export type DismissProposalRequest = Message<"mandate.v1.DismissProposalRequest"
  * Use `create(DismissProposalRequestSchema)` to create a new message.
  */
 export const DismissProposalRequestSchema: GenMessage<DismissProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 18);
+  messageDesc(file_mandate_v1_proposals, 20);
 
 /**
  * @generated from message mandate.v1.DismissProposalResponse
@@ -734,7 +851,60 @@ export type DismissProposalResponse = Message<"mandate.v1.DismissProposalRespons
  * Use `create(DismissProposalResponseSchema)` to create a new message.
  */
 export const DismissProposalResponseSchema: GenMessage<DismissProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 19);
+  messageDesc(file_mandate_v1_proposals, 21);
+
+/**
+ * @generated from message mandate.v1.RecordVerdictRequest
+ */
+export type RecordVerdictRequest = Message<"mandate.v1.RecordVerdictRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * approve, edit or reject.
+   *
+   * @generated from field: string verdict = 2;
+   */
+  verdict: string;
+
+  /**
+   * Required for an edit or a rejection, never for an approval.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: string note = 4;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message mandate.v1.RecordVerdictRequest.
+ * Use `create(RecordVerdictRequestSchema)` to create a new message.
+ */
+export const RecordVerdictRequestSchema: GenMessage<RecordVerdictRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_proposals, 22);
+
+/**
+ * @generated from message mandate.v1.RecordVerdictResponse
+ */
+export type RecordVerdictResponse = Message<"mandate.v1.RecordVerdictResponse"> & {
+  /**
+   * @generated from field: mandate.v1.Proposal proposal = 1;
+   */
+  proposal?: Proposal | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.RecordVerdictResponse.
+ * Use `create(RecordVerdictResponseSchema)` to create a new message.
+ */
+export const RecordVerdictResponseSchema: GenMessage<RecordVerdictResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_proposals, 23);
 
 /**
  * @generated from service mandate.v1.ProposalService
@@ -782,6 +952,19 @@ export const ProposalService: GenService<{
     methodKind: "unary";
     input: typeof DismissProposalRequestSchema;
     output: typeof DismissProposalResponseSchema;
+  },
+  /**
+   * RecordVerdict records what a person would have done with a dry run:
+   * one that waits, which it then sets aside, or one a mandate would have
+   * allowed. Nothing is carried out. A live proposal's verdict is its
+   * decision.
+   *
+   * @generated from rpc mandate.v1.ProposalService.RecordVerdict
+   */
+  recordVerdict: {
+    methodKind: "unary";
+    input: typeof RecordVerdictRequestSchema;
+    output: typeof RecordVerdictResponseSchema;
   },
   /**
    * RedeliverProposal sends again a delivery that was never sent, before

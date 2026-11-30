@@ -50,6 +50,21 @@ message Action {
   // How long after a decision its delivery may still be carried out, in
   // seconds.
   int64 deliver_seconds = 16;
+  // What a reviewer is shown of a proposal's payload.
+  repeated Field fields = 17;
+}
+
+// A value of the payload a reviewer is shown: where it is, what a person
+// calls it, and where they look it up. Nothing that decides reads it.
+message Field {
+  // Dotted keys into the payload, such as order.id.
+  string path = 1;
+  // At most 80 characters.
+  string label = 2;
+  // Optional: an http(s) URL with one {value}, in its path or its query,
+  // after the host, such as https://shop.example/orders/{value}. The value
+  // fills one encoded part; it never chooses where the link goes.
+  string link = 3;
 }
 
 message ListActionsRequest {
@@ -76,6 +91,9 @@ message DefineActionRequest {
   // How long after a decision its delivery may still be carried out, in
   // seconds: 120 to 604800 (7 days). 0 means the default, 1 hour.
   int64 deliver_seconds = 11;
+  // The fields a reviewer is shown, at most 50, paths unique. They replace
+  // the action's; none clears them.
+  repeated Field fields = 12;
 }
 
 message DefineActionResponse {

@@ -16,10 +16,10 @@ import (
 const pendingNext = "A person may take minutes or days. Do not propose it again and do not poll in a loop: go on with other work, say that it waits for approval, and read it later with get_proposal (wait_seconds, up to 50 and within your client's tool timeout, waits for a decision)."
 
 // proposalView is what an agent sees of a proposal: the decision, whether
-// it was carried out, what the system that carries it out answered, and
-// what to do next. "Allowed" and "carried out" are kept apart: a decision
-// is not yet the action having happened.
-func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.Delivery) *agentv1.Proposal {
+// it was carried out, what the system that carries it out answered, a
+// person's reason, and what to do next. "Allowed" and "carried out" are
+// kept apart: a decision is not yet the action having happened.
+func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.Delivery, verdict *proposals.Verdict) *agentv1.Proposal {
 	view := &agentv1.Proposal{
 		ProposalId: p.Id.String(), Action: p.Action, Title: p.Title, PayloadJson: string(p.Payload), Risk: p.Risk, Flags: p.Flags,
 		Status: p.ShownStatus(), ExpiresAt: timestamppb.New(p.ExpiresAt), RunId: p.RunId, DecisionNote: p.DecisionNote, DryRun: proto.Bool(p.DryRun),
@@ -27,8 +27,11 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 	if created, err := time.Parse(time.RFC3339Nano, p.CreatedAt); err == nil {
 		view.CreatedAt = timestamppb.New(created)
 	}
+	if verdict != nil {
+		view.Reason = verdict.Reason
+	}
 	if p.DryRun {
-		return dryRunView(view, p, skipReason)
+		return dryRunView(view, p, skipReason, verdict)
 	}
 	decided := ""
 	switch {
@@ -49,7 +52,10 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 		view.Next = "Do not wait for it any longer. If it is still needed, propose it again under a new idempotency_key, or tell whoever you work for that nobody decided in time."
 	case view.Status == proposals.StatusRejected:
 		view.Outcome = "rejected by a person"
-		view.Next = "Read the note. Do not send the same request again. If the note asks for a change, propose a corrected version under a new idempotency_key; otherwise tell whoever you work for that it was rejected."
+		if view.Reason != "" {
+			view.Outcome += ", for this reason: " + view.Reason
+		}
+		view.Next = "Read the reason and the note. Do not send the same request again. If they ask for a change, propose a corrected version under a new idempotency_key; otherwise tell whoever you work for that it was rejected."
 	case skipReason != "":
 		view.Skipped = skipReason
 		view.Outcome = "waits for a person: " + explain(skipReason)
@@ -104,16 +110,37 @@ const DryRunNext = "This is a dry run: pgmandate carries nothing of it out, and 
 // dryRunReadNext is what every other answer about a dry run says.
 const dryRunReadNext = "This was a dry run: pgmandate carried nothing of it out. What you did about it with your own credential when you proposed it stands; do not do it again because of this answer."
 
+// wouldHave is what a person would have done, in words.
+var wouldHave = map[string]string{
+	proposals.VerdictApprove: "approved it",
+	proposals.VerdictEdit:    "approved it with changes",
+	proposals.VerdictReject:  "rejected it",
+}
+
 // dryRunView is a dry run's outcome: what would have happened, never what
 // did.
-func dryRunView(view *agentv1.Proposal, p proposals.Proposal, skipReason string) *agentv1.Proposal {
+func dryRunView(view *agentv1.Proposal, p proposals.Proposal, skipReason string, verdict *proposals.Verdict) *agentv1.Proposal {
 	view.Next = dryRunReadNext
+	person := ""
+	if verdict != nil {
+		view.Verdict = verdict.Verdict
+		person = "a person would have " + wouldHave[verdict.Verdict]
+		if verdict.Reason != "" {
+			person += ", for this reason: " + verdict.Reason
+		}
+	}
 	switch view.Status {
 	case proposals.StatusWouldAllow:
 		view.ExecutionBasis = basisView(p.ExecutionBasis)
 		view.Outcome = "dry run: a mandate would have allowed it without a person; nothing was carried out"
+		if person != "" {
+			view.Outcome = "dry run: a mandate would have allowed it without a person, and " + person + "; nothing was carried out"
+		}
 	case proposals.StatusDismissed:
 		view.Outcome = "dry run: a person looked at it and set it aside; nothing was carried out"
+		if person != "" {
+			view.Outcome = "dry run: " + person + "; nothing was carried out"
+		}
 	case proposals.StatusWithdrawn:
 		view.Outcome = "dry run: withdrawn by you; nothing was carried out"
 		view.Next = "Nothing to do for this proposal."

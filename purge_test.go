@@ -128,6 +128,14 @@ func (s *PurgeSuite) Test_APurgeRemovesEveryRowOfATenantAndNoOtherTenants() {
 	s.Require().NoError(err)
 	s.Require().True(found, "the execution was skipped")
 
+	// A proposal a person rejected, with its verdict, in each tenant.
+	for _, tenant := range []testfix.Tenant{t, other} {
+		rejected, _, err := s.W.Kernel.Proposals.Propose(tenant.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "test.manual", Title: "Rejected", Payload: json.RawMessage(`{}`)})
+		s.Require().NoError(err)
+		_, err = s.W.Kernel.Proposals.RejectWith(tenant.Reviewer, rejected.Id, "no", "against_policy")
+		s.Require().NoError(err)
+	}
+
 	// A notifier, a person's link, and the session it gave, pinned to them.
 	_, err = s.W.Kernel.Notifications.Set(t.Owner, notifications.KindSlack, "https://hooks.slack.com/services/T000/B000/purge")
 	s.Require().NoError(err)

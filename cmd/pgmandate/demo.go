@@ -355,14 +355,14 @@ func (d *demo) run(ctx context.Context, url string) error {
 	}
 	d.say("")
 
-	decided, err := d.kernel.Proposals.Decided(d.owner)
+	decided, verdicts, err := d.kernel.Proposals.DecidedWithVerdicts(d.owner, false)
 	if err != nil {
 		return err
 	}
-	d.say("14. %d decided proposals export as JSON lines, the seed of an eval set (dry runs left out)", len(decided))
+	d.say("14. %d decided proposals export as JSON lines, the seed of an eval set (dry runs only when asked for)", len(decided))
 	var first strings.Builder
 	if len(decided) > 0 {
-		if err := proposals.WriteDecisions(&first, decided[:1]); err != nil {
+		if err := proposals.WriteDecisions(&first, decided[:1], verdicts); err != nil {
 			return err
 		}
 		d.say("   %s", strings.TrimSpace(first.String()))

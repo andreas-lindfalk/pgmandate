@@ -8,6 +8,7 @@ import (
 
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
+	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
@@ -38,6 +39,18 @@ func toDelivery(d deliveries.Delivery) *mandatev1.Delivery {
 	}
 }
 
+func toVerdict(v proposals.Verdict) *mandatev1.Verdict {
+	return &mandatev1.Verdict{Verdict: v.Verdict, Reason: v.Reason, Note: v.Note, DecidedBy: v.DecidedBy.String(), DecidedAt: ts(v.DecidedAt)}
+}
+
+func toShown(shown []actions.Shown) []*mandatev1.ShownField {
+	out := make([]*mandatev1.ShownField, 0, len(shown))
+	for _, f := range shown {
+		out = append(out, &mandatev1.ShownField{Path: f.Path, Label: f.Label, Value: f.Value, Link: f.Link})
+	}
+	return out
+}
+
 func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *deliveries.Delivery) *mandatev1.Proposal {
 	out := &mandatev1.Proposal{
 		Id: p.Id.String(), AgentId: p.AgentId.String(), AgentName: agentName, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Title: p.Title,
@@ -57,7 +70,8 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 	return out
 }
 
-// enrich adds agent names, skip reasons and deliveries to proposals.
+// enrich adds agent names, skip reasons, deliveries, verdicts and the
+// action's fields to proposals, each in one read.
 func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal) ([]*mandatev1.Proposal, error) {
 	agentsList, err := h.kernel.Agents.List(ctx)
 	if err != nil {
@@ -79,6 +93,20 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 	if err != nil {
 		return nil, err
 	}
+	verdicts, err := h.kernel.Proposals.VerdictsOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// The fields as the actions define them now, removed ones included, so
+	// an old proposal still reads.
+	defined, err := h.kernel.Actions.List(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	fields := map[string][]actions.Field{}
+	for _, a := range defined {
+		fields[a.Key] = a.Fields
+	}
 	out := make([]*mandatev1.Proposal, 0, len(list))
 	for _, p := range list {
 		reason := reasons[p.Id]
@@ -86,7 +114,12 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 		if found, ok := delivered[p.Id]; ok {
 			d = &found
 		}
-		out = append(out, toProposal(p, names[p.AgentId], reason, d))
+		view := toProposal(p, names[p.AgentId], reason, d)
+		view.Fields = toShown(actions.Show(fields[p.Action], p.Payload))
+		if v, ok := verdicts[p.Id]; ok {
+			view.Verdict = toVerdict(v)
+		}
+		out = append(out, view)
 	}
 	return out, nil
 }
@@ -154,7 +187,7 @@ func (h *proposalHandler) ApproveProposal(ctx context.Context, req *mandatev1.Ap
 	if err != nil {
 		return nil, err
 	}
-	decision := proposals.Decision{Title: req.GetTitle(), Confirm: req.GetConfirm(), Note: req.GetNote()}
+	decision := proposals.Decision{Title: req.GetTitle(), Confirm: req.GetConfirm(), Note: req.GetNote(), Reason: req.GetReason()}
 	if req.GetPayloadJson() != "" {
 		decision.Payload = json.RawMessage(req.GetPayloadJson())
 	}
@@ -228,7 +261,7 @@ func (h *proposalHandler) RejectProposal(ctx context.Context, req *mandatev1.Rej
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.kernel.Proposals.Reject(ctx, id, req.GetNote())
+	p, err := h.kernel.Proposals.RejectWith(ctx, id, req.GetNote(), req.GetReason())
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
@@ -237,4 +270,20 @@ func (h *proposalHandler) RejectProposal(ctx context.Context, req *mandatev1.Rej
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.RejectProposalResponse{Proposal: out[0]}, nil
+}
+
+func (h *proposalHandler) RecordVerdict(ctx context.Context, req *mandatev1.RecordVerdictRequest) (*mandatev1.RecordVerdictResponse, error) {
+	id, err := parseId(req.GetId(), "proposal id")
+	if err != nil {
+		return nil, err
+	}
+	p, err := h.kernel.Proposals.RecordVerdict(ctx, id, proposals.VerdictInput{Verdict: req.GetVerdict(), Reason: req.GetReason(), Note: req.GetNote()})
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	out, err := h.enrich(ctx, []proposals.Proposal{p})
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.RecordVerdictResponse{Proposal: out[0]}, nil
 }

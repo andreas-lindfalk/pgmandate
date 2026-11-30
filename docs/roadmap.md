@@ -59,13 +59,13 @@ In this order. A dry run needs no receiver, so the first three serve the dry run
 
 ### For the dry run
 
-1. **A request a reviewer can read.** Payloads carry ids, by design, and a list of ids is hard to judge.
-   - An owner gives each payload field a label, and where it helps a link pattern, such as the order's page in the back office. The inbox shows the label and the link beside the value.
-   - The label and the pattern are the owner's. The agent's value fills one encoded part of the path or the query, never the scheme or the host.
-2. **A verdict on a dry run, with a reason a program can read.** A person can only set a dry-run proposal aside today, so a dry run tells a team what its mandates would allow, and nothing about what its people would have said.
-   - When setting one aside, a person records what they would have done: approve, reject or edit, with a reason from a short list and an optional note. It decides nothing, and nothing is carried out.
-   - A live rejection gets the same reason. An agent, and the figures, can then tell "wrong amount" from "not our policy".
-   - Without this, the next item has nothing to set a rule against in a pilot that starts in a dry run.
+1. **A request a reviewer can read.** Built ([design-reviewing.md](design-reviewing.md)). Payloads carry ids, by design, and a list of ids is hard to judge.
+   - An owner gives an action fields: a payload path, a label, and where it helps a link pattern, such as the order's page in the back office. A proposal's page shows the label, the value and the link, with the link's host beside it.
+   - The label and the pattern are the owner's. The agent's value fills one encoded part of the path or the query, never the scheme or the host. The database holds the same rule, a test holds the two to the same answer on generated patterns, and a fuzz test holds every filled link to its pattern's host.
+2. **A verdict on a dry run, with a reason a program can read.** Built ([design-reviewing.md](design-reviewing.md)). A person could only set a dry run aside, so a dry run told a team what its mandates would allow, and nothing about what its people would have said.
+   - A person records what they would have done with a dry run, waiting or one a mandate would have allowed: approve, edit or reject, with a reason from a short list and an optional note. It decides nothing, and nothing is carried out.
+   - A live decision writes its verdict too, and a rejection may carry the same reason. An agent, and the figures, can then tell "wrong amount" from "not our policy". The decisions export carries the verdicts, and the dry runs when asked for.
+   - The next item sets a rule against these verdicts.
 3. **A mandate tried against the record before it is granted.** A person about to grant a mandate sees what it would have done.
    - A draft mandate (actions, risk, condition, budget) is replayed over the tenant's past proposals, dry runs included. Nothing is granted and nothing is written.
    - The answer sets the rule against what people decided, or said they would have: how many it would have allowed, how many it would have left to a person, and how many it would have allowed that a person rejected or edited.
@@ -115,7 +115,7 @@ Claims the project makes, turned into tests and write-ups. None of it adds a fea
    - the chain verifies
 
    A run must reach every state of a proposal and a delivery, or it fails. A hunt of 150 sequences, 9,000 steps and about 1,000 attempts at a forbidden change found nothing in pgmandate. Two at once is the hard part, and comes next; the races tested by hand are in `modules/proposals/races_test.go`.
-3. **An upgrade test from a database with rows in it.** Built (`upgrade_test.go`). The schema is taken back to 0.1.0 and filled there, under 0.1.0's own triggers and checks: two tenants with proposals in every state, mandates with conditions, deliveries, a notifier and a log. Then it is upgraded to today's. Every row reads as it did, each log verifies with the same head, and the rows still work: the old mandate allows and is revoked, the waiting proposal is approved, the queued delivery is sent, and the log grows on. Every new migration is held to it.
+3. **An upgrade test from a database with rows in it.** Built (`upgrade_test.go`). `testdata/upgrade/v0.1.0.sql` holds the rows the 0.1.0 release wrote itself: its demo, and an approval with an edit. The schema is taken back to 0.1.0, those rows are loaded as they were, and the schema is upgraded to today's. Every row reads as it did, the log verifies with the same head, the decisions get their verdicts, and the rows still work: the sweep ends the proposal and the delivery left waiting, a dry run gets a verdict, an old action gets fields, and the log grows on. Every new migration is held to it.
 4. **Numbers for the log's lock.** Measured (`bench_log_test.go`, and [design.md](design.md#throughput)). One tenant takes about 110 decisions a second with one worker and about 350 with eight; eight tenants side by side take about 520. The lock is felt, and is far from the limit a first pilot meets. Nothing is changed.
 5. **An attack on its own privilege model, written up.** The threat model ends with "no independent person has tried to break it". Until one has, the author tries: the setting that allows a purge, the functions that run with their owner's rights, advisory locks any session can take, the check on a receiver's address. Each finding gets a test that fails before its fix. An outside review still comes after.
 6. **Web tests that exercise behaviour.** Most of the web app's tests match the source text. They are replaced by tests that render a component or drive a browser, a page at a time, as pages are touched.
@@ -144,7 +144,7 @@ Each item has a reason to exist. Which ones get built, and when, follows what th
 Ideas from research and practice that fit the scope's [principles](scope.md#principles). In November 2026 they were found in papers and prototypes, or shipped in a form where a model decides, as in the coding agents' automatic approval modes.
 
 - **The record as feedback.** An agent should not propose what people reject, over and over. The record may make an agent's *proposals* better; it never widens what the agent *may do*. Only a person does that.
-  - **Its own outcomes, in a form to learn from.** The agent already reads the decision, the note and the payload as decided. The reason from the [verdict](#for-the-dry-run) is added, and what a person changed when they edited.
+  - **Its own outcomes, in a form to learn from.** The agent already reads the decision, the note, the payload as decided, and the reason and verdict a person gave ([verdict](#for-the-dry-run)). What a person changed when they edited is still to come.
   - **A repeat is seen.** A proposal that matches one a person rejected is marked as such for the agent and for the reviewer, with the earlier note.
   - **Guidance per action, written by an owner,** returned with the action list. It is the owner's text, so the agent may trust it.
   - **Figures per agent, model and version:** approved unedited, edited, rejected. They are for the team that tunes the agent.
