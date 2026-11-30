@@ -2,6 +2,15 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: a model, an upgrade with rows, and numbers for the lock
+
+The evidence track's next three items, none of which adds a feature.
+
+- **A model of what pgmandate promises** (`model_test.go`). Tests written by hand check the cases someone thought of. A small reference model in Go says instead what every operation must do to a proposal, a mandate's budget and a delivery, and random sequences of operations from a seed are held to it after every step. Changes no rule allows are tried straight against the database, as every scope. A run that never reaches a state, such as a delivery that ends unknown, fails, so a pass cannot hide that a state was never met. Operations run one at a time for now.
+- **What the model found was in the model.** It first expected the system to be refused when it ends a never-sent delivery as not sent. The design allows that, as for an address the worker refuses; the rule is only that a delivery that may have been sent never ends as not sent. The model was corrected. In pgmandate, nothing.
+- **An upgrade with rows in it** (`upgrade_test.go`). Migrations had been tested on an empty database. This one takes the schema back to 0.1.0, fills two tenants there with rows in every state under 0.1.0's own rules, and upgrades it, as a server start does. It checks that every row reads as it did, that each log has the same head, and that the old rows still work. Every migration from here is held to it.
+- **The log's lock, measured** (`bench_log_test.go`). One tenant takes about 110 decisions a second with one worker and about 350 with eight, against about 520 for eight tenants, on a laptop. The lock is felt, and is not the only limit. It stays as it is: no first team comes near.
+
 ## 2026-11-30: what a reader asked of the receiver, and the races around a decision
 
 Readers of a post about pgmandate asked two things of the receiver: does it act on its records as they are when the delivery arrives, or on the approved payload; and does a write approved once happen once, when the same approval comes again or two proposals race for the same thing. The answers were in the design and the example receivers, and partly in tests. Now they are tests, the whole way through pgmandate, and a review of the tests found three more places worth one.

@@ -107,15 +107,16 @@ Claims the project makes, turned into tests and write-ups. None of it adds a fea
    - the canonical form left one kind of number unexpanded that `jsonb` spells out, so its digest changed through the database
 
    None let a mandate allow what it should not. Compiled conditions agreed between the two evaluators from the first run.
-2. **Model-based tests against the database.** A small reference model of a proposal's and a delivery's states, written by hand in Go. A test fires random sequences of operations straight at the database, under random scopes: an agent, a person, the system, another tenant. After each step it checks what must always hold:
+2. **Model-based tests against the database.** Built, one operation at a time (`model_test.go`). A small reference model in Go says what each operation must do to a proposal, a mandate's budget and a delivery. Random sequences, made from a seed, run against the kernel, and changes no rule allows are tried straight against the database as the agent, a person, the owner, the system and another tenant. After each step the database must agree with the model, and these must hold:
    - a decided proposal stays decided
    - a mandate's spend never passes its budget
    - a delivery that may have been sent never becomes *not sent*
+   - a dry run is never carried out or delivered
    - the chain verifies
 
-   One operation at a time first; two at once is the hard part and comes second. Today's tests that go past the Go code are written by hand, one case at a time.
-3. **An upgrade test from a database with rows in it.** A 0.1.1 database with proposals, decisions and a log is upgraded, and the chain still verifies. It exists before any migration reaches a pilot's database.
-4. **Numbers for the log's lock.** Appending to a tenant's log takes one lock. How many decisions a second that allows is measured and published, before anything is changed.
+   A run must reach every state of a proposal and a delivery, or it fails. A hunt of 150 sequences, 9,000 steps and about 1,000 attempts at a forbidden change found nothing in pgmandate. Two at once is the hard part, and comes next; the races tested by hand are in `modules/proposals/races_test.go`.
+3. **An upgrade test from a database with rows in it.** Built (`upgrade_test.go`). The schema is taken back to 0.1.0 and filled there, under 0.1.0's own triggers and checks: two tenants with proposals in every state, mandates with conditions, deliveries, a notifier and a log. Then it is upgraded to today's. Every row reads as it did, each log verifies with the same head, and the rows still work: the old mandate allows and is revoked, the waiting proposal is approved, the queued delivery is sent, and the log grows on. Every new migration is held to it.
+4. **Numbers for the log's lock.** Measured (`bench_log_test.go`, and [design.md](design.md#throughput)). One tenant takes about 110 decisions a second with one worker and about 350 with eight; eight tenants side by side take about 520. The lock is felt, and is far from the limit a first pilot meets. Nothing is changed.
 5. **An attack on its own privilege model, written up.** The threat model ends with "no independent person has tried to break it". Until one has, the author tries: the setting that allows a purge, the functions that run with their owner's rights, advisory locks any session can take, the check on a receiver's address. Each finding gets a test that fails before its fix. An outside review still comes after.
 6. **Web tests that exercise behaviour.** Most of the web app's tests match the source text. They are replaced by tests that render a component or drive a browser, a page at a time, as pages are touched.
 

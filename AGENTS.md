@@ -84,13 +84,14 @@ docs/                   agents.md (connecting an agent), receivers.md (writing a
 - Fakes are written by hand. No mock framework.
 - Every table with tenant data has a test that another tenant cannot read or write it. Every rule the database enforces has a test that bypasses the Go code and is refused by Postgres. What must hold when two things happen at once (the budget, one decision per proposal, the log) has a test that runs them at once.
 - Where two implementations must agree (a condition in Go and in SQL, a number as Go writes it and as `jsonb` keeps it), a test makes cases from a seed and fails on any difference. A normal run is short and from a fixed seed; `MANDATE_RANDOM_CASES=1000000 MANDATE_RANDOM_SEED=random` makes a hunt of it, and the seed is logged. What a hunt finds goes into the table of cases written by hand, with its fix. Logic that needs no database also has Go fuzz targets (`go test -run '^$' -fuzz FuzzCondition ./modules/mandates/`).
+- A new migration is held to `upgrade_test.go`, which upgrades a database with rows in every state from the schema of 0.1.0. What a proposal, a mandate and a delivery must do is in the model of `model_test.go`; a change to those rules changes the model in the same change.
 - Run `go test -p 4 -timeout 600s ./...` (the parallelism bounds how many Postgres containers start at once). A single package: `go test -timeout 120s ./modules/proposals/`.
 - A failing test is never dismissed as unrelated without an explanation of why the change cannot have caused it.
 - Before handing over: `make lint`, `go vet`, and the tests of the packages you changed. Then review your own diff (in Claude Code, `/code-review`) and fix what you find, with a test per fix.
 
 ## Git
 
-- Never work directly on `main`. Branches: `feat/…`, `fix/…`, `docs/…`, `chore/…`. Everything reaches `main` through a pull request.
+- Never work directly on `main`. Branches: `feat/…`, `fix/…`, `docs/…`, `test/…`, `chore/…`. Everything reaches `main` through a pull request.
 - Conventional Commits with the package as scope: `feat(mandates): budget per agent`, `fix(proposals): lock the mandate while counting spend`.
 - Security critical changes (schema, RLS, triggers, auth, MCP tools) are marked in the pull request.
 - Decisions and changed requirements go into `docs/decisions.md` with a date, and into this file when they change the rules.

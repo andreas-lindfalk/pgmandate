@@ -105,6 +105,20 @@ River's tables live in a schema of their own, `mandate_river`, which `migrate` c
 
 Several server instances may share one database. Decisions, budgets, the per-agent proposal limits and the log are held by the database across all of them; the per-second call limit and the limit on failed sign-ins are kept in each instance's memory. A test runs two instances at once against one database. Every check of time, deadlines and mandates' validity included, reads the database's clock, so instances whose clocks differ still agree.
 
+## Throughput
+
+Every write to a tenant's log takes that tenant's lock, so a tenant's decisions happen one after another. `BenchmarkDecisions` (`bench_log_test.go`) measures what that allows. A decision there is a proposal and a person's approval of it, two transactions that each write to the log, with nothing delivered. Measured on an Apple M1 Pro, with Postgres 18 in Docker Desktop, three runs of five seconds:
+
+| | Decisions a second |
+|---|---|
+| One tenant, one worker | 105–120 |
+| One tenant, eight workers | 325–360 |
+| Eight tenants, one worker each | 490–555 |
+
+Eight workers in one tenant get about two thirds of what eight tenants get, so the lock is felt but is not the only limit. A tenant deciding a few hundred things a second is far beyond what a first team sends through it. The numbers are a laptop's, for comparison, not a promise for a server.
+
+    go test -run '^$' -bench BenchmarkDecisions -benchtime 5s .
+
 ## Not built
 
 Passkeys. Replay of a run. Conditions beyond comparisons with literal values, and budgets in money. Budgets per tenant across mandates. Pagination and streaming exports. Self-service sign-up.

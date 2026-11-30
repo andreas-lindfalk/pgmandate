@@ -115,7 +115,7 @@ What holds each of them follows. The triggers in [schema/](../schema/) are the a
 - A connector on an address that may not be called is accepted when the action is defined and refused when the first delivery is attempted.
 - The reason a proposal waits is written to the log when a mandate was tried and did not allow it. For a proposal that could never be delegated (flagged, high risk, or an action that is not delegable) the reason is worked out when it is shown, not recorded.
 - Lists return the newest few hundred rows, and exports are built in memory. Neither will hold for a large tenant.
-- The log is one lock per tenant. Every agent call writes to it, so a busy tenant serialises on it.
+- The log is one lock per tenant. Every agent call writes to it, so a busy tenant serialises on it. On a laptop one tenant takes a few hundred decisions a second ([design.md](design.md#throughput)).
 
 ## Not reviewed
 
