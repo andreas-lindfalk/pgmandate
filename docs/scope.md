@@ -178,7 +178,7 @@ pgmandate means something only when these hold. The software cannot make them ho
 
 ## Piloting it
 
-**Pilot on 0.1.1 or later.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. It brings what a pilot needs:
+**Pilot on 0.1.2 or later.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. It brings what a pilot needs:
 - a Docker-only quickstart
 - setup on managed Postgres without a superuser
 - proposal expiry
@@ -335,7 +335,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.1.1. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
+Version 0.1.2. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
 
 - No production users.
 - No external security review.
