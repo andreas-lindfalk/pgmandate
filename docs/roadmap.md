@@ -2,7 +2,7 @@
 
 What comes next, in order, and why. What pgmandate is and is not is in [scope.md](scope.md), and the roadmap stays inside it. Nothing here has a date.
 
-0.1.0 is built and released, and 0.1.1 and 0.1.2 followed. A first pilot is being prepared, starting in a dry run. The order from here follows that pilot, and a review of the project and of the field in November 2026; [decisions.md](decisions.md) says what changed and why.
+0.1.0 is built and released, and 0.1.1, 0.1.2 and 0.1.3 followed. A first pilot is being prepared, starting in a dry run. The order from here follows that pilot, and a review of the project and of the field in November 2026; [decisions.md](decisions.md) says what changed and why.
 
 pgmandate has one maintainer, working evenings. What follows is an order and a menu, not a promise.
 
@@ -51,7 +51,7 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 | 10 | The job queue in a schema of its own | [design-0.1.md](design-0.1.md) |
 | 11 | Three shapes held by tests: an owner that is not a superuser, an embedded host with its own River, two instances on one database | |
 
-0.1.1 followed with the fixes from a review of the whole code base, among them two guards in the database (migrations `0002` and `0003`). 0.1.2 followed with what generated tests and a review of the races around a decision found: a stricter check of a condition's plan (migration `0004`), a number the canonical form spelled differently from `jsonb`, and a decision that now locks its action.
+0.1.1 followed with the fixes from a review of the whole code base, among them two guards in the database (migrations `0002` and `0003`). 0.1.2 followed with what generated tests and a review of the races around a decision found: a stricter check of a condition's plan (migration `0004`), a number the canonical form spelled differently from `jsonb`, and a decision that now locks its action. 0.1.3 brought the first two items of [Next](#for-the-dry-run), fields a reviewer can read and verdicts (migration `0005`), the check of the log against a head kept outside the database, and the evidence below: an upgrade test on rows 0.1.0 wrote, a model of the rules, and numbers for the log's lock.
 
 ## Next: for a first pilot
 
