@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -50,6 +51,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/authlimit"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
+	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jobs"
 	"github.com/andreas-lindfalk/pgmandate/pkg/version"
 	"github.com/andreas-lindfalk/pgmandate/schema"
@@ -86,6 +88,8 @@ The commands below act on the database directly, as the person named with -as. R
   pgmandate action define -tenant ID -as EMAIL -key a.b [-risk low|medium|high] [-may-execute]
                           [-connector webhook|builtin] [-url http(s)://...] [-schema '{...}' | -schema-file f.json]
                           [-wait 168h] [-deliver-within 1h]
+                          [-fields '[{"path":"order.id","label":"Order","link":"https://shop.example/orders/{value}"}]']
+                          (-fields replaces the fields a reviewer is shown; left out, they are kept)
                           [-description TEXT] [-department D]                    prints the webhook's audience
                           A webhook needs -url and a schema. -wait is how long a proposal waits for a decision
                           before it expires (1m to 720h); -deliver-within how long after a decision its delivery
@@ -108,14 +112,19 @@ The commands below act on the database directly, as the person named with -as. R
   pgmandate mandates -tenant ID [-all]
   pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50]
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
-  pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT]
+  pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT] [-reason R]
   pgmandate dismiss -tenant ID -as EMAIL -proposal ID [-note TEXT]   set a waiting dry run aside
+  pgmandate verdict -tenant ID -as EMAIL -proposal ID -verdict approve|edit|reject [-reason R] [-note TEXT]
+                                                               what you would have done with a dry run
+  A reason is one of wrong_facts, wrong_amount, wrong_action, against_policy, needs_info, duplicate, other;
+  a dry run's edit or rejection needs one.
   pgmandate redeliver -tenant ID -as EMAIL -proposal ID        send again a delivery that was never sent
   pgmandate settle -tenant ID -as EMAIL -proposal ID -done true|false
                                                                say whether a delivery whose outcome is unknown was done
   pgmandate events -tenant ID [-subject ID] [-limit 50]
   pgmandate verify -tenant ID [-head SEQ:HASH]                 recompute the log's hash chain, and print its head
-  pgmandate export -tenant ID                                  decided proposals as JSON lines (an eval set)
+  pgmandate export -tenant ID [-dry-runs]                      decided proposals as JSON lines (an eval set), with verdicts;
+                                                               -dry-runs adds the dry runs, marked
   pgmandate export-chain -tenant ID                            the whole chain as JSON lines, hashes included
   pgmandate verify-export -tenant ID -file chain.jsonl [-head SEQ:HASH]
                                                                recompute an exported chain without the database
@@ -288,7 +297,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 			return fmt.Errorf("%s needs a subcommand", command)
 		}
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
-	case "grant", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions":
+	case "grant", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions":
 		return admin(ctx, cfg, command, args, out)
 	case "verify-export":
 		return verifyExport(args, out)
@@ -956,6 +965,10 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	actionList := flags.String("actions", "", "comma separated action patterns")
 	var headTexts []string
 	flags.Func("head", "for verify: a head kept earlier, seq:hash, that the chain must still hold", collect(&headTexts))
+	reason := flags.String("reason", "", "for reject and verdict: why, one of "+strings.Join(proposals.Reasons, ", "))
+	verdictFlag := flags.String("verdict", "", "for verdict: approve, edit or reject")
+	fieldsText := flags.String("fields", "", "for action define: the fields a reviewer is shown, as JSON; left out, they are kept")
+	dryRuns := flags.Bool("dry-runs", false, "for export: also the dry runs a mandate would have allowed or a person gave a verdict on")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -976,6 +989,21 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	heads, err := parseHeads(headTexts)
 	if err != nil {
 		return fmt.Errorf("%s: %w", command, err)
+	}
+	// A flag a command does not read is refused, not ignored: a dismissal
+	// given a verdict would lose it for good.
+	given := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	// In a fixed order, so the same command line always gets the same answer.
+	for _, only := range []struct {
+		flag     string
+		commands []string
+	}{
+		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}},
+	} {
+		if given[only.flag] && !slices.Contains(only.commands, command) {
+			return fmt.Errorf("%s: -%s is for %s", command, only.flag, strings.Join(only.commands, " and "))
+		}
 	}
 
 	pool, err := openApp(ctx, cfg)
@@ -1121,6 +1149,21 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		} else if *schemaText != "" {
 			input.Schema = []byte(*schemaText)
 		}
+		if !given["fields"] {
+			// Defining replaces the fields; on the command line, a
+			// definition that does not name them keeps the ones it has.
+			if existing, err := kernel.Actions.Get(scoped, *key); err == nil {
+				input.Fields = existing.Fields
+			} else if fault.CodeOf(err) != fault.NotFound {
+				return err
+			}
+		} else {
+			decoder := json.NewDecoder(strings.NewReader(*fieldsText))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&input.Fields); err != nil {
+				return fmt.Errorf("-fields is a JSON list of {\"path\", \"label\", \"link\"}: %w", err)
+			}
+		}
 		defined, err := kernel.Actions.Define(scoped, input)
 		if err != nil {
 			return err
@@ -1239,7 +1282,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 				printDelivery(out, d)
 			}
 		}
-	case "approve", "reject", "dismiss":
+	case "approve", "reject", "dismiss", "verdict":
 		id, err := uuid.Parse(*proposalId)
 		if err != nil {
 			return errors.New("-proposal must be a proposal id")
@@ -1249,7 +1292,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		case "approve":
 			p, err = kernel.Proposals.Approve(scoped, id, proposals.Decision{Note: *note, Confirm: *confirm})
 		case "reject":
-			p, err = kernel.Proposals.Reject(scoped, id, *note)
+			p, err = kernel.Proposals.RejectWith(scoped, id, *note, *reason)
+		case "verdict":
+			p, err = kernel.Proposals.RecordVerdict(scoped, id, proposals.VerdictInput{Verdict: *verdictFlag, Reason: *reason, Note: *note})
 		default:
 			p, err = kernel.Proposals.Dismiss(scoped, id, *note)
 		}
@@ -1257,6 +1302,13 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return err
 		}
 		printProposal(out, p)
+		verdicts, err := kernel.Proposals.VerdictsOf(scoped, []uuid.UUID{p.Id})
+		if err != nil {
+			return err
+		}
+		if v, ok := verdicts[p.Id]; ok {
+			printVerdict(out, v)
+		}
 		if d, ok, err := kernel.Deliveries.Get(scoped, p.Id); err != nil {
 			return err
 		} else if ok {
@@ -1293,11 +1345,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		}
 		printHead(out, head, heads)
 	case "export":
-		list, err := kernel.Proposals.Decided(scoped)
+		list, verdicts, err := kernel.Proposals.DecidedWithVerdicts(scoped, *dryRuns)
 		if err != nil {
 			return err
 		}
-		return proposals.WriteDecisions(out, list)
+		return proposals.WriteDecisions(out, list, verdicts)
 	case "export-chain":
 		return db.InTx(scoped, pool, func(tx pgx.Tx) error {
 			chain, err := events.Export(scoped, tx)
@@ -1433,6 +1485,25 @@ func printAction(out io.Writer, e actions.Action) {
 		execute = "may execute under a mandate"
 	}
 	fmt.Fprintf(out, "action %-24s %-7s waits %s  %s  %s%s\n", e.Key, e.Risk, e.WaitLimit, execute, connector, state)
+	for _, f := range e.Fields {
+		link := ""
+		if f.Link != "" {
+			link = "  " + f.Link
+		}
+		fmt.Fprintf(out, "  shows %s as %q%s\n", f.Path, f.Label, link)
+	}
+}
+
+// printVerdict says what a person decided, or would have.
+func printVerdict(out io.Writer, v proposals.Verdict) {
+	line := "verdict " + v.Verdict
+	if v.Reason != "" {
+		line += " (" + v.Reason + ")"
+	}
+	if v.Note != "" {
+		line += fmt.Sprintf(": %q", v.Note)
+	}
+	fmt.Fprintln(out, "                                     "+line)
 }
 
 func printDelivery(out io.Writer, d deliveries.Delivery) {

@@ -1099,3 +1099,98 @@ func (s *ApiSuite) Test_ASessionFromAProviderNoLongerConfiguredOpensNothing() {
 	s.Require().NoError(err)
 	s.Require().Contains(s.eventTypes(t.Owner, eve.Id), "person.bound")
 }
+
+// An owner gives an action fields; a reviewer sees them on a proposal, with
+// the agent's value in the owner's link, and says why they reject. On a dry
+// run, a person says what they would have done, and the export carries it.
+func (s *ApiSuite) Test_FieldsAndVerdicts() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	fields := []*mandatev1.Field{
+		{Path: "order.id", Label: "Order", Link: "https://shop.example/orders/{value}"},
+		{Path: "amount", Label: "Amount"},
+	}
+	defined, err := s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{
+		Key: "refunds.issue", Risk: "low", Connector: "webhook", ConnectorUrl: "https://shop.example/hooks", SchemaJson: `{"type":"object"}`, Fields: fields,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(defined.GetAction().GetFields(), 2)
+	s.Require().Equal("https://shop.example/orders/{value}", defined.GetAction().GetFields()[0].GetLink())
+	listed, err := s.actions.ListActions(reviewer, &mandatev1.ListActionsRequest{})
+	s.Require().NoError(err)
+	s.Require().Len(listed.GetActions()[0].GetFields(), 2)
+	_, err = s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{
+		Key: "refunds.issue", Risk: "low", Connector: "webhook", ConnectorUrl: "https://shop.example/hooks", SchemaJson: `{"type":"object"}`,
+		Fields: []*mandatev1.Field{{Path: "a", Label: "A", Link: "https://{value}/"}},
+	})
+	s.code(err, connect.CodeInvalidArgument)
+
+	p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "refunds.issue", Title: "Refund",
+		Payload: json.RawMessage(`{"order":{"id":"A/7"},"amount":12.5}`)})
+	s.Require().NoError(err)
+	got, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: p.Id.String()})
+	s.Require().NoError(err)
+	shown := got.GetProposal().GetFields()
+	s.Require().Len(shown, 2)
+	s.Require().Equal("Order", shown[0].GetLabel())
+	s.Require().Equal("A/7", shown[0].GetValue())
+	s.Require().Equal("https://shop.example/orders/A%2F7", shown[0].GetLink(), "the value is one encoded segment of the owner's link")
+	s.Require().Equal("12.5", shown[1].GetValue())
+	s.Require().Empty(shown[1].GetLink())
+	s.Require().Nil(got.GetProposal().GetVerdict())
+
+	rejected, err := s.props.RejectProposal(reviewer, &mandatev1.RejectProposalRequest{Id: p.Id.String(), Note: "already refunded", Reason: "duplicate"})
+	s.Require().NoError(err)
+	s.Require().Equal("reject", rejected.GetProposal().GetVerdict().GetVerdict())
+	s.Require().Equal("duplicate", rejected.GetProposal().GetVerdict().GetReason())
+	s.Require().NotEmpty(rejected.GetProposal().GetVerdict().GetDecidedBy())
+	s.Require().NotNil(rejected.GetProposal().GetVerdict().GetDecidedAt())
+	other, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "refunds.issue", Title: "Refund", Payload: json.RawMessage(`{}`)})
+	s.Require().NoError(err)
+	_, err = s.props.RejectProposal(reviewer, &mandatev1.RejectProposalRequest{Id: other.Id.String(), Reason: "rude"})
+	s.code(err, connect.CodeInvalidArgument)
+
+	// A dry run: what the person would have done.
+	dry := s.W.DryRunAgent(s.T(), t)
+	dryRun, _, err := s.W.Kernel.Proposals.Propose(dry.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "refunds.issue", Title: "Refund",
+		Payload: json.RawMessage(`{"order":{"id":"B-2"},"amount":99}`)})
+	s.Require().NoError(err)
+	_, err = s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: dryRun.Id.String(), Verdict: "edit"})
+	s.code(err, connect.CodeInvalidArgument)
+	judged, err := s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: dryRun.Id.String(), Verdict: "edit", Reason: "wrong_amount", Note: "9, not 99"})
+	s.Require().NoError(err)
+	s.Require().Equal("dismissed", judged.GetProposal().GetStatus())
+	s.Require().Equal("edit", judged.GetProposal().GetVerdict().GetVerdict())
+	s.Require().Equal("9, not 99", judged.GetProposal().GetVerdict().GetNote())
+	_, err = s.props.RecordVerdict(reviewer, &mandatev1.RecordVerdictRequest{Id: p.Id.String(), Verdict: "approve"})
+	s.code(err, connect.CodeFailedPrecondition)
+	listing, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "dismissed"})
+	s.Require().NoError(err)
+	s.Require().Len(listing.GetProposals(), 1)
+	s.Require().Equal("wrong_amount", listing.GetProposals()[0].GetVerdict().GetReason(), "a list carries verdicts too")
+	s.Require().Equal("B-2", listing.GetProposals()[0].GetFields()[0].GetValue())
+
+	// The export: the rejection with its reason, and the dry run with what
+	// a person would have done.
+	liveOnly, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{})
+	s.Require().NoError(err)
+	s.Require().Equal(1, strings.Count(liveOnly.GetJsonl(), "\n"), "dry runs only when asked for")
+	exported, err := s.evidence.ExportDecisions(owner, &mandatev1.ExportDecisionsRequest{IncludeDryRuns: true})
+	s.Require().NoError(err)
+	lines := strings.Split(strings.TrimSpace(exported.GetJsonl()), "\n")
+	s.Require().Len(lines, 2)
+	byId := map[string]proposals.Exported{}
+	for _, line := range lines {
+		var e proposals.Exported
+		s.Require().NoError(json.Unmarshal([]byte(line), &e))
+		byId[e.ProposalId.String()] = e
+	}
+	s.Require().Equal("reject", byId[p.Id.String()].Verdict)
+	s.Require().Equal("duplicate", byId[p.Id.String()].Reason)
+	s.Require().False(byId[p.Id.String()].DryRun)
+	s.Require().True(byId[dryRun.Id.String()].DryRun)
+	s.Require().Equal("dismissed", byId[dryRun.Id.String()].Outcome)
+	s.Require().Equal("edit", byId[dryRun.Id.String()].Verdict)
+	s.Require().Equal("9, not 99", byId[dryRun.Id.String()].VerdictNote)
+}

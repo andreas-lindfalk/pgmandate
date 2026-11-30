@@ -22,7 +22,16 @@ func toAction(e actions.Action) *mandatev1.Action {
 		WaitSeconds: int64(e.WaitLimit / time.Second), DeliverSeconds: int64(e.DeliverWithin / time.Second),
 		SchemaJson: jsonText(e.Schema), Connector: e.ConnectorKind, ConnectorUrl: e.ConnectorUrl, Audience: e.ConnectorAudience,
 		Department: e.Department, CreatedAt: ts(e.CreatedAt), UpdatedAt: ts(e.UpdatedAt), RemovedAt: tsPtr(e.RemovedAt),
+		Fields: toFields(e.Fields),
 	}
+}
+
+func toFields(fields []actions.Field) []*mandatev1.Field {
+	out := make([]*mandatev1.Field, 0, len(fields))
+	for _, f := range fields {
+		out = append(out, &mandatev1.Field{Path: f.Path, Label: f.Label, Link: f.Link})
+	}
+	return out
 }
 
 // ListActions lists the tenant's definitions and, after them, the builtin
@@ -61,6 +70,9 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 		Key: req.GetKey(), Description: req.GetDescription(), Risk: req.GetRisk(), MayExecute: req.GetMayExecute(),
 		WaitLimit: seconds(req.GetWaitSeconds()), DeliverWithin: seconds(req.GetDeliverSeconds()),
 		Connector: req.GetConnector(), Url: req.GetConnectorUrl(), Department: req.GetDepartment(),
+	}
+	for _, f := range req.GetFields() {
+		input.Fields = append(input.Fields, actions.Field{Path: f.GetPath(), Label: f.GetLabel(), Link: f.GetLink()})
 	}
 	if req.GetSchemaJson() != "" {
 		input.Schema = json.RawMessage(req.GetSchemaJson())

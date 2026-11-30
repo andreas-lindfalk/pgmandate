@@ -244,6 +244,14 @@ message Proposal {
   // out: act with your own credential only when this is true. Always
   // there, false included.
   optional bool dry_run = 21;
+  // Why a person rejected it, or on a dry run why they would have edited
+  // or rejected it: one of wrong_facts, wrong_amount, wrong_action,
+  // against_policy, needs_info, duplicate or other. Empty when they gave
+  // none. Reasons may be added.
+  string reason = 22;
+  // On a dry run, what a person would have done: approve, edit or reject.
+  // Empty until one says.
+  string verdict = 23;
 }
 
 message ExecutionBasis {

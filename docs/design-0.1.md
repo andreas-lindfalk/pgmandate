@@ -375,4 +375,4 @@ Each step is a pull request with its tests. Steps 1 and 2 are the large ones. Th
 
 1. **Defaults.** A wait of 7 days and a delivery window of 1 hour, as defaults an owner overrides per action.
 2. **Mode for new agents.** Dry run, so a new agent changes nothing until an owner makes it live. `agent create` and the UI let an owner create one live, and the demo and the quickstart do so, and say it.
-3. **Waiting dry runs.** A person may only dismiss one. "Would approve" would look like a decision without being one, and the agreement figures come only from real decisions.
+3. **Waiting dry runs.** A person may only dismiss one. "Would approve" would look like a decision without being one, and the agreement figures come only from real decisions. *Superseded on 2026-11-30: a person records a verdict on a dry run, kept apart from decisions ([design-reviewing.md](design-reviewing.md), [decisions.md](decisions.md)).*

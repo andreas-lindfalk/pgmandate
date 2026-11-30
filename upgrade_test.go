@@ -3,8 +3,7 @@ package pgmandate_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -14,28 +13,32 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/andreas-lindfalk/pgmandate/examples/webhook"
-	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
-	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
+	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/schema"
 )
 
 // From 0.1.0 on, a database is upgraded, never reset. This suite holds a
-// database with rows in it to that. It takes the schema back to 0.1.0 (the
-// first migration) and fills it there, under 0.1.0's own triggers and
-// checks: tenants with proposals in every state, mandates with conditions,
-// deliveries and a log. Then it upgrades to today's, as a server start
-// does, and checks that the log verifies with the same head as before, that
-// every row reads as it did, and that the rows that were there still work:
-// a mandate allows and is revoked, a waiting proposal is approved, a queued
-// delivery is sent, and the log grows on from where it was.
+// database that 0.1.0 wrote to that. testdata/upgrade/v0.1.0.sql is the
+// rows the release's own code wrote: its demo, and an approval with an
+// edit. The suite takes the schema back to 0.1.0, loads those rows as they
+// were, and upgrades to today's, as a server start does. Then:
 //
-// The suite has a database of its own, since it moves the schema.
+//   - every row reads as it did, none lost or added;
+//   - the log verifies, with the same head;
+//   - the decisions made under 0.1.0 have their verdicts, without reasons;
+//   - the rows still work: the sweep expires the proposal left waiting and
+//     finishes the delivery never sent, a person gives the dry run a
+//     mandate would have allowed a verdict, an owner gives an old action
+//     fields to show, and the log grows on from where it was.
+//
+// Today's code cannot write under 0.1.0's schema, so the rows come from the
+// release, not from a test. The suite has a database of its own, since it
+// moves the schema.
 type UpgradeSuite struct {
 	IntegrationSuite
 }
@@ -43,6 +46,20 @@ type UpgradeSuite struct {
 func TestUpgradeSuite(t *testing.T) {
 	suite.Run(t, new(UpgradeSuite))
 }
+
+// What the fixture holds, by the ids 0.1.0 gave it.
+var (
+	v010Tenant     = uuid.MustParse("e9c8aa3b-2cb1-43f5-8cd7-38e0122ad580")
+	v010Owner      = uuid.MustParse("16e7ba37-7e6b-41f3-b7c2-a1e74e078d84")
+	v010Approved   = uuid.MustParse("bbbdda48-729c-4a26-8d7b-8d08a89c5645")
+	v010Edited     = uuid.MustParse("0ce16177-fa46-42be-b7f8-227daa429680")
+	v010Rejected   = uuid.MustParse("bd26fa9e-f537-4bed-9064-e6dc3d623d13")
+	v010Waiting    = uuid.MustParse("8f2d9d60-b6fc-41a2-817f-cc6361c8aeca")
+	v010WouldAllow = uuid.MustParse("551a091c-788b-4212-abbc-dc2cdd365cf2")
+	v010NeverSent  = uuid.MustParse("b020bf89-ad68-421f-b0f7-21f1d90803d3")
+)
+
+const v010Proposals = 10
 
 // migrateTo moves pgmandate's own schema to a version, down or up, as the
 // migrations table records it.
@@ -71,31 +88,34 @@ func (s *UpgradeSuite) schemaVersion() uint {
 	return uint(version) //nolint:gosec // a migration number
 }
 
-// head is a tenant's log: how many events, and the last hash.
-type head struct {
-	count int64
-	hash  string
+// load writes the rows 0.1.0 wrote, as they were: as the owner, with the
+// triggers set aside, on a connection of its own, since the dump sets the
+// session's search path.
+func (s *UpgradeSuite) load(path string) {
+	s.T().Helper()
+	dump, err := os.ReadFile(path)
+	s.Require().NoError(err)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, s.W.Pg.OwnerUrl)
+	s.Require().NoError(err)
+	defer conn.Close(ctx) //nolint:errcheck
+	_, err = conn.Exec(ctx, `SET session_replication_role = replica`)
+	s.Require().NoError(err)
+	_, err = conn.Exec(ctx, string(dump))
+	s.Require().NoError(err)
 }
 
-func (s *UpgradeSuite) logHead(t testfix.Tenant) head {
+// logHead is a tenant's log, verified: where it ends.
+func (s *UpgradeSuite) logHead(tenantId uuid.UUID, kept ...events.Head) events.Head {
 	s.T().Helper()
-	var h head
-	s.Require().NoError(db.InTx(t.Owner, s.W.Pg.App, func(tx pgx.Tx) error {
-		count, err := events.Verify(t.Owner, tx)
-		if err != nil {
-			return err
-		}
-		h.count = count
-		exported, err := events.Export(t.Owner, tx)
-		if err != nil {
-			return err
-		}
-		if len(exported) > 0 {
-			h.hash = exported[len(exported)-1].Hash
-		}
-		return nil
+	scoped := actor.AsSystem(context.Background(), tenantId)
+	var head events.Head
+	s.Require().NoError(db.InTx(scoped, s.W.Pg.App, func(tx pgx.Tx) error {
+		var err error
+		head, err = events.VerifyHolding(scoped, tx, kept)
+		return err
 	}))
-	return h
+	return head
 }
 
 // columns are the columns of every table of pgmandate's, by table.
@@ -142,166 +162,104 @@ func (s *UpgradeSuite) contents(columns map[string][]string) map[string]table {
 	return contents
 }
 
-// shop is a reference receiver for tickets.create, trusted by the tenant.
-func (s *UpgradeSuite) shop(t testfix.Tenant) *webhook.Receiver {
+// backdate moves a time by the owner with the triggers set aside, as a
+// test's stand-in for the clock.
+func (s *UpgradeSuite) backdate(statement string, id uuid.UUID) {
 	s.T().Helper()
-	receiver := webhook.NewReceiver(testfix.Keys)
-	server := httptest.NewServer(receiver)
-	s.T().Cleanup(server.Close)
-	defined, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
-		Key: "tickets.create", Description: "Open a ticket", Risk: mandates.RiskLow, MayExecute: true,
-		Schema:    json.RawMessage(`{"type":"object","required":["subject"],"properties":{"subject":{"type":"string"},"priority":{"type":"number"}}}`),
-		Connector: actions.ConnectorWebhook, Url: server.URL,
-	})
-	s.Require().NoError(err)
-	receiver.Trust(defined.ConnectorAudience, t.Id)
-	return receiver
+	s.Require().NoError(s.W.Pg.Tamper(context.Background(), statement, id))
 }
 
-func (s *UpgradeSuite) propose(ctx context.Context, subject string, priority int) proposals.Proposal {
-	s.T().Helper()
-	payload, err := json.Marshal(map[string]any{"subject": subject, "priority": priority})
-	s.Require().NoError(err)
-	p, _, err := s.W.Kernel.Proposals.Propose(ctx, proposals.Input{Rationale: "Test rationale.", IdempotencyKey: uuid.NewString(), Action: "tickets.create", Title: subject, Payload: payload})
-	s.Require().NoError(err)
-	return p
-}
-
-func (s *UpgradeSuite) deliver(t testfix.Tenant, proposalId uuid.UUID) deliveries.Delivery {
-	s.T().Helper()
-	d, found, err := s.W.Kernel.Deliveries.Get(t.Owner, proposalId)
-	s.Require().NoError(err)
-	s.Require().True(found)
-	s.Require().NoError(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, d.Id, false))
-	d, _, err = s.W.Kernel.Deliveries.Get(t.Owner, proposalId)
-	s.Require().NoError(err)
-	return d
-}
-
-func (s *UpgradeSuite) status(t testfix.Tenant, id uuid.UUID) string {
-	s.T().Helper()
-	p, err := s.W.Kernel.Proposals.Get(t.Owner, id)
-	s.Require().NoError(err)
-	return p.Status
-}
-
-// populated is what the first tenant holds before the upgrade.
-type populated struct {
-	tenant  testfix.Tenant
-	shop    *webhook.Receiver
-	mandate mandates.Mandate
-	pending proposals.Proposal
-	queued  proposals.Proposal
-}
-
-// populate fills a tenant with rows of every kind, in every state a row can
-// be left in.
-func (s *UpgradeSuite) populate(name string) populated {
-	s.T().Helper()
-	t := s.W.NewTenant(s.T(), name)
-	shop := s.shop(t)
-	_, err := s.W.Kernel.Notifications.Set(t.Owner, "slack", "https://hooks.slack.com/services/T000/B000/secret-part")
-	s.Require().NoError(err)
-	m, err := s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{
-		AgentId: &t.AgentId, Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: 20, PolicyRef: "P-1", Days: 30,
-		Condition: `payload.priority <= 3 && has(payload.subject)`,
-	})
-	s.Require().NoError(err)
-
-	// Executed under the mandate, and delivered.
-	executed := s.propose(t.Agent, "Toner", 2)
-	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, executed.Id))
-	s.Require().Equal(proposals.StatusExecuted, s.status(t, executed.Id))
-	s.Require().Equal(deliveries.StatusDone, s.deliver(t, executed.Id).Status)
-
-	// Outside the condition, so it waits; approved with an edit, delivered.
-	approved := s.propose(t.Agent, "Printer", 9)
-	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, approved.Id))
-	s.Require().Equal(proposals.StatusPending, s.status(t, approved.Id))
-	_, err = s.W.Kernel.Proposals.Approve(t.Reviewer, approved.Id, proposals.Decision{Payload: json.RawMessage(`{"subject":"Printer on floor 3","priority":9}`), Note: "checked"})
-	s.Require().NoError(err)
-	s.Require().Equal(deliveries.StatusDone, s.deliver(t, approved.Id).Status)
-
-	// Approved, its delivery not yet sent.
-	queued := s.propose(t.Agent, "Badge", 8)
-	_, err = s.W.Kernel.Proposals.Approve(t.Reviewer, queued.Id, proposals.Decision{})
-	s.Require().NoError(err)
-
-	// Rejected, withdrawn, and expired.
-	rejected := s.propose(t.Agent, "Coffee", 9)
-	_, err = s.W.Kernel.Proposals.Reject(t.Reviewer, rejected.Id, "no")
-	s.Require().NoError(err)
-	withdrawn := s.propose(t.Agent, "Desk", 9)
-	_, err = s.W.Kernel.Proposals.Withdraw(t.Agent, withdrawn.Id, "not needed")
-	s.Require().NoError(err)
-	expired := s.propose(t.Agent, "Chair", 9)
-	_, err = s.W.Pg.Owner.Exec(context.Background(), `
-		BEGIN;
-		SET LOCAL session_replication_role = replica;
-		UPDATE mandate.proposals SET expires_at = now() - interval '1 second' WHERE id = '`+expired.Id.String()+`';
-		COMMIT;`)
-	s.Require().NoError(err)
-	_, err = s.W.Kernel.ExpireDue(t.System)
-	s.Require().NoError(err)
-	s.Require().Equal(proposals.StatusExpired, s.status(t, expired.Id))
-
-	// A dry run, and one left waiting for a person.
-	dry := s.W.DryRunAgent(s.T(), t)
-	s.propose(dry.Agent, "Plant", 1)
-	pending := s.propose(t.Agent, "Window", 9)
-	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, pending.Id))
-	s.Require().Equal(proposals.StatusPending, s.status(t, pending.Id))
-
-	return populated{tenant: t, shop: shop, mandate: m, pending: pending, queued: queued}
-}
-
-func (s *UpgradeSuite) Test_ADatabaseWithRowsUpgradesFrom010() {
+func (s *UpgradeSuite) Test_ADatabaseThatVersion010WroteUpgrades() {
+	ctx := context.Background()
 	latest := s.schemaVersion()
-	s.Require().GreaterOrEqual(latest, uint(4), "the upgrade crosses every migration since 0.1.0")
+	s.Require().GreaterOrEqual(latest, uint(5), "the upgrade crosses every migration since 0.1.0")
 
-	// Back to 0.1.0, and filled there: the rows are written under 0.1.0's
-	// triggers and checks, as a database of 0.1.0 holds them.
 	s.migrateTo(1)
-	acme := s.populate("Acme")
-	other := s.populate("Other")
-	headsBefore := map[uuid.UUID]head{acme.tenant.Id: s.logHead(acme.tenant), other.tenant.Id: s.logHead(other.tenant)}
+	s.load("testdata/upgrade/v0.1.0.sql")
+	headBefore := s.logHead(v010Tenant)
+	s.Require().Positive(headBefore.Seq)
 	columns := s.columns()
 	before := s.contents(columns)
-	for _, name := range []string{"tenants", "persons", "agents", "agent_tokens", "actions", "mandates", "proposals", "deliveries", "notifiers", "events"} {
+	for _, name := range []string{"tenants", "persons", "agents", "agent_tokens", "actions", "mandates", "proposals", "deliveries", "events"} {
 		s.Require().Positive(before[name].rows, "%s has rows to upgrade, as the owner reads them", name)
 	}
+	s.Require().Equal(int64(v010Proposals), before["proposals"].rows)
 
 	// Up to today's, as a server start does.
 	s.Require().NoError(db.Migrate(s.W.Pg.OwnerUrl, schema.Migrations))
 	s.Require().Equal(latest, s.schemaVersion())
-
 	s.Require().Equal(before, s.contents(columns), "every row reads as it did before the upgrade, none lost or added")
-	for _, p := range []populated{acme, other} {
-		s.Require().Equal(headsBefore[p.tenant.Id], s.logHead(p.tenant), "the log verifies, with the same head")
+	s.Require().Equal(headBefore, s.logHead(v010Tenant), "the log verifies, with the same head")
+
+	// The decisions 0.1.0 recorded have their verdicts, by the person who
+	// decided, without a reason. Nothing else has one.
+	owner := actor.AsPerson(ctx, v010Tenant, v010Owner)
+	var ids []uuid.UUID
+	rows, err := s.W.Pg.Owner.Query(ctx, `SELECT id FROM mandate.proposals WHERE tenant_id = $1`, v010Tenant)
+	s.Require().NoError(err)
+	for rows.Next() {
+		var id uuid.UUID
+		s.Require().NoError(rows.Scan(&id))
+		ids = append(ids, id)
+	}
+	s.Require().NoError(rows.Err())
+	s.Require().Len(ids, v010Proposals)
+	verdicts, err := s.W.Kernel.Proposals.VerdictsOf(owner, ids)
+	s.Require().NoError(err)
+	s.Require().Len(verdicts, 3)
+	for id, want := range map[uuid.UUID]string{v010Approved: proposals.VerdictApprove, v010Edited: proposals.VerdictEdit, v010Rejected: proposals.VerdictReject} {
+		p, err := s.W.Kernel.Proposals.Get(owner, id)
+		s.Require().NoError(err)
+		v, ok := verdicts[id]
+		s.Require().True(ok, p.Title)
+		s.Require().Equal(want, v.Verdict, p.Title)
+		s.Require().Empty(v.Reason)
+		s.Require().NotNil(p.DecidedBy)
+		s.Require().Equal(*p.DecidedBy, v.DecidedBy)
 	}
 
-	// The rows that were there still work.
-	t := acme.tenant
-	// The mandate granted before still allows, under its condition.
-	allowed := s.propose(t.Agent, "Paper", 1)
-	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, allowed.Id))
-	s.Require().Equal(proposals.StatusExecuted, s.status(t, allowed.Id))
-	s.Require().Equal(deliveries.StatusDone, s.deliver(t, allowed.Id).Status)
-	// The proposal left waiting is approved, and delivered.
-	_, err := s.W.Kernel.Proposals.Approve(t.Reviewer, acme.pending.Id, proposals.Decision{Note: "after the upgrade"})
+	// The rows still work. Time passes for the proposal left waiting and the
+	// delivery never sent, and the sweep ends them as it would have.
+	s.backdate(`UPDATE mandate.proposals SET expires_at = now() - interval '1 second' WHERE id = $1`, v010Waiting)
+	s.backdate(`UPDATE mandate.deliveries SET not_after = now() - interval '1 hour' WHERE id = $1`, v010NeverSent)
+	_, err = s.W.Kernel.ExpireDue(ctx)
 	s.Require().NoError(err)
-	s.Require().Equal(deliveries.StatusDone, s.deliver(t, acme.pending.Id).Status)
-	// The delivery approved before the upgrade, and never sent, is sent.
-	s.Require().Equal(deliveries.StatusDone, s.deliver(t, acme.queued.Id).Status)
-	s.Require().Len(acme.shop.Received(), 5, "two before the upgrade, three after")
-	// The mandate is revoked, and allows nothing more.
-	s.Require().NoError(s.W.Kernel.Mandates.Revoke(t.Owner, acme.mandate.Id))
-	after := s.propose(t.Agent, "Ink", 1)
-	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, after.Id))
-	s.Require().Equal(proposals.StatusPending, s.status(t, after.Id))
+	_, err = s.W.Kernel.FinishDue(ctx)
+	s.Require().NoError(err)
+	waiting, err := s.W.Kernel.Proposals.Get(owner, v010Waiting)
+	s.Require().NoError(err)
+	s.Require().Equal(proposals.StatusExpired, waiting.Status)
+	neverSent, found, err := s.W.Kernel.Deliveries.Get(owner, v010Edited)
+	s.Require().NoError(err)
+	s.Require().True(found)
+	s.Require().Equal(v010NeverSent, neverSent.Id)
+	s.Require().Equal(deliveries.StatusNotSent, neverSent.Status, "never attempted, so never sent")
 
-	// The log grew on from where it was, and verifies.
-	grown := s.logHead(t)
-	s.Require().Greater(grown.count, headsBefore[t.Id].count)
-	s.Require().Equal(headsBefore[other.tenant.Id], s.logHead(other.tenant), "another tenant's log is untouched")
+	// A person gives the dry run a mandate would have allowed a verdict.
+	dry, err := s.W.Kernel.Proposals.RecordVerdict(owner, v010WouldAllow, proposals.VerdictInput{Verdict: proposals.VerdictReject, Reason: "wrong_facts", Note: "after the upgrade"})
+	s.Require().NoError(err)
+	s.Require().Equal(proposals.StatusWouldAllow, dry.Status)
+
+	// An owner gives an action 0.1.0 defined fields to show, and they read
+	// from a payload 0.1.0 stored.
+	old, err := s.W.Kernel.Actions.Get(owner, "tickets.create")
+	s.Require().NoError(err)
+	s.Require().Empty(old.Fields)
+	_, err = s.W.Kernel.Actions.Define(owner, actions.Input{
+		Key: old.Key, Description: old.Description, Risk: old.Risk, WaitLimit: old.WaitLimit, DeliverWithin: old.DeliverWithin,
+		MayExecute: old.MayExecute, Schema: old.Schema, Connector: old.ConnectorKind, Url: old.ConnectorUrl, Department: old.Department,
+		Fields: []actions.Field{{Path: "subject", Label: "Subject"}},
+	})
+	s.Require().NoError(err)
+	edited, err := s.W.Kernel.Proposals.Get(owner, v010Edited)
+	s.Require().NoError(err)
+	defined, err := s.W.Kernel.Actions.Get(owner, "tickets.create")
+	s.Require().NoError(err)
+	s.Require().Equal([]actions.Shown{{Path: "subject", Label: "Subject", Value: "Coffee machine on floor 2 is empty"}},
+		actions.Show(defined.Fields, edited.Payload))
+
+	// The log grew on from where it was, verifies, and holds the head 0.1.0
+	// left.
+	grown := s.logHead(v010Tenant, headBefore)
+	s.Require().Greater(grown.Seq, headBefore.Seq)
 }

@@ -52,8 +52,10 @@ type Action struct {
 	// How long after a decision its delivery may still be carried out, in
 	// seconds.
 	DeliverSeconds int64 `protobuf:"varint,16,opt,name=deliver_seconds,json=deliverSeconds,proto3" json:"deliver_seconds,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// What a reviewer is shown of a proposal's payload.
+	Fields        []*Field `protobuf:"bytes,17,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Action) Reset() {
@@ -198,6 +200,80 @@ func (x *Action) GetDeliverSeconds() int64 {
 	return 0
 }
 
+func (x *Action) GetFields() []*Field {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+// A value of the payload a reviewer is shown: where it is, what a person
+// calls it, and where they look it up. Nothing that decides reads it.
+type Field struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Dotted keys into the payload, such as order.id.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// At most 80 characters.
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// Optional: an http(s) URL with one {value}, in its path or its query,
+	// after the host, such as https://shop.example/orders/{value}. The value
+	// fills one encoded part; it never chooses where the link goes.
+	Link          string `protobuf:"bytes,3,opt,name=link,proto3" json:"link,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Field) Reset() {
+	*x = Field{}
+	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Field) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Field) ProtoMessage() {}
+
+func (x *Field) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Field.ProtoReflect.Descriptor instead.
+func (*Field) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Field) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Field) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Field) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
 type ListActionsRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	IncludeRemoved bool                   `protobuf:"varint,1,opt,name=include_removed,json=includeRemoved,proto3" json:"include_removed,omitempty"`
@@ -207,7 +283,7 @@ type ListActionsRequest struct {
 
 func (x *ListActionsRequest) Reset() {
 	*x = ListActionsRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	mi := &file_mandate_v1_actions_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -219,7 +295,7 @@ func (x *ListActionsRequest) String() string {
 func (*ListActionsRequest) ProtoMessage() {}
 
 func (x *ListActionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	mi := &file_mandate_v1_actions_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -232,7 +308,7 @@ func (x *ListActionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActionsRequest.ProtoReflect.Descriptor instead.
 func (*ListActionsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{1}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ListActionsRequest) GetIncludeRemoved() bool {
@@ -251,7 +327,7 @@ type ListActionsResponse struct {
 
 func (x *ListActionsResponse) Reset() {
 	*x = ListActionsResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[2]
+	mi := &file_mandate_v1_actions_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +339,7 @@ func (x *ListActionsResponse) String() string {
 func (*ListActionsResponse) ProtoMessage() {}
 
 func (x *ListActionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[2]
+	mi := &file_mandate_v1_actions_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +352,7 @@ func (x *ListActionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActionsResponse.ProtoReflect.Descriptor instead.
 func (*ListActionsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{2}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListActionsResponse) GetActions() []*Action {
@@ -303,13 +379,16 @@ type DefineActionRequest struct {
 	// How long after a decision its delivery may still be carried out, in
 	// seconds: 120 to 604800 (7 days). 0 means the default, 1 hour.
 	DeliverSeconds int64 `protobuf:"varint,11,opt,name=deliver_seconds,json=deliverSeconds,proto3" json:"deliver_seconds,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The fields a reviewer is shown, at most 50, paths unique. They replace
+	// the action's; none clears them.
+	Fields        []*Field `protobuf:"bytes,12,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DefineActionRequest) Reset() {
 	*x = DefineActionRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[3]
+	mi := &file_mandate_v1_actions_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +400,7 @@ func (x *DefineActionRequest) String() string {
 func (*DefineActionRequest) ProtoMessage() {}
 
 func (x *DefineActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[3]
+	mi := &file_mandate_v1_actions_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +413,7 @@ func (x *DefineActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefineActionRequest.ProtoReflect.Descriptor instead.
 func (*DefineActionRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{3}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DefineActionRequest) GetKey() string {
@@ -407,6 +486,13 @@ func (x *DefineActionRequest) GetDeliverSeconds() int64 {
 	return 0
 }
 
+func (x *DefineActionRequest) GetFields() []*Field {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
 type DefineActionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Action        *Action                `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
@@ -416,7 +502,7 @@ type DefineActionResponse struct {
 
 func (x *DefineActionResponse) Reset() {
 	*x = DefineActionResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[4]
+	mi := &file_mandate_v1_actions_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -428,7 +514,7 @@ func (x *DefineActionResponse) String() string {
 func (*DefineActionResponse) ProtoMessage() {}
 
 func (x *DefineActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[4]
+	mi := &file_mandate_v1_actions_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -441,7 +527,7 @@ func (x *DefineActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefineActionResponse.ProtoReflect.Descriptor instead.
 func (*DefineActionResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{4}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *DefineActionResponse) GetAction() *Action {
@@ -460,7 +546,7 @@ type RemoveActionRequest struct {
 
 func (x *RemoveActionRequest) Reset() {
 	*x = RemoveActionRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[5]
+	mi := &file_mandate_v1_actions_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -472,7 +558,7 @@ func (x *RemoveActionRequest) String() string {
 func (*RemoveActionRequest) ProtoMessage() {}
 
 func (x *RemoveActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[5]
+	mi := &file_mandate_v1_actions_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -485,7 +571,7 @@ func (x *RemoveActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveActionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveActionRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{5}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RemoveActionRequest) GetKey() string {
@@ -503,7 +589,7 @@ type RemoveActionResponse struct {
 
 func (x *RemoveActionResponse) Reset() {
 	*x = RemoveActionResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[6]
+	mi := &file_mandate_v1_actions_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +601,7 @@ func (x *RemoveActionResponse) String() string {
 func (*RemoveActionResponse) ProtoMessage() {}
 
 func (x *RemoveActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[6]
+	mi := &file_mandate_v1_actions_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +614,7 @@ func (x *RemoveActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveActionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveActionResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{6}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{7}
 }
 
 var File_mandate_v1_actions_proto protoreflect.FileDescriptor
@@ -536,7 +622,7 @@ var File_mandate_v1_actions_proto protoreflect.FileDescriptor
 const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"\x18mandate/v1/actions.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc1\x04\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xec\x04\n" +
 	"\x06Action\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12 \n" +
@@ -561,11 +647,16 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"removed_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tremovedAt\x12!\n" +
 	"\fbuiltin_only\x18\x0f \x01(\bR\vbuiltinOnly\x12'\n" +
-	"\x0fdeliver_seconds\x18\x10 \x01(\x03R\x0edeliverSeconds\"=\n" +
+	"\x0fdeliver_seconds\x18\x10 \x01(\x03R\x0edeliverSeconds\x12)\n" +
+	"\x06fields\x18\x11 \x03(\v2\x11.mandate.v1.FieldR\x06fields\"E\n" +
+	"\x05Field\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
+	"\x04link\x18\x03 \x01(\tR\x04link\"=\n" +
 	"\x12ListActionsRequest\x12'\n" +
 	"\x0finclude_removed\x18\x01 \x01(\bR\x0eincludeRemoved\"C\n" +
 	"\x13ListActionsResponse\x12,\n" +
-	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xce\x02\n" +
+	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xf9\x02\n" +
 	"\x13DefineActionRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
@@ -581,7 +672,8 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"department\x18\n" +
 	" \x01(\tR\n" +
 	"department\x12'\n" +
-	"\x0fdeliver_seconds\x18\v \x01(\x03R\x0edeliverSeconds\"B\n" +
+	"\x0fdeliver_seconds\x18\v \x01(\x03R\x0edeliverSeconds\x12)\n" +
+	"\x06fields\x18\f \x03(\v2\x11.mandate.v1.FieldR\x06fields\"B\n" +
 	"\x14DefineActionResponse\x12*\n" +
 	"\x06action\x18\x01 \x01(\v2\x12.mandate.v1.ActionR\x06action\"'\n" +
 	"\x13RemoveActionRequest\x12\x10\n" +
@@ -604,34 +696,37 @@ func file_mandate_v1_actions_proto_rawDescGZIP() []byte {
 	return file_mandate_v1_actions_proto_rawDescData
 }
 
-var file_mandate_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_mandate_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_mandate_v1_actions_proto_goTypes = []any{
 	(*Action)(nil),                // 0: mandate.v1.Action
-	(*ListActionsRequest)(nil),    // 1: mandate.v1.ListActionsRequest
-	(*ListActionsResponse)(nil),   // 2: mandate.v1.ListActionsResponse
-	(*DefineActionRequest)(nil),   // 3: mandate.v1.DefineActionRequest
-	(*DefineActionResponse)(nil),  // 4: mandate.v1.DefineActionResponse
-	(*RemoveActionRequest)(nil),   // 5: mandate.v1.RemoveActionRequest
-	(*RemoveActionResponse)(nil),  // 6: mandate.v1.RemoveActionResponse
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*Field)(nil),                 // 1: mandate.v1.Field
+	(*ListActionsRequest)(nil),    // 2: mandate.v1.ListActionsRequest
+	(*ListActionsResponse)(nil),   // 3: mandate.v1.ListActionsResponse
+	(*DefineActionRequest)(nil),   // 4: mandate.v1.DefineActionRequest
+	(*DefineActionResponse)(nil),  // 5: mandate.v1.DefineActionResponse
+	(*RemoveActionRequest)(nil),   // 6: mandate.v1.RemoveActionRequest
+	(*RemoveActionResponse)(nil),  // 7: mandate.v1.RemoveActionResponse
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 }
 var file_mandate_v1_actions_proto_depIdxs = []int32{
-	7, // 0: mandate.v1.Action.created_at:type_name -> google.protobuf.Timestamp
-	7, // 1: mandate.v1.Action.updated_at:type_name -> google.protobuf.Timestamp
-	7, // 2: mandate.v1.Action.removed_at:type_name -> google.protobuf.Timestamp
-	0, // 3: mandate.v1.ListActionsResponse.actions:type_name -> mandate.v1.Action
-	0, // 4: mandate.v1.DefineActionResponse.action:type_name -> mandate.v1.Action
-	1, // 5: mandate.v1.ActionService.ListActions:input_type -> mandate.v1.ListActionsRequest
-	3, // 6: mandate.v1.ActionService.DefineAction:input_type -> mandate.v1.DefineActionRequest
-	5, // 7: mandate.v1.ActionService.RemoveAction:input_type -> mandate.v1.RemoveActionRequest
-	2, // 8: mandate.v1.ActionService.ListActions:output_type -> mandate.v1.ListActionsResponse
-	4, // 9: mandate.v1.ActionService.DefineAction:output_type -> mandate.v1.DefineActionResponse
-	6, // 10: mandate.v1.ActionService.RemoveAction:output_type -> mandate.v1.RemoveActionResponse
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	8,  // 0: mandate.v1.Action.created_at:type_name -> google.protobuf.Timestamp
+	8,  // 1: mandate.v1.Action.updated_at:type_name -> google.protobuf.Timestamp
+	8,  // 2: mandate.v1.Action.removed_at:type_name -> google.protobuf.Timestamp
+	1,  // 3: mandate.v1.Action.fields:type_name -> mandate.v1.Field
+	0,  // 4: mandate.v1.ListActionsResponse.actions:type_name -> mandate.v1.Action
+	1,  // 5: mandate.v1.DefineActionRequest.fields:type_name -> mandate.v1.Field
+	0,  // 6: mandate.v1.DefineActionResponse.action:type_name -> mandate.v1.Action
+	2,  // 7: mandate.v1.ActionService.ListActions:input_type -> mandate.v1.ListActionsRequest
+	4,  // 8: mandate.v1.ActionService.DefineAction:input_type -> mandate.v1.DefineActionRequest
+	6,  // 9: mandate.v1.ActionService.RemoveAction:input_type -> mandate.v1.RemoveActionRequest
+	3,  // 10: mandate.v1.ActionService.ListActions:output_type -> mandate.v1.ListActionsResponse
+	5,  // 11: mandate.v1.ActionService.DefineAction:output_type -> mandate.v1.DefineActionResponse
+	7,  // 12: mandate.v1.ActionService.RemoveAction:output_type -> mandate.v1.RemoveActionResponse
+	10, // [10:13] is the sub-list for method output_type
+	7,  // [7:10] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_actions_proto_init() }
@@ -645,7 +740,7 @@ func file_mandate_v1_actions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_v1_actions_proto_rawDesc), len(file_mandate_v1_actions_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

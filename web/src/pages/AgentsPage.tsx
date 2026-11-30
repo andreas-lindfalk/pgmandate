@@ -350,6 +350,66 @@ function NewAgent({ onCreated }: { onCreated: () => void }) {
   );
 }
 
+/** A field of an action as the form holds it. */
+type FieldRow = { path: string; label: string; link: string };
+
+/** What is wrong with a field before it is sent, or nothing; the server holds the full rules. */
+function fieldProblem(f: FieldRow, all: FieldRow[]): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(f.path.trim())) return "A path is dotted keys, such as order.id.";
+  if (all.filter((o) => o.path.trim() === f.path.trim()).length > 1) return "This path is shown twice.";
+  if (!f.label.trim()) return "Give it a label.";
+  if (f.link.trim() && !/^https?:\/\/[^/{}]+\/.*\{value\}/.test(f.link.trim())) return "A link is an http(s) URL with {value} after the host.";
+  return "";
+}
+
+/**
+ * The fields a reviewer is shown of a proposal: where the value is in the
+ * payload, what a person calls it, and where they look it up. The value
+ * fills one encoded part of the link; the host is the owner's.
+ */
+function FieldsEditor({ fields, onChange }: { fields: FieldRow[]; onChange: (fields: FieldRow[]) => void }) {
+  const set = (i: number, change: Partial<FieldRow>) => onChange(fields.map((f, j) => (j === i ? { ...f, ...change } : f)));
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-[13.5px] font-medium">Fields a reviewer is shown</legend>
+      <p className="text-[12px] text-muted">
+        Values from the payload, with a label and optionally a link where a person looks them up, such as https://shop.example/orders/{"{value}"}. Nothing that decides
+        reads them.
+      </p>
+      {fields.map((f, i) => {
+        const problem = fieldProblem(f, fields);
+        return (
+          <div key={i} className="grid gap-2 md:grid-cols-[1fr_1fr_2fr_auto]">
+            <Input aria-label={`Field ${i + 1}: path`} value={f.path} onChange={(e) => set(i, { path: e.target.value })} placeholder="order.id" className="font-mono text-[12px]" />
+            <Input aria-label={`Field ${i + 1}: label`} value={f.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Order" />
+            <Input
+              aria-label={`Field ${i + 1}: link`}
+              value={f.link}
+              onChange={(e) => set(i, { link: e.target.value })}
+              placeholder="optional: https://shop.example/orders/{value}"
+              className="font-mono text-[12px]"
+              aria-describedby={problem ? `field-problem-${i}` : undefined}
+            />
+            <Button type="button" variant="ghost" size="sm" aria-label={`Remove field ${i + 1}`} onClick={() => onChange(fields.filter((_, j) => j !== i))}>
+              Remove
+            </Button>
+            {problem ? (
+              <p id={`field-problem-${i}`} className="text-[12px] text-danger-ink md:col-span-4">
+                {problem}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+      <div>
+        <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...fields, { path: "", label: "", link: "" }])} disabled={fields.length >= 50}>
+          <Plus /> Add a field
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
 function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Action; allowBuiltin: boolean; onDone: (defined?: Action, before?: Action) => void }) {
   const [open, setOpen] = React.useState(false);
   const [key, setKey] = React.useState("");
@@ -362,6 +422,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const [url, setUrl] = React.useState("");
   const [schema, setSchema] = React.useState("");
   const [department, setDepartment] = React.useState("");
+  const [fields, setFields] = React.useState<FieldRow[]>([]);
   // The schema's error shows once the field has been left or a save tried,
   // not on a dialog that has only just opened.
   const [schemaTouched, setSchemaTouched] = React.useState(false);
@@ -378,6 +439,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
     setUrl(existing?.connectorUrl ?? "");
     setSchema(existing?.schemaJson ? prettyJson(existing.schemaJson) : "");
     setDepartment(existing?.department ?? "");
+    setFields((existing?.fields ?? []).map((f) => ({ path: f.path, label: f.label, link: f.link })));
     setSchemaTouched(false);
   };
   const onOpenChange = (next: boolean) => {
@@ -399,6 +461,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const seconds = (value: string, unit: number) => (value.trim() === "" ? NaN : Math.round(Number(value) * unit));
   const waitSeconds = seconds(waitHours, 3600);
   const deliverSeconds = seconds(deliverMinutes, 60);
+  const fieldsProblem = fields.some((f) => fieldProblem(f, fields));
   const timesProblem = !(Number.isSafeInteger(waitSeconds) && waitSeconds > 0) || !(Number.isSafeInteger(deliverSeconds) && deliverSeconds > 0) ? "Give how long it waits and how soon it is carried out." : "";
   const define = useMutation({
     mutationFn: () =>
@@ -413,6 +476,9 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
         connectorUrl: connector === "webhook" ? url.trim() : "",
         schemaJson: schema.trim(),
         department,
+        // Every save sends the fields: defining replaces them, so a save
+        // without them would clear them.
+        fields: fields.map((f) => ({ path: f.path.trim(), label: f.label.trim(), link: f.link.trim() })),
       }),
     onSuccess: (response) => {
       toast.success(existing ? "Action updated" : "Action defined");
@@ -445,7 +511,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             e.preventDefault();
             // A save shows what is wrong with the schema instead of sending it.
             setSchemaTouched(true);
-            if (schemaError || timesProblem) return;
+            if (schemaError || timesProblem || fieldsProblem) return;
             define.mutate();
           }}
         >
@@ -540,6 +606,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
               </Field>
             </div>
           </div>
+          <FieldsEditor fields={fields} onChange={setFields} />
           {existing?.connector === "webhook" && connector === "webhook" && url.trim() !== existing.connectorUrl ? (
             <p className="text-[13px] text-muted">
               A new URL gives the action a new audience: the receiver at the old one accepts nothing more, and the new one must be told the new audience.
@@ -552,7 +619,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             <Button
               type="submit"
               loading={define.isPending}
-              disabled={!key.trim() || !!timesProblem || (schemaTouched && !!schemaError)}
+              disabled={!key.trim() || !!timesProblem || fieldsProblem || (schemaTouched && !!schemaError)}
               aria-describedby={timesProblem ? "action-times-problem" : undefined}
             >
               Save

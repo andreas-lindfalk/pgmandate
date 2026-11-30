@@ -30,6 +30,7 @@ type MandateAction struct {
 	UpdatedBy         *uuid.UUID
 	UpdatedAt         time.Time
 	RemovedAt         *time.Time
+	Fields            []byte
 }
 
 type MandateAgent struct {
@@ -189,4 +190,14 @@ type MandateTenant struct {
 	Id        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+}
+
+type MandateVerdict struct {
+	TenantId   uuid.UUID
+	ProposalId uuid.UUID
+	Verdict    string
+	Reason     *string
+	Note       *string
+	DecidedBy  uuid.UUID
+	DecidedAt  time.Time
 }

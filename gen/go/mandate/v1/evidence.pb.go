@@ -415,9 +415,14 @@ func (x *ExportChainResponse) GetJsonl() string {
 }
 
 type ExportDecisionsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Also the dry runs a mandate would have allowed or a person gave a
+	// verdict on, each marked dryRun, with its verdict. Left out unless asked
+	// for, so a reader of outcome alone never takes a dry run for a
+	// decision.
+	IncludeDryRuns bool `protobuf:"varint,1,opt,name=include_dry_runs,json=includeDryRuns,proto3" json:"include_dry_runs,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ExportDecisionsRequest) Reset() {
@@ -448,6 +453,13 @@ func (x *ExportDecisionsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ExportDecisionsRequest.ProtoReflect.Descriptor instead.
 func (*ExportDecisionsRequest) Descriptor() ([]byte, []int) {
 	return file_mandate_v1_evidence_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ExportDecisionsRequest) GetIncludeDryRuns() bool {
+	if x != nil {
+		return x.IncludeDryRuns
+	}
+	return false
 }
 
 type ExportDecisionsResponse struct {
@@ -528,8 +540,9 @@ const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\x04head\x18\x04 \x01(\tR\x04head\"\x14\n" +
 	"\x12ExportChainRequest\"+\n" +
 	"\x13ExportChainResponse\x12\x14\n" +
-	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"\x18\n" +
-	"\x16ExportDecisionsRequest\"/\n" +
+	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl\"B\n" +
+	"\x16ExportDecisionsRequest\x12(\n" +
+	"\x10include_dry_runs\x18\x01 \x01(\bR\x0eincludeDryRuns\"/\n" +
 	"\x17ExportDecisionsResponse\x12\x14\n" +
 	"\x05jsonl\x18\x01 \x01(\tR\x05jsonl2\xda\x02\n" +
 	"\x0fEvidenceService\x12K\n" +

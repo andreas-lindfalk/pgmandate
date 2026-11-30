@@ -96,9 +96,18 @@ func (s *DryRunSuite) Test_AMandateWouldAllowItAndNothingHappens() {
 	s.Require().Equal(true, fields["proposal.created"]["dryRun"])
 	s.Require().Equal(true, fields["proposal.would_allow"]["dryRun"])
 	s.Require().NotContains(fields, "proposal.executed")
+	// The decisions export leaves dry runs out unless asked, and then holds
+	// what a mandate would have allowed, marked as a dry run.
 	decided, err := s.W.Kernel.Proposals.Decided(t.Owner)
 	s.Require().NoError(err)
 	s.Require().Empty(decided, "dry runs are left out of the decisions export")
+	withDry, _, err := s.W.Kernel.Proposals.DecidedWithVerdicts(t.Owner, true)
+	s.Require().NoError(err)
+	s.Require().Len(withDry, 2)
+	for _, d := range withDry {
+		s.Require().True(d.DryRun)
+		s.Require().Equal(proposals.StatusWouldAllow, d.Status)
+	}
 }
 
 // A person only dismisses a dry run; a live proposal is never dismissed.

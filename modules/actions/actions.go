@@ -60,10 +60,12 @@ type Action struct {
 	// is configured with it.
 	ConnectorAudience string
 	Department        string
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	RemovedAt         *time.Time
+	// Fields are what a reviewer is shown of a proposal's payload.
+	Fields    []Field
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	RemovedAt *time.Time
 }
 
 type Input struct {
@@ -81,6 +83,8 @@ type Input struct {
 	// Url is the webhook's address; empty for builtin.
 	Url        string
 	Department string
+	// Fields replace the action's fields; none clears them.
+	Fields []Field
 }
 
 type Service struct {
@@ -148,6 +152,14 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	case utf8.RuneCountInString(input.Department) > 100:
 		return Action{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
 	}
+	fields, err := checkFields(input.Fields)
+	if err != nil {
+		return Action{}, err
+	}
+	fieldsJson, err := json.Marshal(fields)
+	if err != nil {
+		return Action{}, err
+	}
 	if len(input.Schema) > 0 {
 		if _, err := Compile(input.Schema); errors.Is(err, ErrExternalRef) {
 			return Action{}, fault.New(fault.InvalidArgument, "the schema is not valid: "+ErrExternalRef.Error())
@@ -156,7 +168,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 		}
 	}
 	var result Action
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
 		existing, err := q.GetActionByKey(ctx, input.Key)
 		created := errors.Is(err, pgx.ErrNoRows)
@@ -181,6 +193,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				Id: id, TenantId: tenantId, Key: input.Key, Description: input.Description, Risk: input.Risk,
 				WaitSeconds: int64(input.WaitLimit / time.Second), DeliverSeconds: int64(input.DeliverWithin / time.Second),
 				MayExecute: input.MayExecute, Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department,
+				Fields: fieldsJson,
 			}); err != nil {
 				return err
 			}
@@ -190,7 +203,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 			if err := q.UpdateAction(ctx, repo.UpdateActionParams{
 				Id: id, Description: input.Description, Risk: input.Risk, MayExecute: input.MayExecute,
 				WaitSeconds: int64(input.WaitLimit / time.Second), DeliverSeconds: int64(input.DeliverWithin / time.Second),
-				Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department,
+				Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department, Fields: fieldsJson,
 			}); err != nil {
 				return err
 			}
@@ -220,6 +233,12 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 		}
 		if len(input.Schema) > 0 {
 			if payload["schemaSha256"], err = events.Digest(input.Schema); err != nil {
+				return err
+			}
+		}
+		// What a reviewer is shown, links included, by digest.
+		if len(fields) > 0 {
+			if payload["fieldsSha256"], err = events.Digest(json.RawMessage(fieldsJson)); err != nil {
 				return err
 			}
 		}
@@ -363,5 +382,7 @@ func toAction(row repo.GetActionByKeyRow) Action {
 	if row.Department != nil {
 		e.Department = *row.Department
 	}
+	// The database holds the shape; a row it holds always reads.
+	_ = json.Unmarshal(row.Fields, &e.Fields)
 	return e
 }

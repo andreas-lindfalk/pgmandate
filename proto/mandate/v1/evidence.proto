@@ -60,7 +60,13 @@ message ExportChainResponse {
   string jsonl = 1;
 }
 
-message ExportDecisionsRequest {}
+message ExportDecisionsRequest {
+  // Also the dry runs a mandate would have allowed or a person gave a
+  // verdict on, each marked dryRun, with its verdict. Left out unless asked
+  // for, so a reader of outcome alone never takes a dry run for a
+  // decision.
+  bool include_dry_runs = 1;
+}
 
 message ExportDecisionsResponse {
   string jsonl = 1;

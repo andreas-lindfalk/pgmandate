@@ -31,7 +31,13 @@ WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
 
 -- name: ListDecided :many
 -- What people and mandates decided: not what was withdrawn or expired.
-SELECT * FROM mandate.proposals WHERE status IN ('approved', 'rejected', 'executed') ORDER BY decided_at, id;
+-- With dry runs, also what a mandate would have allowed or a person gave a
+-- verdict on.
+SELECT * FROM mandate.proposals p
+WHERE p.status IN ('approved', 'rejected', 'executed')
+    OR (@include_dry_runs::boolean AND (p.status = 'would_allow'
+        OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id))))
+ORDER BY p.decided_at, p.id;
 
 -- name: DecideProposal :exec
 UPDATE mandate.proposals
@@ -88,3 +94,16 @@ SELECT (revoked_at IS NULL)::boolean AS live FROM mandate.agents WHERE id = @id 
 -- execution already running. Read it after this: under read committed a
 -- statement sees what committed before it began.
 SELECT 1 FROM mandate.actions WHERE key = @key FOR SHARE;
+
+-- name: InsertVerdict :exec
+-- Who and when are the database's to set (verdicts_guard).
+INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, decided_by)
+VALUES (mandate.current_tenant(), @proposal_id, @verdict, sqlc.narg('reason'), sqlc.narg('note'), mandate.current_actor());
+
+-- name: VerdictsByProposals :many
+SELECT proposal_id, verdict, reason, note, decided_by, decided_at
+FROM mandate.verdicts
+WHERE proposal_id = ANY(@proposal_ids::uuid[]);
+
+-- name: HasVerdict :one
+SELECT EXISTS (SELECT 1 FROM mandate.verdicts WHERE proposal_id = @proposal_id)::boolean;

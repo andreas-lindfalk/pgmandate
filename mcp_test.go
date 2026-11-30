@@ -405,13 +405,15 @@ func (s *McpSuite) Test_TheAgentGetsTheConnectorsResult() {
 	s.Require().Contains(waiting["next"], "Do not propose it again")
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		_, _ = s.W.Kernel.Proposals.Reject(t.Owner, uuid.MustParse(waiting["proposalId"].(string)), "not today")
+		_, _ = s.W.Kernel.Proposals.RejectWith(t.Owner, uuid.MustParse(waiting["proposalId"].(string)), "not today", "needs_info")
 	}()
 	started := time.Now()
 	decided, errText := s.read(session, "get_proposal", map[string]any{"proposal_id": waiting["proposalId"], "wait_seconds": 10})
 	s.Require().Empty(errText)
 	s.Require().Equal(proposals.StatusRejected, decided["status"])
 	s.Require().Equal("not today", decided["decisionNote"])
+	s.Require().Equal("needs_info", decided["reason"], "the agent reads why, as a code")
+	s.Require().Contains(decided["outcome"], "for this reason: needs_info")
 	s.Require().Less(time.Since(started), 5*time.Second, "the wait ends when the decision comes")
 }
 

@@ -19,6 +19,11 @@ service ProposalService {
   // DismissProposal sets a waiting dry run aside. A dry run is never
   // approved or rejected.
   rpc DismissProposal(DismissProposalRequest) returns (DismissProposalResponse);
+  // RecordVerdict records what a person would have done with a dry run:
+  // one that waits, which it then sets aside, or one a mandate would have
+  // allowed. Nothing is carried out. A live proposal's verdict is its
+  // decision.
+  rpc RecordVerdict(RecordVerdictRequest) returns (RecordVerdictResponse);
   // RedeliverProposal sends again a delivery that was never sent, before
   // its deadline.
   rpc RedeliverProposal(RedeliverProposalRequest) returns (RedeliverProposalResponse);
@@ -139,6 +144,38 @@ message Proposal {
   // Made while its agent was in dry run: never carried out. It ends
   // would_allow, dismissed, withdrawn or expired.
   bool dry_run = 26;
+  // The action's fields, read from the payload, in the owner's order. A
+  // field the payload does not have is left out.
+  repeated ShownField fields = 27;
+  // A person's view of it: their decision, or on a dry run what they would
+  // have done. Unset when there is none.
+  Verdict verdict = 28;
+}
+
+// A field of the action, as it reads on this proposal.
+message ShownField {
+  string path = 1;
+  string label = 2;
+  // A string as it is, a number as written, anything else as compact JSON.
+  string value = 3;
+  // The field's link filled with the value; empty when it has none, or the
+  // value is not a string or a number.
+  string link = 4;
+}
+
+// A person's view of a proposal, never changed.
+message Verdict {
+  // approve, edit (approve, with changes) or reject.
+  string verdict = 1;
+  // For an edit or a rejection, one of wrong_facts, wrong_amount,
+  // wrong_action, against_policy, needs_info, duplicate or other. Always
+  // there for a dry run's edit or rejection; may be empty for a live
+  // rejection. Reasons may be added.
+  string reason = 2;
+  // A dry run's note. A live decision's note is the proposal's.
+  string note = 3;
+  string decided_by = 4;
+  google.protobuf.Timestamp decided_at = 5;
 }
 
 // One thing the agent says it looked at. A claim for a person to check.
@@ -192,6 +229,8 @@ message ApproveProposalRequest {
   string payload_json = 3;
   bool confirm = 4;
   string note = 5;
+  // Why it was edited, as for a verdict; only with an edit, empty for none.
+  string reason = 6;
 }
 
 message ApproveProposalResponse {
@@ -201,6 +240,8 @@ message ApproveProposalResponse {
 message RejectProposalRequest {
   string id = 1;
   string note = 2;
+  // Why, as for a verdict; empty for none.
+  string reason = 3;
 }
 
 message RejectProposalResponse {
@@ -213,5 +254,16 @@ message DismissProposalRequest {
 }
 
 message DismissProposalResponse {
+  Proposal proposal = 1;
+}
+message RecordVerdictRequest {
+  string id = 1;
+  // approve, edit or reject.
+  string verdict = 2;
+  // Required for an edit or a rejection, never for an approval.
+  string reason = 3;
+  string note = 4;
+}
+message RecordVerdictResponse {
   Proposal proposal = 1;
 }

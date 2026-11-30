@@ -2,6 +2,17 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: fields a reviewer can read, and verdicts
+
+The first two items of the pilot's dry run ([design-reviewing.md](design-reviewing.md)).
+
+- **An action's fields.** A path into the payload, a label, and an optional link where the agent's value fills one encoded part of the path or query. The service and the database hold the same rule for a link, and a test holds the two to the same answer on generated patterns. A fuzz test holds every filled link to its pattern's scheme, host, path segments and query parameters. It found that a pattern could hold characters a URL does not allow, such as `"`; a pattern now holds only what RFC 3986 allows, with `%` only as an escape.
+- **Verdicts, in a table of their own.** A live decision writes its verdict in the same transaction; on a dry run a person records what they would have done. The database holds each verdict to its proposal, so a verdict cannot be forged by the agent, written for another person's decision, or added later to an execution, and a person's decision does not commit without its verdict. Decisions made before were filled in by the migration, without a reason. A live edit or rejection may carry a reason: the web app asks, an API caller may leave it out.
+- **This reverses a choice of 0.1** ([design-0.1.md](design-0.1.md), settled question 3): a waiting dry run could only be dismissed, since "would approve" would look like a decision and the figures should come from real decisions. A verdict is kept apart from the status and marked as a dry run's everywhere, so it never reads as a decision, and the figures can count the two apart. Without it, a pilot that starts in a dry run has nothing to set a rule against.
+- **The decisions export carries verdicts, and dry runs when asked for.** Each line gains its verdict and reason. With `-dry-runs` it also holds the dry runs a mandate would have allowed or a person gave a verdict on, marked `dryRun`: the labelled record a dry run is for. They are left out by default, since a reader that looks only at `outcome` would take a dry run a person rejected for an allowed one.
+- **On the command line, `action define` keeps the fields it is not given.** Defining replaces a whole definition, but fields are new, and a script written before them would clear an owner's fields without a word. A flag a command does not read is refused rather than ignored, so a dismissal never drops a verdict it was given.
+- **The upgrade test runs on rows 0.1.0 wrote.** It filled the old schema using today's code, and the first new column after 0.1.0 made that impossible: today's code writes what 0.1.0's schema does not have. `testdata/upgrade/v0.1.0.sql` is now the rows the release wrote itself, its demo and an approval with an edit, dumped once. It is never edited.
+
 ## 2026-11-30: a head kept outside the database
 
 The threat model said to keep the log's latest hash somewhere the database owner cannot reach, and pgmandate gave no way to do either half: `verify` did not print it, and nothing checked a chain against one kept.

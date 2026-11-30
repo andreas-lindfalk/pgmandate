@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState, ErrorState, Field, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
+import { Select } from "@/components/ui/select";
 import type { Event } from "@/gen/mandate/v1/evidence_pb";
-import type { Delivery, Proposal } from "@/gen/mandate/v1/proposals_pb";
+import type { Delivery, Proposal, ShownField } from "@/gen/mandate/v1/proposals_pb";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import {
@@ -18,6 +19,8 @@ import {
   formatRelative,
   hostOf,
   prettyJson,
+  reasonLabel,
+  reasons,
   riskLabel,
   riskTone,
   shortId,
@@ -25,6 +28,7 @@ import {
   statusLabel,
   executions,
   toDate,
+  verdictLabel,
 } from "@/lib/format";
 import { sameJson } from "@/lib/json";
 import { useSession } from "@/lib/session";
@@ -420,11 +424,53 @@ function Account({ proposal }: { proposal: Proposal }) {
   );
 }
 
+/**
+ * The action's fields, read from the payload: the owner's label, the
+ * agent's value, and the owner's link with the value in it. The host is
+ * shown beside a link, since it is the owner's and says where it goes.
+ */
+function FieldsCard({ fields }: { fields: ShownField[] }) {
+  return (
+    <Card className="p-4">
+      <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-[13.5px]">
+        {fields.map((f) => (
+          <React.Fragment key={f.path}>
+            <dt className="label-mono text-[11px] text-muted" title={f.path}>
+              {f.label}
+            </dt>
+            <dd className="min-w-0 break-words font-mono text-[12.5px]">
+              {f.link ? (
+                <>
+                  <a href={f.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2" title={f.link}>
+                    {f.value}
+                  </a>
+                  <span className="ml-2 font-sans text-[12px] text-muted">{hostOf(f.link)}</span>
+                </>
+              ) : (
+                f.value
+              )}
+            </dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+/** What a person would have done, in words. */
+const wouldHave: Record<string, string> = { approve: "approved it", edit: "approved it with changes", reject: "rejected it" };
+
+/** The option a live rejection takes when no reason is given: the select cannot hold an empty value. */
+const noReason = "none";
+
 function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const queryClient = useQueryClient();
   const one = useQuery({ queryKey: ["proposal", id], queryFn: () => api.proposals.getProposal({ id }), refetchInterval: 5_000 });
   const actions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
   const [note, setNote] = React.useState("");
+  const [reason, setReason] = React.useState("");
+  // What a person would have done with a dry run.
+  const [verdict, setVerdict] = React.useState("");
   // The server asks for a confirmation the page did not foresee, such as
   // an edit its own assessment makes high risk: then the page asks too.
   const [confirmAsked, setConfirmAsked] = React.useState(false);
@@ -456,7 +502,9 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const approve = useMutation({
     // The payload is sent only when it really differs, so looking at it
     // never marks a proposal as edited.
-    mutationFn: () => api.proposals.approveProposal({ id, note, confirm, payloadJson: changed ? payload : "" }),
+    // A reason goes with an edit; an approval that changes nothing sends none.
+    mutationFn: () =>
+      api.proposals.approveProposal({ id, note, confirm, payloadJson: changed ? payload : "", reason: changed && reason !== noReason ? reason : "" }),
     onSuccess: () => {
       toast.success(changed ? "Approved with your edits" : "Approved");
       invalidate();
@@ -468,13 +516,22 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
     },
   });
   const reject = useMutation({
-    mutationFn: () => api.proposals.rejectProposal({ id, note }),
+    mutationFn: () => api.proposals.rejectProposal({ id, note, reason: reason === noReason ? "" : reason }),
     onSuccess: () => {
       toast.success("Rejected");
       invalidate();
       onDecided();
     },
     onError: (error) => toast.error("Could not reject", { description: errorText(error) }),
+  });
+  const record = useMutation({
+    mutationFn: () => api.proposals.recordVerdict({ id, verdict, reason: verdict === "approve" ? "" : reason, note }),
+    onSuccess: () => {
+      toast.success("Verdict recorded");
+      invalidate();
+      onDecided();
+    },
+    onError: (error) => toast.error("Could not record the verdict", { description: errorText(error) }),
   });
   const dismiss = useMutation({
     mutationFn: () => api.proposals.dismissProposal({ id, note }),
@@ -502,8 +559,11 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const decision = one.data.history.find((e) =>
     ["proposal.approved", "proposal.rejected", "proposal.withdrawn", "proposal.expired", "proposal.dismissed"].includes(e.type),
   );
-  // A dry run is never carried out: a person only dismisses it.
+  // A dry run is never carried out: a person says what they would have
+  // done, or dismisses it.
   const dry = p.dryRun;
+  const judging = dry && !p.verdict && (pending || p.status === "would_allow");
+  const verdictEvent = one.data.history.find((e) => e.type === "proposal.verdict");
   return (
     <div className="flex flex-col gap-5">
       <Link to="/inbox" className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground lg:hidden">
@@ -541,12 +601,15 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         </p>
       </div>
 
+      {p.fields.length > 0 ? <FieldsCard fields={p.fields} /> : null}
+
       {dry ? (
         <Card className="border-accent/40 p-4 text-[13.5px]">
           <p className="font-medium">A dry run: nothing here is carried out.</p>
           <p className="mt-1 text-muted">
             The agent is in dry run. It keeps its own credential and does this itself; pgmandate records what it would have decided. A dry run is never
-            approved or rejected; dismiss it once you have looked at it. An owner makes the agent live under Agents &amp; actions.
+            approved or rejected: say what you would have done, and the record shows where your people and your mandates differ. An owner makes the
+            agent live under Agents &amp; actions.
           </p>
         </Card>
       ) : null}
@@ -584,7 +647,14 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           ) : null}
         </Card>
       ) : null}
-      {decision ? (
+      {dry && p.verdict ? (
+        <Card className="bg-sunken p-4 text-[13.5px]">
+          {verdictEvent?.actorName || "A person"} would have {wouldHave[p.verdict.verdict] ?? p.verdict.verdict}
+          {p.verdict.reason ? ` (${(reasonLabel[p.verdict.reason] ?? p.verdict.reason).toLowerCase()})` : ""}, {formatDateTime(p.verdict.decidedAt)}
+          {p.verdict.note ? `: “${p.verdict.note}”` : "."}
+        </Card>
+      ) : null}
+      {decision && !(dry && p.verdict) ? (
         <Card className="bg-sunken p-4 text-[13.5px]">
           {p.status === "withdrawn"
             ? `Withdrawn by the agent, ${formatDateTime(p.decidedAt)}`
@@ -594,6 +664,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             ? `Dismissed by ${decision.actorName || "a person"}, ${formatDateTime(p.decidedAt)}`
             : `${statusLabel[p.status]} by ${decision.actorName || "a person"}, ${formatDateTime(p.decidedAt)}`}
           {p.decisionNote ? `: “${p.decisionNote}”` : "."}
+          {!dry && p.verdict?.reason ? ` Reason: ${(reasonLabel[p.verdict.reason] ?? p.verdict.reason).toLowerCase()}.` : null}
         </Card>
       ) : null}
 
@@ -670,15 +741,46 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
       <Checks proposal={p} hasSchema={actions.data ? !!action?.schemaJson : undefined} />
       <Account proposal={p} />
 
-      {pending && dry ? (
+      {judging ? (
         <div className="flex flex-col gap-3 border-t border-border pt-5">
-          <Field label="Note" htmlFor="note" hint="Kept in the audit trail with the dismissal. Optional.">
+          <fieldset>
+            <legend className="text-[14px] font-medium">What would you have done?</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {Object.entries(verdictLabel).map(([value, label]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex min-h-10 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-3 text-[13.5px]",
+                    verdict === value ? "border-accent bg-accent/10" : "border-input-border",
+                  )}
+                >
+                  <input type="radio" name="verdict" value={value} checked={verdict === value} onChange={() => setVerdict(value)} />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {verdict && verdict !== "approve" ? (
+            <Field label="Why" htmlFor="verdict-reason" hint="Counted with the others, so the agent and its rules can be set against them.">
+              <Select id="verdict-reason" value={reason === noReason ? "" : reason} onValueChange={setReason} options={reasons} placeholder="Choose a reason" />
+            </Field>
+          ) : null}
+          <Field label="Note" htmlFor="note" hint={pending ? "Kept with your verdict, or with a dismissal. Optional." : "Kept with your verdict. Optional."}>
             <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
           </Field>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => dismiss.mutate()} loading={dismiss.isPending}>
-              <X /> Dismiss
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => record.mutate()}
+              loading={record.isPending}
+              disabled={!verdict || (verdict !== "approve" && (!reason || reason === noReason))}
+            >
+              <Check /> Record the verdict
             </Button>
+            {pending ? (
+              <Button variant="ghost" className="ml-auto" onClick={() => dismiss.mutate()} loading={dismiss.isPending}>
+                <X /> Dismiss without a verdict
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -686,6 +788,15 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         <div className="flex flex-col gap-3 border-t border-border pt-5">
           <Field label="Note" htmlFor="note" hint="Kept in the audit trail with the decision. Required to reject: the agent and the auditor will read it.">
             <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+          </Field>
+          <Field label="Reason, if you reject or edit" htmlFor="reject-reason" hint="A code the agent and the figures can count: wrong amount is not the same as not our policy.">
+            <Select
+              id="reject-reason"
+              value={reason}
+              onValueChange={setReason}
+              options={[{ value: noReason, label: "No reason given" }, ...reasons]}
+              placeholder="Choose a reason"
+            />
           </Field>
           {needsConfirm ? (
             <label className="flex items-center gap-2 text-[13.5px]">

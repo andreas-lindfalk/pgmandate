@@ -40,6 +40,8 @@ import (
 //   - a mandate never allows more than its budget;
 //   - a delivery that may have been sent never ends as not sent;
 //   - a dry run is never carried out and never delivered;
+//   - a person's decision, or their view of a dry run, has one verdict that
+//     agrees with it, and nothing else has one;
 //   - the log verifies.
 //
 // Operations run one at a time; the tests of races are elsewhere. A longer
@@ -67,6 +69,9 @@ type modelProposal struct {
 	status   string
 	// delivery is set once the proposal is approved or executed.
 	delivery *modelDelivery
+	// verdict and reason are a person's view, once there is one.
+	verdict string
+	reason  string
 }
 
 type modelDelivery struct {
@@ -204,6 +209,11 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 			if w.spent == modelBudget {
 				reached["budget spent"]++
 			}
+			for _, p := range w.proposals {
+				if p.verdict != "" {
+					reached[map[bool]string{true: "verdict on a dry run", false: "verdict on a decision"}[p.dryRun]]++
+				}
+			}
 			for _, line := range w.log {
 				if strings.HasPrefix(line, "attack:") {
 					reached["attack"]++
@@ -218,7 +228,7 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 	if sequences >= defaultModelSequences {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
-			"budget spent", "attack"} {
+			"budget spent", "attack", "verdict on a dry run", "verdict on a decision"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 	}
@@ -272,6 +282,7 @@ func (s *ModelSuite) step(w *world) {
 			s.Require().NoError(err, w.history())
 			p.status = proposals.StatusApproved
 			p.delivery = &modelDelivery{status: deliveries.StatusPending}
+			p.verdict = proposals.VerdictApprove
 		} else {
 			s.Require().Error(err, w.history())
 		}
@@ -280,11 +291,13 @@ func (s *ModelSuite) step(w *world) {
 		if p == nil {
 			return
 		}
-		_, err := s.W.Kernel.Proposals.Reject(w.t.Reviewer, p.id, "no")
-		w.note("reject %s (%s) -> %v", p.id, p.status, err)
+		reason := []string{"", "duplicate", "wrong_amount"}[w.r.IntN(3)]
+		_, err := s.W.Kernel.Proposals.RejectWith(w.t.Reviewer, p.id, "no", reason)
+		w.note("reject %s (%s) because %q -> %v", p.id, p.status, reason, err)
 		if p.status == proposals.StatusPending && !p.dryRun {
 			s.Require().NoError(err, w.history())
 			p.status = proposals.StatusRejected
+			p.verdict, p.reason = proposals.VerdictReject, reason
 		} else {
 			s.Require().Error(err, w.history())
 		}
@@ -369,6 +382,36 @@ func (s *ModelSuite) step(w *world) {
 		} else {
 			p.delivery.status = deliveries.StatusNotSent
 		}
+	case op < 93: // a person says what they would have done with a dry run
+		var dry []*modelProposal
+		for _, p := range w.proposals {
+			if p.dryRun {
+				dry = append(dry, p)
+			}
+		}
+		p := w.pick(proposals.StatusPending, proposals.StatusWouldAllow)
+		if len(dry) > 0 && w.r.IntN(4) > 0 {
+			p = dry[w.r.IntN(len(dry))]
+		}
+		if p == nil {
+			return
+		}
+		verdict := []string{proposals.VerdictApprove, proposals.VerdictEdit, proposals.VerdictReject}[w.r.IntN(3)]
+		reason := ""
+		if verdict != proposals.VerdictApprove {
+			reason = proposals.Reasons[w.r.IntN(len(proposals.Reasons))]
+		}
+		_, err := s.W.Kernel.Proposals.RecordVerdict(w.t.Reviewer, p.id, proposals.VerdictInput{Verdict: verdict, Reason: reason})
+		w.note("verdict %s on %s (%s, dry run %v, verdict %q) -> %v", verdict, p.id, p.status, p.dryRun, p.verdict, err)
+		if p.dryRun && p.verdict == "" && (p.status == proposals.StatusPending || p.status == proposals.StatusWouldAllow) {
+			s.Require().NoError(err, w.history())
+			if p.status == proposals.StatusPending {
+				p.status = proposals.StatusDismissed
+			}
+			p.verdict, p.reason = verdict, reason
+		} else {
+			s.Require().Error(err, w.history())
+		}
 	default: // something that must never work, straight at the database
 		s.attack(w)
 	}
@@ -411,6 +454,16 @@ func (s *ModelSuite) attack(w *world) {
 		{"the owner raises the budget", w.t.Owner, `UPDATE mandate.mandates SET budget_count = 1000 WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner un-revokes the mandate", w.t.Owner, `UPDATE mandate.mandates SET revoked_at = NULL WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner deletes the last event", w.t.Owner, `DELETE FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1) AND seq = (SELECT max(seq) FROM mandate.events)`, p.id, "events"},
+		{"the agent records a verdict", w.t.Agent, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"},
+		{"another tenant records a verdict", w.other.Reviewer, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"},
+		{"the owner rewrites a verdict", w.t.Owner, `UPDATE mandate.verdicts SET verdict = 'approve', reason = NULL WHERE proposal_id = $1`, p.id, "verdicts"},
+		{"the owner removes a verdict", w.t.Owner, `DELETE FROM mandate.verdicts WHERE proposal_id = $1`, p.id, "verdicts"},
+	}
+	if !p.dryRun && p.verdict == "" && p.status != proposals.StatusPending {
+		// A decision the model knows to have no verdict, such as an
+		// execution, gets none later, from anyone.
+		attempts = append(attempts,
+			attempt{"a person adds a verdict to a decision that has none", w.t.Reviewer, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"})
 	}
 	if p.delivery != nil && (p.delivery.possiblySent || p.delivery.status != deliveries.StatusPending) {
 		// The system may end a delivery never sent as not sent, such as one
@@ -454,7 +507,10 @@ func (s *ModelSuite) snapshot(table string, id uuid.UUID) string {
 	s.T().Helper()
 	var text string
 	query := `SELECT row_to_json(r)::text FROM mandate.` + table + ` r WHERE r.id = $1`
-	if table == "events" {
+	switch table {
+	case "verdicts":
+		query = `SELECT coalesce((SELECT row_to_json(r)::text FROM mandate.verdicts r WHERE r.proposal_id = $1), 'none')`
+	case "events":
 		query = `SELECT count(*)::text || ':' || coalesce(max(seq), 0)::text FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1)`
 	}
 	err := s.W.Pg.Owner.QueryRow(context.Background(), query, id).Scan(&text)
@@ -488,6 +544,17 @@ func (s *ModelSuite) check(w *world, where string) {
 		if d.PossiblySent() {
 			s.Require().NotEqual(deliveries.StatusNotSent, d.Status, "%s: a delivery that may have been sent ends not sent; %s", where, w.history())
 		}
+	}
+	ids := make([]uuid.UUID, 0, len(w.proposals))
+	for _, mp := range w.proposals {
+		ids = append(ids, mp.id)
+	}
+	verdicts, err := s.W.Kernel.Proposals.VerdictsOf(w.t.Owner, ids)
+	s.Require().NoError(err, where)
+	for _, mp := range w.proposals {
+		v := verdicts[mp.id]
+		s.Require().Equal(mp.verdict, v.Verdict, "%s: the verdict of %s; %s", where, mp.id, w.history())
+		s.Require().Equal(mp.reason, v.Reason, "%s: the reason of %s; %s", where, mp.id, w.history())
 	}
 	var spent int
 	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,

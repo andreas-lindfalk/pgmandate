@@ -44,6 +44,26 @@ export const statusLabel: Record<string, string> = {
   dismissed: "Dismissed",
 };
 
+/**
+ * Why a person edited or rejected, in the server's order: the codes a
+ * program counts, with the words a person reads. Held to the server's list
+ * (proposals.Reasons) by a test.
+ */
+export const reasons: { value: string; label: string }[] = [
+  { value: "wrong_facts", label: "The facts are wrong" },
+  { value: "wrong_amount", label: "The amount is wrong" },
+  { value: "wrong_action", label: "Something else was needed" },
+  { value: "against_policy", label: "Not what we do" },
+  { value: "needs_info", label: "Not enough to decide on" },
+  { value: "duplicate", label: "Already done or asked for" },
+  { value: "other", label: "Other: the note says" },
+];
+
+export const reasonLabel: Record<string, string> = Object.fromEntries(reasons.map((r) => [r.value, r.label]));
+
+/** What a person decided, or on a dry run would have. */
+export const verdictLabel: Record<string, string> = { approve: "Approve", edit: "Approve with changes", reject: "Reject" };
+
 export const flagLabel: Record<string, string> = {
   steering_text: "Text that tries to steer a model",
 };
@@ -76,6 +96,7 @@ export const eventLabel: Record<string, string> = {
   "proposal.expired": "Expired: nobody decided in time",
   "proposal.would_allow": "Dry run: a mandate would allow it",
   "proposal.dismissed": "Dry run dismissed by a person",
+  "proposal.verdict": "A person's verdict on a dry run",
   "agent.mode_changed": "Agent's mode changed",
   "proposal.notified": "Chat channel told",
   "agent.limits_set": "Agent's limits set",
@@ -107,6 +128,7 @@ export const proposalEvents = new Set([
   "proposal.expired",
   "proposal.would_allow",
   "proposal.dismissed",
+  "proposal.verdict",
   "proposal.notified",
   "delivery.retargeted",
   "delivery.done",

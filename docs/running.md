@@ -15,7 +15,7 @@ From a first tenant on your own machine to a server you run for real, and how a 
 7. A refund is high risk, and high risk is never delegated: it waits.
 8. Two more tickets use up the budget; the next one waits. One delivery is made to fail once, to show the retry.
 9. The owner approves one waiting proposal and rejects another.
-10. A second agent, new and so in dry run, proposes over MCP: a mandate would allow one proposal, and nothing is delivered or spent; the owner dismisses the other.
+10. A second agent, new and so in dry run, proposes over MCP: a mandate would allow one proposal, and nothing is delivered or spent; the owner dismisses the other. In the inbox, a person can say what they would have done with either.
 11. The call-back's minute is up. The agent reads it as expired, the owner can no longer approve it, and nothing is delivered.
 12. Five statements that no rule allows are sent straight to Postgres, as the system, the owner and the agent. Each is refused, with the database's own message.
 13. The log verifies.

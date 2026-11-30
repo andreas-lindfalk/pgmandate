@@ -300,6 +300,24 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.ErrorContains(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile}, &out), "broken at seq 5")
 	require.Error(t, run(ctx, "verify-export", []string{"-tenant", agentId, "-file", chainFile}, &out), "another tenant's id does not verify it")
 
+	// The fields a reviewer is shown, as JSON.
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`,
+		"-fields", `[{"path":"ticket.id","label":"Ticket","link":"https://helpdesk.example/t/{value}"},{"path":"assignee","label":"Assignee"}]`}, &out))
+	require.Contains(t, out.String(), `  shows ticket.id as "Ticket"  https://helpdesk.example/t/{value}`)
+	require.Contains(t, out.String(), `  shows assignee as "Assignee"`)
+	// Defined again without -fields, it keeps them; -fields '[]' clears them.
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-risk", "medium", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`}, &out))
+	require.Contains(t, out.String(), `  shows ticket.id as "Ticket"`)
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`, "-fields", `[]`}, &out))
+	require.NotContains(t, out.String(), "shows")
+	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`,
+		"-fields", `[{"path":"a","label":"A","href":"x"}]`}, &out), "-fields is a JSON list")
+	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`,
+		"-fields", `[{"path":"a","label":"A","link":"https://{value}/"}]`}, &out), "one {value}")
+
 	// The agent proposes from the command line, over MCP, as any agent does.
 	appPool, err := db.Open(ctx, pg.AppUrl)
 	require.NoError(t, err)
@@ -318,6 +336,21 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", dryId, "-note", "seen"}, &out))
 	require.Contains(t, out.String(), "dismissed")
 	require.Contains(t, out.String(), "(dry run: never carried out)")
+	require.NotContains(t, out.String(), "verdict", "a dismissal without a verdict")
+	// Another dry run, and what the person would have done with it.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Toner", "-rationale", "Tried.", "-payload", `{"subject":"Toner"}`, "-run", "dry-2"}, &out))
+	judgedId := submatch(t, `"proposalId": "([0-9a-f-]{36})"`, out.String())
+	require.ErrorContains(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject"}, &out), "says why")
+	out.Reset()
+	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject", "-reason", "wrong_facts", "-note", "no such printer"}, &out))
+	require.Contains(t, out.String(), "dismissed")
+	require.Contains(t, out.String(), `verdict reject (wrong_facts): "no such printer"`)
+	// A flag a command does not read is refused: a dismissal never loses a
+	// verdict it was given.
+	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "reject", "-reason", "duplicate"}, &out), "-reason is for reject and verdict")
+	require.ErrorContains(t, run(ctx, "approve", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", judgedId, "-verdict", "approve"}, &out), "-verdict is for verdict")
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-dry-runs"}, &out), "-dry-runs is for export")
 	out.Reset()
 	require.Error(t, run(ctx, "agent", []string{"mode", "-tenant", tenantId, "-as", "cli@test.example", "-agent", agentId, "-mode", "sometimes"}, &out))
 	require.NoError(t, run(ctx, "agent", []string{"mode", "-tenant", tenantId, "-as", "cli@test.example", "-agent", agentId, "-mode", "live"}, &out))
@@ -374,6 +407,21 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId}, &out))
 	require.Regexp(t, `(?m)^`+lateId+` expired   low     tickets\.escalate +"Late"$`, out.String(), "the stored status is still pending")
 	require.ErrorContains(t, run(ctx, "approve", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", lateId, "-confirm"}, &out), "the proposal has expired")
+	// A rejection with a reason, and the export that carries it.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.escalate", "-title", "Twice", "-rationale", "Escalate.", "-payload", `{"subject":"y"}`}, &out))
+	twiceId := submatch(t, `"proposalId": "([0-9a-f-]{36})"`, out.String())
+	require.ErrorContains(t, run(ctx, "reject", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", twiceId, "-reason", "rude"}, &out), "the reason is one of")
+	out.Reset()
+	require.NoError(t, run(ctx, "reject", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", twiceId, "-note", "asked already", "-reason", "duplicate"}, &out))
+	require.Contains(t, out.String(), "verdict reject (duplicate)")
+	out.Reset()
+	require.NoError(t, run(ctx, "export", []string{"-tenant", tenantId}, &out))
+	require.Regexp(t, `"proposalId":"`+twiceId+`"[^\n]*"verdict":"reject","reason":"duplicate"`, out.String())
+	require.NotContains(t, out.String(), judgedId, "dry runs only when asked for")
+	out.Reset()
+	require.NoError(t, run(ctx, "export", []string{"-tenant", tenantId, "-dry-runs"}, &out))
+	require.Regexp(t, `"proposalId":"`+judgedId+`"[^\n]*"dryRun":true,"verdict":"reject","reason":"wrong_facts","verdictNote":"no such printer"`, out.String())
 	// The mandates command counts what each mandate has spent, as the
 	// database does: the demo's mandates have spent some and none.
 	out.Reset()
