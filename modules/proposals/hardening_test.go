@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
@@ -787,37 +786,6 @@ func (s *HardeningSuite) Test_ASkipAfterADecisionRecordsNothing() {
 	s.Require().NotContains(s.eventTypes(t.Owner, rejected.Id), "proposal.execution_skipped")
 	s.Require().Equal([]uuid.UUID{waiting.Id}, told, "only the proposal that still waits is told about")
 	s.verifyChain(t.Owner)
-}
-
-// changeAtOnce runs one statement as the actor in ctx and waits for no
-// row lock: it fails with lock_not_available when another transaction
-// holds a row the statement changes.
-func (s *HardeningSuite) changeAtOnce(ctx context.Context, statement string, args ...any) error {
-	return db.InTx(ctx, s.W.Pg.App, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '300ms'`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, statement, args...)
-		return err
-	})
-}
-
-// held asserts that a statement gave up waiting for a row lock.
-func (s *HardeningSuite) held(err error, what string) {
-	s.T().Helper()
-	var pgErr *pgconn.PgError
-	s.Require().ErrorAs(err, &pgErr, what)
-	s.Require().Equal("55P03", pgErr.Code, what)
-}
-
-// within waits for a channel to close, or fails the test.
-func (s *HardeningSuite) within(c <-chan struct{}, what string) {
-	s.T().Helper()
-	select {
-	case <-c:
-	case <-time.After(10 * time.Second):
-		s.Require().FailNow("timed out waiting: " + what)
-	}
 }
 
 // An execution that has passed its checks holds the agent and the action's

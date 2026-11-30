@@ -14,6 +14,11 @@
 // It also refuses a refund once the delivery's notAfter has passed, even in
 // the middle of its own work: a refund made later than that could be made
 // twice, after a person settled the delivery as not done.
+//
+// Once per proposal is not enough on its own: two proposals for the same
+// refund are two proposals, and two refunds of 50.00 fit an order of
+// 120.00. So a refund settles a support ticket from the shop's own records,
+// and a ticket is settled once.
 package refunds
 
 import (
@@ -34,10 +39,11 @@ const Action = "refunds.issue"
 // Schema is the action's payload schema, to define the action with.
 const Schema = `{
   "type": "object",
-  "required": ["orderId", "amountCents", "currency", "daysSinceDelivery"],
+  "required": ["orderId", "ticketId", "amountCents", "currency", "daysSinceDelivery"],
   "additionalProperties": false,
   "properties": {
     "orderId": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The order's id, as the shop shows it."},
+    "ticketId": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The shop's support ticket about the order that the refund settles. One ticket is settled by one refund."},
     "amountCents": {"type": "integer", "minimum": 1, "description": "The amount to refund, in cents of the order's currency."},
     "currency": {"type": "string", "enum": ["EUR", "SEK", "USD"], "description": "The currency the order was paid in."},
     "daysSinceDelivery": {"type": "integer", "minimum": 0, "description": "Whole days from the delivery until now, in UTC, rounded down."}
@@ -46,7 +52,11 @@ const Schema = `{
 
 // Request is the payload: what the agent proposes, and the facts it claims.
 type Request struct {
-	OrderId     string `json:"orderId"`
+	OrderId string `json:"orderId"`
+	// TicketId is the shop's support ticket the refund settles: what makes
+	// two proposals the same refund, whatever their ids. It is a claim like
+	// the others, checked against the shop's tickets.
+	TicketId    string `json:"ticketId"`
 	AmountCents int64  `json:"amountCents"`
 	Currency    string `json:"currency"`
 	// DaysSinceDelivery is a claim a condition may rest on; the receiver
@@ -74,11 +84,16 @@ type Store struct {
 	mu      sync.Mutex
 	orders  map[string]*Order
 	refunds map[uuid.UUID]Refund
+	// tickets are the support tickets opened about each order, by id.
+	tickets map[string]string
+	// settled is the proposal whose refund settled each ticket.
+	settled map[string]uuid.UUID
 	now     func() time.Time
+	opened  int
 }
 
 func NewStore(orders ...Order) *Store {
-	s := &Store{orders: map[string]*Order{}, refunds: map[uuid.UUID]Refund{}, now: time.Now}
+	s := &Store{orders: map[string]*Order{}, refunds: map[uuid.UUID]Refund{}, tickets: map[string]string{}, settled: map[string]uuid.UUID{}, now: time.Now}
 	for _, o := range orders {
 		s.orders[o.Id] = &o
 	}
@@ -96,6 +111,36 @@ func (s *Store) Order(id string) (Order, bool) {
 	return *o, true
 }
 
+// OpenTicket opens a support ticket about an order, as a customer's
+// complaint does, and returns its id. It returns "" for an order the shop
+// does not have.
+func (s *Store) OpenTicket(orderId string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.orders[orderId]; !ok {
+		return ""
+	}
+	s.opened++
+	id := fmt.Sprintf("T-%d", s.opened)
+	s.tickets[id] = orderId
+	return id
+}
+
+// RefundElsewhere records a refund made outside pgmandate, as a person in
+// the back office does. The records can change this way between a decision
+// and its delivery, which is why the receiver reads them again.
+// It says whether the order exists and had that much left to refund.
+func (s *Store) RefundElsewhere(orderId string, cents int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.orders[orderId]
+	if !ok || cents <= 0 || cents > o.PaidCents-o.RefundedCents {
+		return false
+	}
+	o.RefundedCents += cents
+	return true
+}
+
 // ErrMismatch is a claim in the payload that the records do not bear out.
 // It is a refusal: the outcome refused, final. Its text names the claim,
 // never what the records hold, so an agent cannot read the records by
@@ -111,8 +156,8 @@ func (s *Store) Receiver(keys sign.KeySet, audience string, tenantId uuid.UUID) 
 	return r
 }
 
-// Apply carries out a decided refund once per proposal, after checking each
-// claim of the payload against the records.
+// Apply carries out a decided refund once per proposal and once per ticket,
+// after checking each claim of the payload against the records.
 func (s *Store) Apply(delivery webhook.Received) (any, error) {
 	p := delivery.Payload.Proposal
 	if p.Action != Action {
@@ -139,6 +184,18 @@ func (s *Store) Apply(delivery webhook.Received) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: no such order", ErrMismatch)
 	}
+	// The ticket is a claim too: one of the shop's tickets about this order,
+	// never an id the agent made up, which would make every refund a new one.
+	if s.tickets[request.TicketId] != order.Id {
+		return nil, fmt.Errorf("%w: the ticket is not one of the order's", ErrMismatch)
+	}
+	// Doing a thing once by the delivery id, or the proposal, is not enough:
+	// two proposals for the same refund are two deliveries, and two refunds
+	// of 50.00 fit an order of 120.00. A ticket is settled once, and the
+	// person reading the refusal is told so before anything else.
+	if _, done := s.settled[request.TicketId]; done {
+		return nil, fmt.Errorf("%w: the ticket is already settled", webhook.ErrRefused)
+	}
 	// The claim was made when the agent proposed; a person may approve it,
 	// or a retry deliver it, days later. It is checked as of then, and only
 	// against the agent: a claim that makes the case look weaker than the
@@ -155,5 +212,6 @@ func (s *Store) Apply(delivery webhook.Received) (any, error) {
 	order.RefundedCents += request.AmountCents
 	refund := Refund{RefundId: "RF-" + p.Id.String()[:8], OrderId: order.Id, AmountCents: request.AmountCents}
 	s.refunds[p.Id] = refund
+	s.settled[request.TicketId] = p.Id
 	return refund, nil
 }

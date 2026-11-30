@@ -2,6 +2,15 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: what a reader asked of the receiver, and the races around a decision
+
+Readers of a post about pgmandate asked two things of the receiver: does it act on its records as they are when the delivery arrives, or on the approved payload; and does a write approved once happen once, when the same approval comes again or two proposals race for the same thing. The answers were in the design and the example receivers, and partly in tests. Now they are tests, the whole way through pgmandate, and a review of the tests found three more places worth one.
+
+- **Tested end to end:** a person approves a refund in pgmandate, the shop's records change, and only then does the delivery worker carry it to `examples/refunds`. The receiver reads the order again and refuses what no longer fits. A refund whose answer is lost and sent again changes the order once. Two approved refunds for one order, delivered at once, are one done and one refused. Two workers on one delivery call the receiver once. The log's digests of the payload proposed, the payload decided and the body sent match what the receiver got, for an edited approval and for a mandate's execution.
+- **A person's decision now locks the action's definition,** as an execution already did. Without it, an owner's change to the action, such as raising its risk, could commit in the middle of an approval made under the old definition. The approval was never against a definition that did not exist, but the log could not say which came first. Now the change waits for the approval. The lock is on the tenant's stored definition: a builtin action the tenant has not defined yet has no row, and its first definition does not wait, for an approval or an execution. That gap was there before and stays, written down.
+- **A mandate's revocation waits for an execution under it,** and a withdrawal racing a person's approval and a mandate's execution has one winner and one outcome in the log. Both held already; both are tested now.
+- **A receiver does a thing once by its own key, as well as by the delivery id.** Two proposals for the same refund are two deliveries, and two refunds of 50.00 fit an order of 120.00, so neither the delivery id nor a check of what is left stops the second. `examples/refunds` now keys a refund on the support ticket it settles. The ticket is a claim like the others: it must be one of the shop's tickets about that order, or the agent could name a new one each time. `docs/receivers.md` says why. An earlier answer to a reader said the amount left was enough; it is not.
+
 ## 2026-11-27: the two evaluators held together by generated cases
 
 The first item of the roadmap's evidence track. A condition is evaluated by the service and again by the database, and a table of cases written by hand held the two together. Now cases made from a seed do too.

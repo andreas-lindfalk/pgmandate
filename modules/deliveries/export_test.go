@@ -7,3 +7,6 @@ import "net/http"
 func WrapTransport(s *Service, wrap func(http.RoundTripper) http.RoundTripper) {
 	s.client.Transport = wrap(s.client.Transport)
 }
+
+// ErrLater is what a worker gets when another attempt is still open.
+var ErrLater = errLater
