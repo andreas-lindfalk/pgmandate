@@ -909,6 +909,12 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 		if err := pastDeadline(ctx, q, id); err != nil {
 			return err
 		}
+		// The action's definition is locked before it is read, as for an
+		// execution: a change to it, or its removal, waits for this decision,
+		// so the decision and the log name the definition it was made under.
+		if err := q.LockAction(ctx, row.Action); err != nil {
+			return err
+		}
 		action, ok, err := s.actions.LookupIn(ctx, tx, row.Action)
 		if err != nil {
 			return err

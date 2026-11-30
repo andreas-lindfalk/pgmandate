@@ -93,7 +93,7 @@ func TestTheReceiverChecksEveryClaim(t *testing.T) {
 	server := receiver(store)
 	defer server.Close()
 	claim := func(change func(map[string]any)) map[string]any {
-		p := map[string]any{"orderId": "A-1", "amountCents": 4_000, "currency": "EUR", "daysSinceDelivery": 3}
+		p := map[string]any{"orderId": "A-1", "ticketId": store.OpenTicket("A-1"), "amountCents": 4_000, "currency": "EUR", "daysSinceDelivery": 3}
 		if change != nil {
 			change(p)
 		}
@@ -152,7 +152,7 @@ func TestAClaimIsCheckedAsOfTheProposal(t *testing.T) {
 	defer server.Close()
 	proposedYesterday := now.Add(-24 * time.Hour)
 	status, answer := send(t, server, uuid.New(), uuid.New(), proposedYesterday, time.Now().Add(time.Hour), audience,
-		map[string]any{"orderId": "A-1", "amountCents": 100, "currency": "EUR", "daysSinceDelivery": 3})
+		map[string]any{"orderId": "A-1", "ticketId": store.OpenTicket("A-1"), "amountCents": 100, "currency": "EUR", "daysSinceDelivery": 3})
 	require.Equal(t, http.StatusOK, status, answer)
 	require.Equal(t, "done", answer["outcome"])
 }
@@ -163,7 +163,7 @@ func TestTooLateOrNotOursMovesNothing(t *testing.T) {
 	store := refunds.NewStore(refunds.Order{Id: "A-1", PaidCents: 12_000, Currency: "EUR", DeliveredAt: now.Add(-3 * 24 * time.Hour)})
 	server := receiver(store)
 	defer server.Close()
-	claim := map[string]any{"orderId": "A-1", "amountCents": 100, "currency": "EUR", "daysSinceDelivery": 3}
+	claim := map[string]any{"orderId": "A-1", "ticketId": store.OpenTicket("A-1"), "amountCents": 100, "currency": "EUR", "daysSinceDelivery": 3}
 
 	_, answer := send(t, server, uuid.New(), uuid.New(), now, time.Now().Add(-time.Second), audience, claim)
 	require.Equal(t, "too_late", refusedFor(answer))
