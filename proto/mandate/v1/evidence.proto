@@ -66,6 +66,13 @@ message ExportDecisionsRequest {
   // for, so a reader of outcome alone never takes a dry run for a
   // decision.
   bool include_dry_runs = 1;
+  // Every dry run, whatever became of it: waiting, would allow, dismissed,
+  // withdrawn or expired, with its verdict when it has one. For an
+  // evaluation, whose set must not shrink unseen. Set it instead of
+  // include_dry_runs, never with it: a request with both is refused.
+  bool all_dry_runs = 2;
+  // Adds the agent's rationale and evidence, its own prose.
+  bool with_account = 3;
 }
 
 message ExportDecisionsResponse {

@@ -116,7 +116,7 @@ The commands below act on the database directly, as the person named with -as. R
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
   pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT] [-reason R]
   pgmandate dismiss -tenant ID -as EMAIL -proposal ID [-note TEXT]   set a waiting dry run aside
-  pgmandate verdict -tenant ID -as EMAIL -proposal ID -verdict approve|edit|reject [-reason R] [-note TEXT]
+  pgmandate verdict -tenant ID -as EMAIL -proposal ID -verdict approve|edit|reject [-reason R] [-note TEXT] [-payload '{...}']
                                                                what you would have done with a dry run
   A reason is one of wrong_facts, wrong_amount, wrong_action, against_policy, needs_info, duplicate, other;
   a dry run's edit or rejection needs one.
@@ -125,8 +125,11 @@ The commands below act on the database directly, as the person named with -as. R
                                                                say whether a delivery whose outcome is unknown was done
   pgmandate events -tenant ID [-subject ID] [-limit 50]
   pgmandate verify -tenant ID [-head SEQ:HASH]                 recompute the log's hash chain, and print its head
-  pgmandate export -tenant ID [-dry-runs]                      decided proposals as JSON lines (an eval set), with verdicts;
-                                                               -dry-runs adds the dry runs, marked
+  pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-with-account]
+                                                               decided proposals as JSON lines (an eval set), with verdicts and
+                                                               who wrote each; -dry-runs adds the dry runs a mandate would have
+                                                               allowed or a person judged, -all-dry-runs every dry run, and
+                                                               -with-account the agent's rationale and evidence
   pgmandate export-chain -tenant ID                            the whole chain as JSON lines, hashes included
   pgmandate verify-export -tenant ID -file chain.jsonl [-head SEQ:HASH]
                                                                recompute an exported chain without the database
@@ -975,6 +978,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	verdictFlag := flags.String("verdict", "", "for verdict: approve, edit or reject")
 	fieldsText := flags.String("fields", "", "for action define: the fields a reviewer is shown, as JSON; left out, they are kept")
 	dryRuns := flags.Bool("dry-runs", false, "for export: also the dry runs a mandate would have allowed or a person gave a verdict on")
+	allDryRuns := flags.Bool("all-dry-runs", false, "for export: every dry run, whatever became of it, with its verdict when it has one")
+	withAccount := flags.Bool("with-account", false, "for export: the agent's rationale and evidence too")
+	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -1005,7 +1011,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		flag     string
 		commands []string
 	}{
-		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}},
+		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}}, {"all-dry-runs", []string{"export"}}, {"with-account", []string{"export"}},
+		{"payload", []string{"verdict"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
@@ -1305,7 +1312,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		case "reject":
 			p, err = kernel.Proposals.RejectWith(scoped, id, *note, *reason)
 		case "verdict":
-			p, err = kernel.Proposals.RecordVerdict(scoped, id, proposals.VerdictInput{Verdict: *verdictFlag, Reason: *reason, Note: *note})
+			input := proposals.VerdictInput{Verdict: *verdictFlag, Reason: *reason, Note: *note}
+			if *verdictPayload != "" {
+				input.Payload = json.RawMessage(*verdictPayload)
+			}
+			p, err = kernel.Proposals.RecordVerdict(scoped, id, input)
 		default:
 			p, err = kernel.Proposals.Dismiss(scoped, id, *note)
 		}
@@ -1356,11 +1367,21 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		}
 		printHead(out, head, heads)
 	case "export":
-		list, verdicts, err := kernel.Proposals.DecidedWithVerdicts(scoped, *dryRuns)
+		if *allDryRuns && *dryRuns {
+			return errors.New("export: -dry-runs or -all-dry-runs, not both")
+		}
+		opts := pgmandate.ExportOptions{WithAccount: *withAccount}
+		switch {
+		case *allDryRuns:
+			opts.DryRuns = proposals.DryRunsAll
+		case *dryRuns:
+			opts.DryRuns = proposals.DryRunsDecided
+		}
+		list, err := kernel.ExportDecisions(scoped, opts)
 		if err != nil {
 			return err
 		}
-		return proposals.WriteDecisions(out, list, verdicts)
+		return proposals.WriteExported(out, list)
 	case "export-chain":
 		return db.InTx(scoped, pool, func(tx pgx.Tx) error {
 			chain, err := events.Export(scoped, tx)

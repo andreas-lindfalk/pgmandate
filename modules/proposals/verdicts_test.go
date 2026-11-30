@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
+	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
@@ -359,4 +360,80 @@ func (s *VerdictsSuite) Test_TwoVerdictsAtOnceHaveOneWinner() {
 		}
 		s.Require().Equal(1, count, "round %d", round)
 	}
+}
+
+// A dry run's edit keeps the payload the person would have approved, held to
+// the action's schema; nothing else carries one.
+func (s *VerdictsSuite) Test_ADryRunsEditKeepsThePayloadItWouldHaveApproved() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	_, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{Key: "items.refund", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorNone,
+		Schema: json.RawMessage(`{"type":"object","required":["amount"],"properties":{"amount":{"type":"number"}},"additionalProperties":false}`)})
+	s.Require().NoError(err)
+	dry := s.W.DryRunAgent(s.T(), t)
+	propose := func() proposals.Proposal {
+		p, _, err := s.W.Kernel.Proposals.Propose(dry.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "items.refund", Title: "T", Payload: json.RawMessage(`{"amount":50}`)})
+		s.Require().NoError(err)
+		return p
+	}
+
+	p := propose()
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, p.Id, proposals.VerdictInput{Verdict: proposals.VerdictEdit, Reason: "wrong_amount", Payload: json.RawMessage(`{"amount": 5}`)})
+	s.Require().NoError(err)
+	v, _ := s.verdictOf(t.Owner, p.Id)
+	s.Require().JSONEq(`{"amount":5}`, string(v.Payload))
+	digest, err := events.Digest(json.RawMessage(`{"amount":5}`))
+	s.Require().NoError(err)
+	s.Require().Equal(digest, s.lastEvent(t.Owner, p.Id, "proposal.verdict")["payloadSha256"], "the log holds it by digest")
+
+	// Without a payload an edit is still taken; with anything but an edit,
+	// or off the schema, the verdict is refused and nothing is written.
+	q := propose()
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, q.Id, proposals.VerdictInput{Verdict: proposals.VerdictReject, Reason: "other", Payload: json.RawMessage(`{"amount":5}`)})
+	s.code(err, fault.InvalidArgument)
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, q.Id, proposals.VerdictInput{Verdict: proposals.VerdictEdit, Reason: "wrong_amount", Payload: json.RawMessage(`{"amount":"five"}`)})
+	s.code(err, fault.InvalidArgument)
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, q.Id, proposals.VerdictInput{Verdict: proposals.VerdictEdit, Reason: "wrong_amount", Payload: json.RawMessage(`[1]`)})
+	s.code(err, fault.InvalidArgument)
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, q.Id, proposals.VerdictInput{Verdict: proposals.VerdictEdit, Reason: "wrong_amount", Payload: json.RawMessage(`{ "amount" : 50.0 }`)})
+	s.code(err, fault.InvalidArgument)
+	s.Require().ErrorContains(err, "as proposed: give the verdict approve", "an edit that changes nothing is an approval, however it is spelled")
+	_, ok := s.verdictOf(t.Owner, q.Id)
+	s.Require().False(ok)
+	_, err = s.W.Kernel.Proposals.RecordVerdict(t.Reviewer, q.Id, proposals.VerdictInput{Verdict: proposals.VerdictEdit, Reason: "wrong_amount"})
+	s.Require().NoError(err)
+	v, _ = s.verdictOf(t.Owner, q.Id)
+	s.Require().Empty(v.Payload)
+
+	// Past the service: only an edit of a dry run carries one, it is an
+	// object with keys a receiver reads one way, and it is not the payload
+	// as proposed. Each is tried on a dry run a mandate would allow, which
+	// takes a verdict at any time, so only these rules can refuse it.
+	_, err = s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{AgentId: &dry.Id, Actions: []string{"items.*"}, MaxRisk: mandates.RiskLow, BudgetCount: 50, PolicyRef: "P", Days: 30})
+	s.Require().NoError(err)
+	allowedDryRun := func() uuid.UUID {
+		r := propose()
+		s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, r.Id))
+		after, err := s.W.Kernel.Proposals.Get(t.Owner, r.Id)
+		s.Require().NoError(err)
+		s.Require().Equal(proposals.StatusWouldAllow, after.Status)
+		return r.Id
+	}
+	insert := `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, payload, decided_by) VALUES (mandate.current_tenant(), $1, $2, $3, $4::jsonb, mandate.current_actor())`
+	for _, bad := range []struct {
+		verdict, reason, payload string
+	}{
+		{"approve", "", `{"amount":5}`}, {"reject", "other", `{"amount":5}`}, {"edit", "other", `[1]`}, {"edit", "other", `{"Amount":1,"amount":2}`},
+		{"edit", "other", `{"amount":50}`}, {"edit", "other", `{"amount":50.0}`},
+	} {
+		var reason any
+		if bad.reason != "" {
+			reason = bad.reason
+		}
+		s.invalid(t.Reviewer, insert, allowedDryRun(), bad.verdict, reason, bad.payload)
+	}
+	s.Require().NoError(s.exec(t.Reviewer, insert, allowedDryRun(), "edit", "other", `{"amount":5}`), "the same statement takes a real edit")
+	live := s.proposeAs(t.Agent, "test.manual")
+	err = s.decideAndJudge(t.Reviewer, `UPDATE mandate.proposals SET status = 'rejected' WHERE id = $1`,
+		strings.Replace(insert, "$3, $4::jsonb", "$3, '{\"amount\":5}'::jsonb", 1), live.Id, "reject", "other")
+	s.Require().Error(err, "a live verdict never carries a payload: a live edit keeps its own on the proposal")
 }

@@ -2,6 +2,19 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-11-30: an export an evaluation can read
+
+The pre-pilot's first feedback, checked against v0.1.4: the export left out what an evaluation needs.
+
+- **Every dry run, when asked** (`export -all-dry-runs`). A dry run nobody judged was left out, so a set could shrink unseen.
+- **Who wrote each proposal**: the client, the model and the agent's version, as the agent states them. They are labels, never prose, so they are always in.
+- **Why a waiting proposal waits**, and what stood in the way of each mandate's condition, as the agent is told. A dry run that ended waiting keeps why it waited (`waited`), whatever became of it after: a verdict sets a waiting dry run aside, and the rows a rule is set against, "a rule held it back and a person would have approved", are exactly those.
+- **The agent's account behind a flag** (`-with-account`). An agent's prose is where it most often quotes personal data it read, however it is told not to. An export without it is still not anonymous: titles, payloads and notes can hold personal data too.
+- **A dry run's edit keeps its payload.** Reversing the choice of the verdicts' first note: for `wrong_amount`, the corrected payload is the label, and a note is no substitute. It is held to the action's schema, kept on the verdict, logged by digest, and optional. An "edit" whose payload is the one proposed is an approval, and refused. The service asks the database to compare them, so both compare numbers by value: the log's canonical form keeps `50.0` apart from `50`, which `jsonb` does not. A live edit still keeps its payload on the proposal.
+- **`list_actions` says whether the agent is in dry run and only proposes**, so it knows before its first proposal.
+
+Whether a rule would have allowed the corrected payload, not only the one proposed, is a question for trying a rule against the record (the roadmap's next item), which runs over stored payloads anyway.
+
 ## 2026-11-30: dry runs for an evaluation
 
 The first plan for a pre-pilot, which replays past cases through an agent in a dry run, found three gaps. None blocked it, and each had a workaround; each is generic, so they are fixed here ([design-reviewing.md](design-reviewing.md#dry-runs-for-an-evaluation)).

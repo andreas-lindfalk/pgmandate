@@ -306,8 +306,8 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 }
 
 const insertVerdict = `-- name: InsertVerdict :exec
-INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, decided_by)
-VALUES (mandate.current_tenant(), $1, $2, $3, $4, mandate.current_actor())
+INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, reason, note, payload, decided_by)
+VALUES (mandate.current_tenant(), $1, $2, $3, $4, $5::jsonb, mandate.current_actor())
 `
 
 type InsertVerdictParams struct {
@@ -315,6 +315,7 @@ type InsertVerdictParams struct {
 	Verdict    string
 	Reason     *string
 	Note       *string
+	Payload    []byte
 }
 
 // Who and when are the database's to set (verdicts_guard).
@@ -324,6 +325,7 @@ func (q *Queries) InsertVerdict(ctx context.Context, arg InsertVerdictParams) er
 		arg.Verdict,
 		arg.Reason,
 		arg.Note,
+		arg.Payload,
 	)
 	return err
 }
@@ -363,17 +365,18 @@ func (q *Queries) LastSkips(ctx context.Context, subjectIds []uuid.UUID) ([]Last
 
 const listDecided = `-- name: ListDecided :many
 SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at FROM mandate.proposals p
-WHERE p.status IN ('approved', 'rejected', 'executed')
-    OR ($1::boolean AND (p.status = 'would_allow'
+WHERE (NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
+    OR (p.dry_run AND $1::text = 'all')
+    OR (p.dry_run AND $1::text = 'decided' AND (p.status = 'would_allow'
         OR (p.status = 'dismissed' AND EXISTS (SELECT 1 FROM mandate.verdicts v WHERE v.proposal_id = p.id))))
-ORDER BY p.decided_at, p.id
+ORDER BY coalesce(p.decided_at, p.created_at), p.id
 `
 
 // What people and mandates decided: not what was withdrawn or expired.
-// With dry runs, also what a mandate would have allowed or a person gave a
-// verdict on.
-func (q *Queries) ListDecided(ctx context.Context, includeDryRuns bool) ([]MandateProposal, error) {
-	rows, err := q.db.Query(ctx, listDecided, includeDryRuns)
+// dry_runs 'decided' adds what a mandate would have allowed or a person
+// gave a verdict on; 'all' adds every dry run, whatever became of it.
+func (q *Queries) ListDecided(ctx context.Context, dryRuns string) ([]MandateProposal, error) {
+	rows, err := q.db.Query(ctx, listDecided, dryRuns)
 	if err != nil {
 		return nil, err
 	}
@@ -559,8 +562,26 @@ func (q *Queries) PastDeadline(ctx context.Context, id uuid.UUID) (bool, error) 
 	return column_1, err
 }
 
+const payloadAsProposed = `-- name: PayloadAsProposed :one
+SELECT p.payload = $1::jsonb FROM mandate.proposals p WHERE p.id = $2
+`
+
+type PayloadAsProposedParams struct {
+	Edited []byte
+	Id     uuid.UUID
+}
+
+// Whether a payload says what the proposal's does, compared as jsonb, as
+// verdicts_guard compares it: numbers by value.
+func (q *Queries) PayloadAsProposed(ctx context.Context, arg PayloadAsProposedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, payloadAsProposed, arg.Edited, arg.Id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const verdictsByProposals = `-- name: VerdictsByProposals :many
-SELECT proposal_id, verdict, reason, note, decided_by, decided_at
+SELECT proposal_id, verdict, reason, note, payload, decided_by, decided_at
 FROM mandate.verdicts
 WHERE proposal_id = ANY($1::uuid[])
 `
@@ -570,6 +591,7 @@ type VerdictsByProposalsRow struct {
 	Verdict    string
 	Reason     *string
 	Note       *string
+	Payload    []byte
 	DecidedBy  uuid.UUID
 	DecidedAt  time.Time
 }
@@ -588,6 +610,7 @@ func (q *Queries) VerdictsByProposals(ctx context.Context, proposalIds []uuid.UU
 			&i.Verdict,
 			&i.Reason,
 			&i.Note,
+			&i.Payload,
 			&i.DecidedBy,
 			&i.DecidedAt,
 		); err != nil {

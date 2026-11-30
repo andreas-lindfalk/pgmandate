@@ -740,19 +740,44 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool) (int64
 
 // Decided lists every decided proposal, oldest decision first: the record
 // of what people and mandates said, and the seed of an eval set. Dry runs
-// are left out; DecidedWithVerdicts can hold them.
+// are left out; ForExport can hold them.
 func (s *Service) Decided(ctx context.Context) ([]Proposal, error) {
-	return s.decided(ctx, false)
+	return s.decided(ctx, DryRunsNone)
 }
 
-func (s *Service) decided(ctx context.Context, includeDryRuns bool) ([]Proposal, error) {
+// DryRuns says which dry runs an export holds.
+type DryRuns string
+
+const (
+	// DryRunsNone leaves dry runs out.
+	DryRunsNone DryRuns = ""
+	// DryRunsDecided holds those a mandate would have allowed or a person
+	// gave a verdict on.
+	DryRunsDecided DryRuns = "decided"
+	// DryRunsAll holds every dry run, whatever became of it, so an
+	// evaluation's set never shrinks unseen.
+	DryRunsAll DryRuns = "all"
+)
+
+func (s *Service) decided(ctx context.Context, dryRuns DryRuns) ([]Proposal, error) {
 	var result []Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := repo.New(tx).ListDecided(ctx, includeDryRuns)
-		for _, row := range rows {
-			result = append(result, toProposal(row))
+		rows, err := repo.New(tx).ListDecided(ctx, string(dryRuns))
+		if err != nil {
+			return err
 		}
-		return err
+		// A waiting one past its deadline reads as expired, as in Get and
+		// List, whether or not the sweep has come.
+		now, err := dbNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			p := toProposal(row)
+			p.markPastDeadline(now)
+			result = append(result, p)
+		}
+		return nil
 	})
 	return result, err
 }
@@ -1075,7 +1100,31 @@ type Exported struct {
 	Edited         bool            `json:"edited"`
 	DecisionNote   string          `json:"decisionNote,omitempty"`
 	ExecutionBasis *ExecutionBasis `json:"executionBasis,omitempty"`
-	DecidedAt      string          `json:"decidedAt"`
+	// DecidedAt is left out for a dry run nobody decided.
+	DecidedAt string `json:"decidedAt,omitempty"`
+	// Who wrote it, as the agent states it: the client, the model and the
+	// agent's version. They tell runs of two prompt versions apart.
+	Client        string `json:"client,omitempty"`
+	ClientVersion string `json:"clientVersion,omitempty"`
+	Model         string `json:"model,omitempty"`
+	AgentVersion  string `json:"agentVersion,omitempty"`
+	// Skipped is why a waiting proposal waits, as a code: what the last
+	// execution attempt recorded. Unmet is what in the payload stands in the
+	// way of each condition of the agent's mandates as they are when the
+	// export is made, as the agent is told; a mandate changed since the
+	// attempt shows as it is now.
+	Skipped string   `json:"skipped,omitempty"`
+	Unmet   []string `json:"unmet,omitempty"`
+	// Waited is why a dry run that ended waiting waited, as the last
+	// execution attempt recorded it, whatever became of it after: set
+	// aside with a verdict, withdrawn or expired. With it, Unmet says what
+	// stood in the way, as for Skipped. A dry run a mandate would have
+	// allowed did not wait, and has none.
+	Waited string `json:"waited,omitempty"`
+	// Rationale and Evidence are the agent's account, as it gave it, in an
+	// export that asks for it.
+	Rationale string     `json:"rationale,omitempty"`
+	Evidence  []Evidence `json:"evidence,omitempty"`
 	// ProposedAt is when the agent proposed it, and VerdictAt when the
 	// person's verdict was recorded, if there is one.
 	ProposedAt string `json:"proposedAt"`
@@ -1088,28 +1137,38 @@ type Exported struct {
 	Verdict     string `json:"verdict,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 	VerdictNote string `json:"verdictNote,omitempty"`
+	// VerdictPayload is what a person would have approved, on a dry run's
+	// edit: the corrected payload, for an evaluation the label.
+	VerdictPayload json.RawMessage `json:"verdictPayload,omitempty"`
 }
 
-// WriteDecisions writes decided proposals as JSON lines, each with its
-// verdict when it has one.
-func WriteDecisions(w io.Writer, list []Proposal, verdicts map[uuid.UUID]Verdict) error {
+// NewExported is one line of an export: a proposal, its verdict when it has
+// one, and the agent's account when asked for.
+func NewExported(p Proposal, v Verdict, withAccount bool) Exported {
+	e := Exported{
+		ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Flags: p.Flags, Title: p.Title,
+		Payload: p.Payload, Outcome: p.ShownStatus(), Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis,
+		Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
+		ProposedAt: p.CreatedAt, DryRun: p.DryRun,
+		Verdict: v.Verdict, Reason: v.Reason, VerdictNote: v.Note, VerdictPayload: v.Payload,
+	}
+	if p.DecidedAt != nil {
+		e.DecidedAt = *p.DecidedAt
+	}
+	if v.Verdict != "" {
+		e.VerdictAt = v.DecidedAt.UTC().Format(time.RFC3339)
+	}
+	if withAccount {
+		e.Rationale, e.Evidence = p.Rationale, p.Evidence
+	}
+	return e
+}
+
+// WriteExported writes an export as JSON lines.
+func WriteExported(w io.Writer, list []Exported) error {
 	encoder := json.NewEncoder(w)
-	for _, p := range list {
-		decidedAt := ""
-		if p.DecidedAt != nil {
-			decidedAt = *p.DecidedAt
-		}
-		v := verdicts[p.Id]
-		verdictAt := ""
-		if v.Verdict != "" {
-			verdictAt = v.DecidedAt.UTC().Format(time.RFC3339)
-		}
-		if err := encoder.Encode(Exported{
-			ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Flags: p.Flags, Title: p.Title,
-			Payload: p.Payload, Outcome: p.Status, Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis, DecidedAt: decidedAt,
-			ProposedAt: p.CreatedAt, VerdictAt: verdictAt,
-			DryRun: p.DryRun, Verdict: v.Verdict, Reason: v.Reason, VerdictNote: v.Note,
-		}); err != nil {
+	for _, e := range list {
+		if err := encoder.Encode(e); err != nil {
 			return err
 		}
 	}

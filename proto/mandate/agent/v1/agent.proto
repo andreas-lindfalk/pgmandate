@@ -59,6 +59,14 @@ message ListActionsResponse {
   // A fresh run id, for an agent whose host gave it none.
   string suggested_run_id = 2;
   Limits limits = 3;
+  // Whether you are in dry run: pgmandate carries nothing you propose out.
+  // Always there, false included.
+  optional bool dry_run = 4;
+  // In a dry run, whether you only propose: you do nothing yourself about
+  // what you propose, as in an evaluation. Otherwise, in a dry run, the
+  // answer that makes a proposal tells you to do the work yourself, once.
+  // Always there, false included.
+  optional bool only_proposes = 5;
 }
 
 // Limits are the agent's limits on proposals, which the database holds.

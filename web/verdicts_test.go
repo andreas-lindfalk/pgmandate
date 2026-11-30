@@ -44,8 +44,12 @@ func TestTheReasonsAreTheServers(t *testing.T) {
 func TestTheInboxAsksForAVerdictOnADryRun(t *testing.T) {
 	inbox := source(t, "src/pages/InboxPage.tsx")
 	require.Contains(t, inbox, `const judging = dry && !p.verdict && (pending || p.status === "would_allow");`)
-	require.Contains(t, inbox, `api.proposals.recordVerdict({ id, verdict, reason: verdict === "approve" ? "" : reason, note })`)
-	require.Contains(t, inbox, `disabled={!verdict || (verdict !== "approve" && (!reason || reason === noReason))}`, "an edit or a rejection waits for a reason")
+	require.Contains(t, inbox, `reason: verdict === "approve" ? "" : reason,`)
+	require.Contains(t, inbox, `payloadJson: verdictPayloadChanged ? verdictPayload : "",`, "an edited payload goes only with an edit that changed it")
+	require.Contains(t, inbox, `const verdictPayloadChanged = verdict === "edit" && !verdictPayloadError && verdictPayload.trim() !== "" && !sameJson(verdictPayload, original);`)
+	require.Contains(t, inbox, `disabled={!verdict || (verdict !== "approve" && (!reason || reason === noReason)) || !!verdictPayloadError}`, "an edit or a rejection waits for a reason, and an edit for valid JSON")
+	require.Contains(t, inbox, `if (value === "edit" && !verdictPayload) setVerdictPayload(prettyJson(original));`, "an edit starts from the agent's payload")
+	require.Contains(t, inbox, `{p.verdict.payloadJson ? (`, "a recorded edit shows the payload")
 	require.Contains(t, inbox, `{pending ? (
               <Button variant="ghost" className="ml-auto" onClick={() => dismiss.mutate()} loading={dismiss.isPending}>`, "only a waiting dry run is dismissed")
 	require.Contains(t, inbox, `api.proposals.rejectProposal({ id, note, reason: reason === noReason ? "" : reason })`, "no reason is sent as none")

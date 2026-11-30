@@ -118,7 +118,7 @@ func (s *DryRunSuite) Test_AMandateWouldAllowItAndNothingHappens() {
 	decided, err := s.W.Kernel.Proposals.Decided(t.Owner)
 	s.Require().NoError(err)
 	s.Require().Empty(decided, "dry runs are left out of the decisions export")
-	withDry, _, err := s.W.Kernel.Proposals.DecidedWithVerdicts(t.Owner, true)
+	withDry, _, err := s.W.Kernel.Proposals.ForExport(t.Owner, proposals.DryRunsDecided)
 	s.Require().NoError(err)
 	s.Require().Len(withDry, 2)
 	for _, d := range withDry {

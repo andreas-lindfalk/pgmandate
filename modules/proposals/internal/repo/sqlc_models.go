@@ -201,4 +201,5 @@ type MandateVerdict struct {
 	Note       *string
 	DecidedBy  uuid.UUID
 	DecidedAt  time.Time
+	Payload    []byte
 }

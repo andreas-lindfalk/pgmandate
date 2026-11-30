@@ -110,8 +110,16 @@ type ListActionsResponse struct {
 	// A fresh run id, for an agent whose host gave it none.
 	SuggestedRunId string  `protobuf:"bytes,2,opt,name=suggested_run_id,json=suggestedRunId,proto3" json:"suggested_run_id,omitempty"`
 	Limits         *Limits `protobuf:"bytes,3,opt,name=limits,proto3" json:"limits,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether you are in dry run: pgmandate carries nothing you propose out.
+	// Always there, false included.
+	DryRun *bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3,oneof" json:"dry_run,omitempty"`
+	// In a dry run, whether you only propose: you do nothing yourself about
+	// what you propose, as in an evaluation. Otherwise, in a dry run, the
+	// answer that makes a proposal tells you to do the work yourself, once.
+	// Always there, false included.
+	OnlyProposes  *bool `protobuf:"varint,5,opt,name=only_proposes,json=onlyProposes,proto3,oneof" json:"only_proposes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListActionsResponse) Reset() {
@@ -163,6 +171,20 @@ func (x *ListActionsResponse) GetLimits() *Limits {
 		return x.Limits
 	}
 	return nil
+}
+
+func (x *ListActionsResponse) GetDryRun() bool {
+	if x != nil && x.DryRun != nil {
+		return *x.DryRun
+	}
+	return false
+}
+
+func (x *ListActionsResponse) GetOnlyProposes() bool {
+	if x != nil && x.OnlyProposes != nil {
+		return *x.OnlyProposes
+	}
+	return false
 }
 
 // Limits are the agent's limits on proposals, which the database holds.
@@ -1612,11 +1634,16 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"RetryAfter\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\x05R\aseconds\"\x14\n" +
-	"\x12ListActionsRequest\"\xa5\x01\n" +
+	"\x12ListActionsRequest\"\x8b\x02\n" +
 	"\x13ListActionsResponse\x122\n" +
 	"\aactions\x18\x01 \x03(\v2\x18.mandate.agent.v1.ActionR\aactions\x12(\n" +
 	"\x10suggested_run_id\x18\x02 \x01(\tR\x0esuggestedRunId\x120\n" +
-	"\x06limits\x18\x03 \x01(\v2\x18.mandate.agent.v1.LimitsR\x06limits\"h\n" +
+	"\x06limits\x18\x03 \x01(\v2\x18.mandate.agent.v1.LimitsR\x06limits\x12\x1c\n" +
+	"\adry_run\x18\x04 \x01(\bH\x00R\x06dryRun\x88\x01\x01\x12(\n" +
+	"\ronly_proposes\x18\x05 \x01(\bH\x01R\fonlyProposes\x88\x01\x01B\n" +
+	"\n" +
+	"\b_dry_runB\x10\n" +
+	"\x0e_only_proposes\"h\n" +
 	"\x06Limits\x120\n" +
 	"\x14proposals_per_minute\x18\x01 \x01(\x05R\x12proposalsPerMinute\x12,\n" +
 	"\x12proposals_per_hour\x18\x02 \x01(\x05R\x10proposalsPerHour\"\xe7\x01\n" +
@@ -1833,6 +1860,7 @@ func file_mandate_agent_v1_agent_proto_init() {
 	if File_mandate_agent_v1_agent_proto != nil {
 		return
 	}
+	file_mandate_agent_v1_agent_proto_msgTypes[2].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[5].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{}
 	file_mandate_agent_v1_agent_proto_msgTypes[16].OneofWrappers = []any{}

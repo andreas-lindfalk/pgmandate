@@ -40,7 +40,7 @@ func toDelivery(d deliveries.Delivery) *mandatev1.Delivery {
 }
 
 func toVerdict(v proposals.Verdict) *mandatev1.Verdict {
-	return &mandatev1.Verdict{Verdict: v.Verdict, Reason: v.Reason, Note: v.Note, DecidedBy: v.DecidedBy.String(), DecidedAt: ts(v.DecidedAt)}
+	return &mandatev1.Verdict{Verdict: v.Verdict, Reason: v.Reason, Note: v.Note, DecidedBy: v.DecidedBy.String(), DecidedAt: ts(v.DecidedAt), PayloadJson: jsonText(v.Payload)}
 }
 
 func toShown(shown []actions.Shown) []*mandatev1.ShownField {
@@ -277,7 +277,11 @@ func (h *proposalHandler) RecordVerdict(ctx context.Context, req *mandatev1.Reco
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.kernel.Proposals.RecordVerdict(ctx, id, proposals.VerdictInput{Verdict: req.GetVerdict(), Reason: req.GetReason(), Note: req.GetNote()})
+	input := proposals.VerdictInput{Verdict: req.GetVerdict(), Reason: req.GetReason(), Note: req.GetNote()}
+	if req.GetPayloadJson() != "" {
+		input.Payload = json.RawMessage(req.GetPayloadJson())
+	}
+	p, err := h.kernel.Proposals.RecordVerdict(ctx, id, input)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}

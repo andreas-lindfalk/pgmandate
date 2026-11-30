@@ -2,6 +2,7 @@ package proposals
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -40,7 +41,10 @@ type Verdict struct {
 	// Reason is empty for an approval, and may be for a live rejection.
 	Reason string
 	// Note is a dry run's note; a live decision's note is the proposal's.
-	Note      string
+	Note string
+	// Payload is what a person would have approved, on a dry run's edit;
+	// a live edit's is the proposal's own.
+	Payload   json.RawMessage
 	DecidedBy uuid.UUID
 	DecidedAt time.Time
 }
@@ -50,6 +54,9 @@ type VerdictInput struct {
 	Verdict string
 	Reason  string
 	Note    string
+	// Payload is the payload a person would have approved, with an edit,
+	// held to the action's schema. Optional.
+	Payload json.RawMessage
 }
 
 // ValidReason says whether a reason is on the list.
@@ -92,6 +99,8 @@ func (s *Service) RecordVerdict(ctx context.Context, id uuid.UUID, input Verdict
 		return Proposal{}, fault.New(fault.InvalidArgument, "an edit or a rejection says why: a reason is one of "+strings.Join(Reasons, ", "))
 	case utf8.RuneCountInString(note) > maxNote:
 		return Proposal{}, fault.New(fault.InvalidArgument, fmt.Sprintf("the note can be at most %d characters", maxNote))
+	case len(input.Payload) > 0 && input.Verdict != VerdictEdit:
+		return Proposal{}, fault.New(fault.InvalidArgument, "a payload goes with an edit: it is what you would have approved")
 	}
 	if err := checkReason(input.Reason); err != nil {
 		return Proposal{}, err
@@ -135,13 +144,50 @@ func (s *Service) RecordVerdict(ctx context.Context, id uuid.UUID, input Verdict
 		default:
 			return fault.New(fault.FailedPrecondition, "the dry run is already "+row.Status)
 		}
-		if err := q.InsertVerdict(ctx, repo.InsertVerdictParams{ProposalId: id, Verdict: input.Verdict, Reason: optional(input.Reason), Note: optional(note)}); err != nil {
+		// The edited payload is held to the action as it is now, as a live
+		// edit is.
+		var edited []byte
+		if len(input.Payload) > 0 {
+			// Locked before it is read, as for a decision, so a change to
+			// the schema waits for this verdict or this verdict for it.
+			if err := q.LockAction(ctx, row.Action); err != nil {
+				return err
+			}
+			action, ok, err := s.actions.LookupIn(ctx, tx, row.Action)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fault.New(fault.InvalidArgument, "the action "+row.Action+" is no longer defined, so an edited payload cannot be checked; give the verdict without one")
+			}
+			if err := checkNumbers(input.Payload); err != nil {
+				return err
+			}
+			if edited, _, err = checkPayload(action, input.Payload); err != nil {
+				return err
+			}
+			// An edit that leaves the payload as proposed is an approval. The
+			// database compares it, as its own check does: numbers by value.
+			same, err := q.PayloadAsProposed(ctx, repo.PayloadAsProposedParams{Id: id, Edited: edited})
+			if err != nil {
+				return err
+			}
+			if same {
+				return fault.New(fault.InvalidArgument, "the payload is as proposed: give the verdict approve")
+			}
+		}
+		if err := q.InsertVerdict(ctx, repo.InsertVerdictParams{ProposalId: id, Verdict: input.Verdict, Reason: optional(input.Reason), Note: optional(note), Payload: edited}); err != nil {
 			return err
 		}
-		if _, err := events.Append(ctx, tx, events.Event{
-			Type: "proposal.verdict", SubjectId: id,
-			Payload: tagged(map[string]any{"action": row.Action, "verdict": input.Verdict, "reason": input.Reason, "noteChars": utf8.RuneCountInString(note)}, true),
-		}); err != nil {
+		logged := map[string]any{"action": row.Action, "verdict": input.Verdict, "reason": input.Reason, "noteChars": utf8.RuneCountInString(note)}
+		if len(edited) > 0 {
+			digest, err := events.Digest(json.RawMessage(edited))
+			if err != nil {
+				return err
+			}
+			logged["payloadSha256"] = digest
+		}
+		if _, err := events.Append(ctx, tx, events.Event{Type: "proposal.verdict", SubjectId: id, Payload: tagged(logged, true)}); err != nil {
 			return err
 		}
 		current, err := q.GetProposal(ctx, id)
@@ -179,12 +225,15 @@ func writeVerdict(ctx context.Context, q *repo.Queries, decided Proposal, reason
 	return q.InsertVerdict(ctx, repo.InsertVerdictParams{ProposalId: decided.Id, Verdict: verdict, Reason: optional(reason)})
 }
 
-// DecidedWithVerdicts is Decided with the verdicts of the proposals in it,
-// for an export. With dry runs, it also holds those a mandate would have
-// allowed or a person gave a verdict, marked as dry runs: a reader that
-// asks for them knows to read them apart.
-func (s *Service) DecidedWithVerdicts(ctx context.Context, includeDryRuns bool) ([]Proposal, map[uuid.UUID]Verdict, error) {
-	list, err := s.decided(ctx, includeDryRuns)
+// ForExport is Decided with the dry runs asked for, marked as dry runs so a
+// reader knows to read them apart, and the verdicts of all of them.
+func (s *Service) ForExport(ctx context.Context, dryRuns DryRuns) ([]Proposal, map[uuid.UUID]Verdict, error) {
+	switch dryRuns {
+	case DryRunsNone, DryRunsDecided, DryRunsAll:
+	default:
+		return nil, nil, fault.New(fault.InvalidArgument, "the dry runs to export are none, decided or all")
+	}
+	list, err := s.decided(ctx, dryRuns)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -215,6 +264,9 @@ func (s *Service) VerdictsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 			}
 			if r.Note != nil {
 				v.Note = *r.Note
+			}
+			if len(r.Payload) > 0 {
+				v.Payload = json.RawMessage(r.Payload)
 			}
 			out[r.ProposalId] = v
 		}
