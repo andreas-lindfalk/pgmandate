@@ -46,7 +46,7 @@ func toBasis(b *proposals.ExecutionBasis) *mandatev1.ExecutionBasis {
 func toFacts(checks []facts.Check, p proposals.Proposal, spec *proposals.FactsSpec, now time.Time) *mandatev1.Facts {
 	out := &mandatev1.Facts{Outcome: "checking", Checks: int32(min(len(checks), math.MaxInt32))} //nolint:gosec // bounded
 	for _, c := range checks {
-		if c.Outcome == facts.OutcomeFailed && c.Failure == facts.FailureUnreachable {
+		if !c.Completed() {
 			continue
 		}
 		out.Outcome, out.Failure, out.RefusalJson, out.ValuesJson = c.Outcome, c.Failure, jsonText(c.Refusal), jsonText(c.Facts)
@@ -68,9 +68,11 @@ func toFacts(checks []facts.Check, p proposals.Proposal, spec *proposals.FactsSp
 	if out.Outcome == "checking" && (p.Status != proposals.StatusPending || !now.Before(pgmandate.CheckingUntil(p, within))) {
 		// No check completed, and none is to come: decided meanwhile, or
 		// the check's time is up.
+		// Every check made failed in a way a retry may pass: the newest says
+		// how.
 		out.Outcome, out.Failure, out.FailureText = facts.OutcomeFailed, "", "no check was answered in time"
 		if len(checks) > 0 {
-			out.Failure, out.FailureText = facts.FailureUnreachable, facts.Describe(facts.FailureUnreachable)
+			out.Failure, out.FailureText = checks[0].Failure, facts.Describe(checks[0].Failure)
 		}
 	}
 	return out

@@ -1466,4 +1466,28 @@ func (s *ApiSuite) Test_TheFactsAReviewerSees() {
 	f = read(late)
 	s.Require().Equal("failed", f.GetOutcome())
 	s.Require().Equal("no check was answered in time", f.GetFailureText())
+
+	// Checked, every attempt failed in a way a retry may pass, and the time
+	// is up: the newest attempt says how.
+	slow := propose("k-5")
+	for _, failure := range []string{"unreachable", "timeout"} {
+		s.Require().NoError(db.InTx(t.System, s.W.Pg.App, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.System, `INSERT INTO mandate.attestations (id, tenant_id, proposal_id, check_id, payload_sha256, requested_at, outcome, failure)
+				VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), repeat('a', 64), now(), 'failed', $3)`, t.Id, slow, failure)
+			return err
+		}))
+	}
+	s.Require().Equal("checking", read(slow).GetOutcome(), "while its time lasts, it is tried again")
+	tx, err = s.W.Pg.Owner.Begin(context.Background())
+	s.Require().NoError(err)
+	_, err = tx.Exec(context.Background(), `SET LOCAL session_replication_role = replica`)
+	s.Require().NoError(err)
+	_, err = tx.Exec(context.Background(), `UPDATE mandate.proposals SET created_at = now() - interval '10 minutes' WHERE id = $1`, slow)
+	s.Require().NoError(err)
+	s.Require().NoError(tx.Commit(context.Background()))
+	f = read(slow)
+	s.Require().Equal("failed", f.GetOutcome())
+	s.Require().Equal("timeout", f.GetFailure())
+	s.Require().Equal("the checker did not answer in time", f.GetFailureText())
+	s.Require().EqualValues(2, f.GetChecks())
 }

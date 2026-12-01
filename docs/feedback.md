@@ -8,6 +8,17 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 1 December 2026: a checker in front of a data warehouse
+
+The pre-pilot's session wrote a checker that reads a data warehouse, where one read can take longer than an attempt waited. Its three points and a follow-up, checked against the code:
+
+| Point | Status |
+|---|---|
+| An attempt waited 15 seconds whatever the action's `check_within`, so a read slower than that failed on every attempt until the time ran out | Built: an attempt waits a third of `check_within`, at least 15 seconds and at most a minute (`facts.AttemptTimeout`); a slower checker finishes after the hang-up and answers the retry from what it kept ([receivers.md](receivers.md#writing-a-checker)) |
+| The record could not tell a checker that is down from one that is slow: both were `unreachable` | Built: `timeout` for a checker that took the request and did not answer in time, beside `unreachable` (migration `0016`) |
+| What a checker may take from the payload, and what to do with a fact it cannot read cheaply, was not written down | Built, as guidance: a claim may say where to look, never what is there, and a miss is refused as not found; a fact left out is right when the schema does not require it, said in its description ([receivers.md](receivers.md#writing-a-checker)) |
+| Follow-up: a 5xx or a "not now" status is neither down nor slow | Built: `checker_error`, retried like the other two. The three complete nothing, said once in `mandate.check_completed` and in its twin `facts.Completed`, with a test holding them together |
+
 ## 1 December 2026: a review of step 2's design
 
 The pre-pilot's session reviewed the design of conditions over facts against refunds, account changes, configuration and incident remediation, and found it held. Two points, checked against the code:

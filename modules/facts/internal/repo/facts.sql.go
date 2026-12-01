@@ -205,12 +205,12 @@ func (q *Queries) InsertAttestation(ctx context.Context, arg InsertAttestationPa
 const newestCompleted = `-- name: NewestCompleted :many
 SELECT DISTINCT ON (a.proposal_id) a.id, a.tenant_id, a.proposal_id, a.seq, a.check_id, a.payload_sha256, a.as_of, a.source, a.requested_at, a.answered_at, a.checked_at, a.outcome, a.failure, a.refusal, a.facts, a.facts_sha256, a.key_id, a.signed_body, a.signature
 FROM mandate.attestations a
-WHERE a.proposal_id = ANY($1::uuid[]) AND NOT (a.outcome = 'failed' AND a.failure = 'unreachable')
+WHERE a.proposal_id = ANY($1::uuid[]) AND mandate.check_completed(a.outcome, a.failure)
 ORDER BY a.proposal_id, a.seq DESC
 `
 
-// Each proposal's newest completed check: any but one that could not
-// reach the checker, which completed nothing.
+// Each proposal's newest completed check: any but a failure a retry may
+// pass, which completed nothing (mandate.check_completed).
 func (q *Queries) NewestCompleted(ctx context.Context, proposalIds []uuid.UUID) ([]MandateAttestation, error) {
 	rows, err := q.db.Query(ctx, newestCompleted, proposalIds)
 	if err != nil {

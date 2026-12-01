@@ -1,6 +1,7 @@
 package facts
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -78,7 +79,8 @@ func TestAnAnswerIsAcceptedOnlyWhenItIsThisChecksSignedAndFresh(t *testing.T) {
 		want string
 	}{
 		"no answer":          {answer{err: errors.New("refused")}, FailureUnreachable},
-		"a 503":              {answer{status: 503}, FailureUnreachable},
+		"no answer in time":  {answer{err: context.DeadlineExceeded, timedOut: true}, FailureTimeout},
+		"a 503":              {answer{status: 503}, FailureCheckerError},
 		"a 404":              {answer{status: 404, body: []byte(`{}`)}, FailureBadAnswer},
 		"over the limit":     {answer{status: 200, tooLarge: true}, FailureTooLarge},
 		"not json":           {answer{status: 200, body: []byte(`<html>`)}, FailureBadAnswer},
@@ -149,12 +151,13 @@ func TestFreshUntilCountsFromTheEarlierClock(t *testing.T) {
 }
 
 // A status that says "not now", as a gateway in front of a checker answers
-// one, is tried again, as a 5xx is; another status is not an answer.
+// one, is a checker error, tried again, as a 5xx is; another status is not
+// an answer.
 func TestNotNowIsTriedAgain(t *testing.T) {
 	signer := testSigner(t, 1)
 	e := testExpectation(t, signer)
 	for _, status := range []int{408, 425, 429, 500, 503} {
-		require.Equal(t, FailureUnreachable, verify(answer{status: status}, e).failure, status)
+		require.Equal(t, FailureCheckerError, verify(answer{status: status}, e).failure, status)
 	}
 	for _, status := range []int{401, 404, 409} {
 		require.Equal(t, FailureBadAnswer, verify(answer{status: status}, e).failure, status)

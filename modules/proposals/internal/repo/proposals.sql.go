@@ -670,7 +670,7 @@ FROM mandate.proposals p
 LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
 LEFT JOIN LATERAL (
     SELECT a.outcome, a.facts, a.key_id, a.payload_sha256, a.as_of, a.source FROM mandate.attestations a
-    WHERE a.tenant_id = p.tenant_id AND a.proposal_id = p.id AND NOT (a.outcome = 'failed' AND a.failure = 'unreachable')
+    WHERE a.tenant_id = p.tenant_id AND a.proposal_id = p.id AND mandate.check_completed(a.outcome, a.failure)
     ORDER BY a.id::text IS DISTINCT FROM p.execution_basis->'facts'->>'attestationId', a.seq
     LIMIT 1) f ON true
 WHERE p.kind = 'action'

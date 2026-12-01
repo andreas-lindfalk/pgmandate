@@ -144,6 +144,6 @@ func (s *FactsJobsSuite) Test_AChecksTimeRunsOutAndTheFactsAreMissing() {
 	s.Require().NoError(err)
 	s.Require().GreaterOrEqual(len(history), 2, "tried again in the meantime")
 	for _, c := range history {
-		s.Require().Equal(facts.FailureUnreachable, c.Failure)
+		s.Require().Equal(facts.FailureCheckerError, c.Failure)
 	}
 }

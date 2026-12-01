@@ -9,9 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,8 +71,10 @@ type worker struct {
 	service *Service
 }
 
+// Timeout bounds a job's attempt: the longest wait for an answer, and time
+// to store it.
 func (w *worker) Timeout(*river.Job[CheckArgs]) time.Duration {
-	return RequestTimeout + 15*time.Second
+	return MaxAttemptTimeout + 15*time.Second
 }
 
 // NextRetry backs off as River does, never past NotAfter: a retry that
@@ -88,9 +92,9 @@ func (w *worker) Work(ctx context.Context, job *river.Job[CheckArgs]) error {
 	return err
 }
 
-// errUnreachable asks the job to try again: the checker could not be
-// reached, and there is time left.
-var errUnreachable = errors.New("facts: the checker could not be reached; the check is tried again")
+// errRetry asks the job to try again: the attempt failed in a way a retry
+// may pass, and there is time left.
+var errRetry = errors.New("facts: the checker did not answer; the check is tried again")
 
 // Check makes one attempt at checking a proposal's facts now, as the
 // system, and ends the check whatever comes of it: for a host that runs
@@ -163,7 +167,7 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 	// The call leaves the database, so it happens outside any transaction.
 	// Its timestamp is the database's clock, read just before.
 	requestedAt := target.Now
-	deadline := min(RequestTimeout, notAfter.Sub(requestedAt))
+	deadline := attemptDeadline(target.CheckWithinSeconds, requestedAt, notAfter)
 	got := s.post(ctx, *target.CheckUrl, checkId, body, requestedAt.Unix(), s.signer.SignCheck(*target.CheckAudience, requestedAt.Unix(), body), deadline)
 
 	var (
@@ -234,7 +238,7 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 		if _, err := events.Append(ctx, tx, checkedEvent(stored, target.DryRun)); err != nil {
 			return err
 		}
-		if v.failure == FailureUnreachable && !last && now.Before(notAfter) {
+		if !Completed(v.outcome, v.failure) && !last && now.Before(notAfter) {
 			retry = true
 			return nil
 		}
@@ -254,9 +258,15 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 		return Check{}, false, fault.FromDb(err)
 	}
 	if retry {
-		return stored, true, errUnreachable
+		return stored, true, errRetry
 	}
 	return stored, true, nil
+}
+
+// attemptDeadline is how long an attempt sent at requestedAt waits for its
+// answer: AttemptTimeout of the action's check_within, never past notAfter.
+func attemptDeadline(checkWithinSeconds int64, requestedAt, notAfter time.Time) time.Duration {
+	return min(AttemptTimeout(time.Duration(checkWithinSeconds)*time.Second), notAfter.Sub(requestedAt))
 }
 
 // ended runs what follows a check that ends.
@@ -312,6 +322,10 @@ type answer struct {
 	signature string
 	tooLarge  bool
 	err       error
+	// timedOut: the request was sent, and the attempt's time ran out
+	// before the whole answer came back. status is kept when its line came
+	// in time.
+	timedOut bool
 }
 
 // post sends the signed check and reads at most MaxBody of the answer,
@@ -331,19 +345,34 @@ func (s *Service) post(ctx context.Context, url string, checkId uuid.UUID, body 
 	req.Header.Set(sign.HeaderCheckId, checkId.String())
 	req.Header.Set(sign.HeaderTimestamp, strconv.FormatInt(timestamp, 10))
 	req.Header.Set(sign.HeaderSignature, signature)
+	// Whether the request went out tells a checker that took it and did not
+	// answer in time from one that could not be reached.
+	var sent atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) { sent.Store(info.Err == nil) },
+	}))
+	lost := func(err error) answer { return answer{err: err, timedOut: sent.Load() && isTimeout(err)} }
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return answer{err: err}
+		return lost(err)
 	}
 	defer resp.Body.Close() //nolint:errcheck
 	read, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
 	if err != nil {
-		return answer{err: err}
+		got := lost(err)
+		got.status = resp.StatusCode
+		return got
 	}
 	if len(read) > MaxBody {
 		return answer{status: resp.StatusCode, tooLarge: true}
 	}
 	return answer{status: resp.StatusCode, body: read, signature: resp.Header.Get(sign.HeaderFactsSignature)}
+}
+
+// isTimeout says whether an error is a deadline that passed.
+func isTimeout(err error) bool {
+	var timeout interface{ Timeout() bool }
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout())
 }
 
 // expectation is what an answer must say to be this check's.
@@ -370,7 +399,8 @@ type verdict struct {
 func failed(code string) verdict { return verdict{outcome: OutcomeFailed, failure: code} }
 
 // transient are the statuses below 500 that say "not now", as a proxy or a
-// gateway in front of a checker answers them: tried again, as a 5xx is.
+// gateway in front of a checker answers them: checker_error, tried again,
+// as a 5xx is.
 var transient = map[int]bool{http.StatusRequestTimeout: true, http.StatusTooEarly: true, http.StatusTooManyRequests: true}
 
 // storable says whether every number and string in a JSON text is one the
@@ -409,7 +439,13 @@ const maxNumberLength = 1000
 // (docs/design-facts.md, "pgmandate accepts the facts only when").
 func verify(got answer, e expectation) verdict {
 	switch {
-	case got.err != nil || got.status >= 500 || transient[got.status]:
+	case got.status >= 500 || transient[got.status]:
+		// An error status that came in time is the checker's answer, even
+		// when its body did not.
+		return failed(FailureCheckerError)
+	case got.timedOut:
+		return failed(FailureTimeout)
+	case got.err != nil:
 		return failed(FailureUnreachable)
 	case got.tooLarge:
 		return failed(FailureTooLarge)
@@ -489,7 +525,11 @@ func sameTime(a, b *time.Time) bool {
 func Describe(failure string) string {
 	switch failure {
 	case FailureUnreachable:
-		return "the checker could not be reached, or did not answer in time"
+		return "the checker could not be reached"
+	case FailureTimeout:
+		return "the checker did not answer in time"
+	case FailureCheckerError:
+		return "the checker answered with an error, or asked to be tried later"
 	case FailureBadAnswer:
 		return "the checker's answer was not a valid one"
 	case FailureBadSignature:
