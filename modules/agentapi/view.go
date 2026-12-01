@@ -276,6 +276,10 @@ func explain(reason string) string {
 		return "the facts it was checked against are too old to decide on, so a person must look at it"
 	case proposals.SkipFactsKeyRemoved:
 		return "the facts it was checked against were signed by a key no longer trusted, so a person must look at it"
+	case proposals.SkipFactsNotFromRecord:
+		return "the action is decided without a person only on facts from the system of record, and these came from a copy, so a person must look at it"
+	case proposals.SkipConditionReadsClaims:
+		return "the action is decided only on facts the system holds, and your mandates' conditions read the payload, so a person must look at it"
 	case proposals.SkipFactsMismatch:
 		return "what you claimed in the payload differs from what the system that holds the data says, so a person must look at it. Check your facts before you propose again"
 	}

@@ -61,7 +61,7 @@ func (s *ProposalsSuite) grant(t testfix.Tenant, input mandates.Input) mandates.
 // basis is a BasisFor that cites the mandate as it stands, with the spend
 // the database counts, the way the kernel's own resolution does.
 func (s *ProposalsSuite) basis(t testfix.Tenant, m mandates.Mandate) proposals.BasisFor {
-	return func(_ context.Context, _ pgx.Tx, p proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+	return func(_ context.Context, _ pgx.Tx, p proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 		spent, err := s.W.Kernel.Mandates.Spent(t.Owner, m.Id)
 		if err != nil {
 			return proposals.ExecutionBasis{}, "", err
@@ -541,7 +541,7 @@ func (s *ProposalsSuite) Test_TheNewestSkipIsTheReason() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	s.grant(t, mandates.Input{Actions: []string{"*"}, MaxRisk: mandates.RiskMedium})
 	skipFor := func(reason string) proposals.BasisFor {
-		return func(_ context.Context, _ pgx.Tx, _ proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+		return func(_ context.Context, _ pgx.Tx, _ proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 			return proposals.ExecutionBasis{}, reason, nil
 		}
 	}
@@ -576,10 +576,10 @@ func (s *ProposalsSuite) Test_TheNewestSkipIsTheReason() {
 func (s *ProposalsSuite) Test_ExecuteSkipsAndSaysWhy() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	m := s.grant(t, mandates.Input{Actions: []string{"*"}, MaxRisk: mandates.RiskMedium})
-	custom := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+	custom := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 		return proposals.ExecutionBasis{}, "custom_reason", nil
 	}
-	never := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+	never := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 		s.Fail("the basis must not be asked for a proposal that can never execute")
 		return proposals.ExecutionBasis{}, "", nil
 	}
@@ -647,7 +647,7 @@ func (s *ProposalsSuite) Test_ExecuteSkipsAndSaysWhy() {
 	s.Require().Equal(proposals.SkipNotExecutable, recorded)
 	s.Require().NotContains(s.W.Applied(), gone.Id)
 
-	failing := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+	failing := func(_ context.Context, _ pgx.Tx, _ proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 		return proposals.ExecutionBasis{}, "", errors.New("mandates unavailable")
 	}
 	p := s.propose(t.Agent, "test.low", map[string]any{})
@@ -702,7 +702,7 @@ func (s *ProposalsSuite) Test_DatabaseChecksTheBasis() {
 		"another kind":    {{Kind: "money", Limit: 1, Spent: 0}},
 		"a second budget": {{Kind: proposals.BudgetCount, Limit: 1, Spent: 0}, {Kind: proposals.BudgetCount, Limit: 1, Spent: 0}},
 	} {
-		forged := func(_ context.Context, _ pgx.Tx, p proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+		forged := func(_ context.Context, _ pgx.Tx, p proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 			return proposals.ExecutionBasis{MandateId: tiny.Id, PolicyRef: tiny.PolicyRef, MaxRisk: tiny.MaxRisk, Budgets: budgets}, "", nil
 		}
 		_, _, err := s.W.Kernel.Proposals.Execute(t.System, first.Id, forged)
@@ -715,7 +715,7 @@ func (s *ProposalsSuite) Test_DatabaseChecksTheBasis() {
 	_, _, err = s.W.Kernel.Proposals.Execute(t.System, second.Id, s.basis(t, tiny))
 	s.code(err, fault.PermissionDenied)
 	s.T().Log("spent budget refused by the database:", err)
-	claimed := func(_ context.Context, _ pgx.Tx, p proposals.Proposal) (proposals.ExecutionBasis, string, error) {
+	claimed := func(_ context.Context, _ pgx.Tx, p proposals.Proposal, _ mandates.Subject) (proposals.ExecutionBasis, string, error) {
 		return proposals.ExecutionBasis{MandateId: tiny.Id, PolicyRef: tiny.PolicyRef, MaxRisk: tiny.MaxRisk,
 			Budgets: []proposals.Budget{{Kind: proposals.BudgetCount, Limit: 1, Spent: 0}}}, "", nil
 	}

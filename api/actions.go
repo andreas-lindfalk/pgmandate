@@ -26,6 +26,7 @@ func toAction(e actions.Action) *mandatev1.Action {
 		Fields: toFields(e.Fields), FactsSchemaJson: jsonText(e.FactsSchema), CheckUrl: e.CheckUrl, CheckAudience: e.CheckAudience,
 		FactKeys: toFactKeys(e.FactKeys), FactPairs: toFactPairs(e.FactPairs),
 		FactsValidSeconds: int64(e.FactsValidFor / time.Second), CheckWithinSeconds: int64(e.CheckWithin / time.Second),
+		FactsOnly: e.FactsOnly, ClaimFields: e.ClaimFields, FactsFromRecord: e.FactsFromRecord,
 	}
 }
 
@@ -101,6 +102,7 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 		WaitLimit: seconds(req.GetWaitSeconds()), DeliverWithin: seconds(req.GetDeliverSeconds()),
 		Connector: req.GetConnector(), Url: req.GetConnectorUrl(), Department: req.GetDepartment(),
 		CheckUrl: req.GetCheckUrl(), FactKeys: req.GetFactKeys(),
+		FactsOnly: req.GetFactsOnly(), ClaimFields: req.GetClaimFields(), FactsFromRecord: req.GetFactsFromRecord(),
 		FactsValidFor: seconds(req.GetFactsValidSeconds()), CheckWithin: seconds(req.GetCheckWithinSeconds()),
 	}
 	if req.GetFactsSchemaJson() != "" {

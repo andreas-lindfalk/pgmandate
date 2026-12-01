@@ -32,8 +32,8 @@ It consists of three things:
    - an API for people (Connect, JSON over HTTP)
    - a web UI built on that API
    - a notice to a Slack or Discord channel when something waits for a person
-   - a worker that delivers decisions
-3. **A delivery contract**: webhooks signed with a key pair, addressed to one receiver by an audience, with a versioned JSON schema ([delivery-v2](delivery-v2.schema.json)), an id per delivery, a deadline, and an explicit answer: done, refused or unknown. A *receiver* is a small service next to the system it changes. It holds that system's credential, checks the facts in the payload against its own records, and does the write.
+   - a worker that delivers decisions, and one that asks checkers for facts before a mandate decides
+3. **A delivery contract**: webhooks signed with a key pair, addressed to one receiver by an audience, with a versioned JSON schema ([delivery-v2](delivery-v2.schema.json)), an id per delivery, a deadline, and an explicit answer: done, refused or unknown. A *receiver* is a small service next to the system it changes. It holds that system's credential, checks the facts in the payload against its own records, and does the write. Beside it, an action may name a *checker*, a read-only service that answers pgmandate's signed check with facts it signs ([receivers.md](receivers.md#writing-a-checker)).
 
 ### Rules on the payload
 
@@ -43,14 +43,14 @@ A mandate can say more than "this agent may issue refunds". It can carry a rule 
 payload.amount <= 200 && payload.currency in ["EUR", "SEK"] && payload.reason == "damaged"
 ```
 
-- **Written in CEL,** the expression language Kubernetes uses for its validation and admission rules, so many engineers already read it. pgmandate accepts the part of CEL that the database can evaluate too: payload fields and the action's key compared with literal values, `in` a list, and `has()`, combined with `&&`, `||` and `!`.
-- **Checked when it is granted.** It is checked against the schemas of the actions the mandate covers. The grant is refused for a field no action declares, or a literal of a type the field never has. An action without a schema accepts any field, so for it nothing can be checked.
+- **Written in CEL,** the expression language Kubernetes uses for its validation and admission rules, so many engineers already read it. pgmandate accepts the part of CEL that the database can evaluate too: payload fields, facts a checker attests (`facts.amount_paid`) and the action's key compared with literal values, `in` a list, and `has()`, combined with `&&`, `||` and `!`.
+- **Checked when it is granted.** It is checked against the schemas of the actions the mandate covers, and a fact against their facts schemas. The grant is refused for a field no action declares, or a literal of a type the field never has. An action without a schema accepts any field, so for it nothing can be checked.
 - **Evaluated twice, from one compiled plan.** The service evaluates it to choose a mandate, and Postgres evaluates it again on the payload actually executed. A test keeps the two in step.
 - **Exact.** Numbers compare as decimals, so `0.1` is `0.1` and `500` equals `500.0`.
 - **Unknown never allows.** A missing field, a value of another type, or anything else that cannot be evaluated leaves the proposal to a person.
-- **Explained.** When a rule stops a proposal, the inbox and the agent are told which comparison failed and what the payload had instead.
+- **Explained.** When a rule stops a proposal, the inbox and the agent are told which comparison failed and what the payload had instead. For a fact, the agent is told which comparison, never the value the system holds.
 
-A rule decides on what the agent wrote. Checking that against the facts is the receiver's job (see [What it requires of you](#what-it-requires-of-you)). An action may also name a checker, which pgmandate asks before any rule decides: a claim that disagrees with the fact the checker attests waits for a person ([design-facts.md](design-facts.md)); rules over the facts themselves come next. A rule limits each proposal; the budget limits their sum over a month.
+A rule decides on what the agent wrote. Checking that against the facts is the receiver's job (see [What it requires of you](#what-it-requires-of-you)). An action may also name a checker, which pgmandate asks before any rule decides: a claim that disagrees with the fact the checker attests waits for a person, and a rule can read the facts themselves (`facts.amount_paid <= 50`), so it decides on what the system holds rather than on what the agent wrote ([design-facts.md](design-facts.md)). A rule limits each proposal; the budget limits their sum over a month.
 
 ### Nobody watches the inbox
 
@@ -99,13 +99,15 @@ The code, the UI and the documents use these words.
 | **Justification** | Three parts, each the agent's claim and not a checked fact: its *rationale* (why), its *evidence* (what it looked at), and its *provenance* (the client, model and version it says it is). |
 | **Risk** | Low, medium or high, set on each action by an owner. A mandate covers actions up to low or medium risk. High risk always goes to a person. |
 | **Flagged** | A proposal whose text matches a known prompt injection phrasing. A flag keeps a mandate from allowing it. It is a tripwire, not a control. |
-| **Mandate** | A person's standing permission for an agent. It sets which actions, up to which risk, under which condition on the payload, within which budget, resting on which policy reference, and until when. It is a row a named person granted. |
-| **Condition** | An expression on the payload that narrows a mandate, such as `payload.amount <= 200`. It is written in a subset of CEL (see [Rules on the payload](#rules-on-the-payload) and [design](design.md#conditions)). The service and the database evaluate the same compiled plan. |
+| **Mandate** | A person's standing permission for an agent. It sets which actions, up to which risk, under which condition on the payload or the facts, within which budget, resting on which policy reference, and until when. It is a row a named person granted. |
+| **Condition** | An expression on the payload, or on the facts, that narrows a mandate, such as `payload.amount <= 200` or `facts.amount_paid <= 200`. It is written in a subset of CEL (see [Rules on the payload](#rules-on-the-payload) and [design](design.md#conditions)). The service and the database evaluate the same compiled plan. |
 | **Budget** | How many executions a mandate may allow per UTC calendar month. An amount of money as a second limit beside the count is planned ([roadmap](roadmap.md)). |
 | **Policy reference** | The name of the document a mandate rests on, such as `AI-POLICY-2026-01 §4`. It is recorded with every decision the mandate allows. pgmandate neither stores nor checks the document. |
 | **Decision** | A person's approval, edit or rejection, or a mandate's allowance. An allowance records its *basis*: the mandate, the policy reference, the risk limit, the condition and the budget at that moment. |
 | **Connector, receiver** | Where a decision goes to be carried out. The connector is the signed webhook address defined on the action. The receiver is the service that answers there. A Go service that embeds pgmandate can instead carry an action out in its own code, in the same database transaction that decides it (a *builtin* action). An action may also be defined before it is connected (connector *none*): only dry runs propose it, and nothing of it is approved or carried out. |
 | **Delivery** | One decided proposal on its way to a receiver, with its attempts and the result. |
+| **Checker, facts** | A read-only service beside a system that pgmandate asks about every proposal of an action before a mandate decides. Its answer, signed with a key the action's owner set, is the *facts*: what the system's records hold, kept with the exact bytes signed. |
+| **Pair** | A payload field paired with a fact, such as `amount` with `amount_paid`. A claim that disagrees with its fact, or is present without it, leaves the proposal to a person. |
 | **Expiry** | A proposal nobody decides before its action's waiting time is up expires: nothing is done, and the agent is told. |
 | **Run** | The agent's own id for one piece of work. It groups the agent's proposals and makes its idempotency keys. |
 | **Log** | The append-only, hash linked record of everything that happened in a tenant. It can be verified without the server. The UI calls it the audit trail and shows it, with its exports, on the Evidence page; the hash linked export is called the chain. |
@@ -178,7 +180,7 @@ pgmandate means something only when these hold. The software cannot make them ho
 
 ## Piloting it
 
-**Pilot on 0.1.5 or later, or on `main`.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. Work goes to `main` as it is ready, and a migration that has reached it is never changed, so a pilot can run from a commit on `main` (`make image`). 0.1.3 to 0.1.5 bring what a pilot needs:
+**Pilot on 0.2.0 or later, or on `main`.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. Work goes to `main` as it is ready, and a migration that has reached it is never changed, so a pilot can run from a commit on `main` (`make image`). 0.1.3 to 0.2.0 bring what a pilot needs:
 - a Docker-only quickstart
 - setup on managed Postgres without a superuser
 - proposal expiry
@@ -186,6 +188,7 @@ pgmandate means something only when these hold. The software cannot make them ho
 - fields a reviewer can read, and a verdict on every proposal, a dry run's included, so a dry run's record says what people would have done
 - for a dry run that evaluates past cases: an agent set to only propose, actions defined before they are connected, and an export of every dry run with its verdict, the payload a person would have approved, who wrote it and why it waited
 - a delivery contract that receivers are written against once
+- from 0.2.0, facts a system attests: a checker beside the system answers for every proposal, a claim that disagrees waits for a person, and a mandate's condition can read the facts
 
 **What a team does:**
 - **Run** one container and a Postgres, with sign-in through your OpenID Connect provider. Locally, the README's demo shows the whole loop.
@@ -337,7 +340,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.1.5. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
+Version 0.2.0. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
 
 - No production users.
 - No external security review.

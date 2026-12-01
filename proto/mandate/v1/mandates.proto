@@ -156,4 +156,9 @@ message TryMandateResponse {
   // and how many of them it would have allowed.
   int64 as_of_judged = 15;
   int64 as_of_allowed = 16;
+  // Dry runs of actions that require facts from the system of record,
+  // judged on a replica's facts, and how many of them it would have
+  // allowed: live, they would have waited.
+  int64 replica_judged = 17;
+  int64 replica_allowed = 18;
 }

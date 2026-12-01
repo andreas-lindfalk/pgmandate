@@ -344,6 +344,22 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NotContains(t, out.String(), "check audience")
 	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
 		"-fact-pairs", "amount"}, &out), "claim=fact")
+	// Facts only, with the claim fields, and facts from the system of record; each left out, kept.
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-facts-only", "-claim-fields", "category, order.id", "-facts-from-record"}, &out))
+	require.Contains(t, out.String(), "facts only: conditions read facts, the action and the payload fields category, order.id")
+	require.Contains(t, out.String(), "a live proposal is allowed only on facts from the system of record")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`}, &out))
+	require.Contains(t, out.String(), "facts only:", "kept")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-facts-only=false", "-facts-from-record=false"}, &out))
+	require.NotContains(t, out.String(), "facts only:")
+	require.NotContains(t, out.String(), "system of record")
+	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-claim-fields", "category"}, &out), "claim fields")
 	// With a checker and pairs again, -facts-schema '' alone takes the facts away, the checker with them.
 	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
 		"-check-url", "https://shop.example/check", "-fact-keys", key, "-fact-pairs", "amount=amount_paid"}, &out))
@@ -1011,8 +1027,9 @@ func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
 	var out bytes.Buffer
 	printTryFacts(&out, proposals.TryResult{})
 	require.Empty(t, out.String())
-	printTryFacts(&out, proposals.TryResult{WithoutFacts: 3, FactsKeyRemoved: 1, AsOfJudged: 4, AsOfAllowed: 2})
+	printTryFacts(&out, proposals.TryResult{WithoutFacts: 3, FactsKeyRemoved: 1, AsOfJudged: 4, AsOfAllowed: 2, ReplicaJudged: 5, ReplicaAllowed: 1})
 	require.Equal(t, "without facts: 3, left as facts_missing and not measured: made before the action had a checker, or their check failed or was refused\n"+
 		"judged on facts signed by a key removed since: 1\n"+
-		"judged on facts as of a time the agent chose: 4, of which 2 allowed\n", out.String())
+		"judged on facts as of a time the agent chose: 4, of which 2 allowed\n"+
+		"dry runs judged on a replica's facts where the system of record is required: 5, of which 1 allowed; live, they would have waited\n", out.String())
 }

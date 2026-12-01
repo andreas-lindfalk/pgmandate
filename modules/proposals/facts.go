@@ -13,6 +13,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
+	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
 // FactsSpec is what an action declares about facts (docs/design-facts.md):
@@ -27,6 +28,12 @@ type FactsSpec struct {
 	Pairs       []mandates.Pair
 	ValidFor    time.Duration
 	CheckWithin time.Duration
+	// FactsOnly holds the conditions of mandates covering the action to
+	// facts, the action and ClaimFields; FromRecord allows a live proposal
+	// only on facts from the system of record.
+	FactsOnly   bool
+	ClaimFields []string
+	FromRecord  bool
 }
 
 // Facts reads a proposal's facts: the newest completed check, inside the
@@ -54,6 +61,12 @@ const (
 	// SkipFactsMismatch: a claim in the payload differs from the fact it
 	// is paired with.
 	SkipFactsMismatch = "facts_mismatch"
+	// SkipFactsNotFromRecord: the action requires facts from the system of
+	// record for a live allowance, and these were read from a replica.
+	SkipFactsNotFromRecord = "facts_not_from_record"
+	// SkipConditionReadsClaims: the action is held to facts only, and the
+	// mandates that would allow it read a claim outside its claim fields.
+	SkipConditionReadsClaims = mandates.SkipConditionReadsClaims
 )
 
 // FactsBasis is the facts an execution, or a dry run's would_allow, rested
@@ -110,6 +123,9 @@ func factsReason(action Action, p Proposal, seen factsSeen) string {
 	if !seen.forTry && !slices.Contains(spec.KeyIds, c.KeyId) {
 		return SkipFactsKeyRemoved
 	}
+	if spec.FromRecord && !p.DryRun && c.Source != sign.SourceSystemOfRecord {
+		return SkipFactsNotFromRecord
+	}
 	if len(mandates.Disagreeing(spec.Pairs, p.Payload, c.Facts)) > 0 {
 		return SkipFactsMismatch
 	}
@@ -121,6 +137,20 @@ func sameAsOf(a, b *time.Time) bool {
 		return a == nil && b == nil
 	}
 	return a.Equal(*b)
+}
+
+// subjectOf is what a proposal offers the mandates: its action, risk and
+// payload, the facts the gate judged (attested, or none), and the rule of
+// an action held to facts only.
+func subjectOf(action Action, p Proposal, check *facts.Check) mandates.Subject {
+	subject := mandates.Subject{Action: p.Action, Risk: p.Risk, Payload: p.Payload}
+	if action.Facts != nil {
+		subject.FactsOnly, subject.ClaimFields = action.Facts.FactsOnly, action.Facts.ClaimFields
+		if check != nil && check.Attested() {
+			subject.Facts = check.Facts
+		}
+	}
+	return subject
 }
 
 func basisFacts(c facts.Check) *FactsBasis {

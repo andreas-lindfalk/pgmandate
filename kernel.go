@@ -306,6 +306,7 @@ func (k *Kernel) merge(defined actions.Action, code Action, hasCode bool) (Actio
 		action.Facts = &proposals.FactsSpec{
 			Schema: defined.FactsSchema, CheckUrl: defined.CheckUrl, Audience: defined.CheckAudience, KeyIds: defined.KeyIds(),
 			Pairs: defined.FactPairs, ValidFor: defined.FactsValidFor, CheckWithin: defined.CheckWithin,
+			FactsOnly: defined.FactsOnly, ClaimFields: defined.ClaimFields, FromRecord: defined.FactsFromRecord,
 		}
 	}
 	return action, true, nil
@@ -363,9 +364,62 @@ func (k *Kernel) AgentHandler() (string, http.Handler) {
 	return k.AgentApi.Handler()
 }
 
-// Unmet implements agentapi.Host: what in a payload no mandate's condition took.
-func (k *Kernel) Unmet(ctx context.Context, agentId uuid.UUID, action, risk string, payload json.RawMessage) ([]string, error) {
-	return k.Mandates.Unmet(ctx, agentId, action, risk, payload)
+// Unmet implements agentapi.Host: what in a proposal's payload and facts
+// no mandate's condition took, never the value of a fact.
+func (k *Kernel) Unmet(ctx context.Context, p Proposal) ([]string, error) {
+	return k.UnmetOf(ctx, p, false)
+}
+
+// UnmetOf is what in a proposal's payload and facts stands in the way of
+// each condition of its agent's live mandates, over its newest completed
+// check. With showFacts, as for a person, a term over facts shows the value
+// the system holds.
+func (k *Kernel) UnmetOf(ctx context.Context, p Proposal, showFacts bool) ([]string, error) {
+	live, err := k.Mandates.LiveForAgents(ctx, []uuid.UUID{p.AgentId})
+	if err != nil {
+		return nil, err
+	}
+	subject, err := k.subjectOf(ctx, p, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return mandates.UnmetFor(live[p.AgentId], subject, showFacts), nil
+}
+
+// subjectOf is what a proposal offers the mandates outside an execution:
+// its payload, the facts of its newest completed check if they were
+// attested (read here unless checks has it), and its action's facts-only
+// rule. Actions found are kept in known, when given, for the next call.
+func (k *Kernel) subjectOf(ctx context.Context, p Proposal, checks map[uuid.UUID]facts.Check, known map[string]*Action) (mandates.Subject, error) {
+	subject := mandates.Subject{Action: p.Action, Risk: p.Risk, Payload: p.Payload}
+	cached, read := known[p.Action]
+	if !read {
+		action, found, err := k.Lookup(ctx, p.Action)
+		if err != nil {
+			return subject, err
+		}
+		if found {
+			cached = &action
+		}
+		if known != nil {
+			known[p.Action] = cached
+		}
+	}
+	if cached == nil || cached.Facts == nil {
+		return subject, nil
+	}
+	action := *cached
+	var err error
+	subject.FactsOnly, subject.ClaimFields = action.Facts.FactsOnly, action.Facts.ClaimFields
+	if checks == nil {
+		if checks, err = k.Facts.Newest(ctx, []uuid.UUID{p.Id}); err != nil {
+			return subject, err
+		}
+	}
+	if c, ok := checks[p.Id]; ok && c.Attested() {
+		subject.Facts = c.Facts
+	}
+	return subject, nil
 }
 
 // LiveMandates implements agentapi.Host: the mandates that hold now for an agent.
@@ -774,7 +828,7 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	// once for all its proposals.
 	var unmetAgents []uuid.UUID
 	for _, p := range list {
-		if (still(p) && reasons[p.Id] == mandates.SkipConditionUnmet) || waited[p.Id] == mandates.SkipConditionUnmet {
+		if (still(p) && mandates.Explained(reasons[p.Id])) || mandates.Explained(waited[p.Id]) {
 			unmetAgents = append(unmetAgents, p.AgentId)
 		}
 	}
@@ -795,6 +849,7 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 		return nil, err
 	}
 	pairs := map[string][]mandates.Pair{}
+	known := map[string]*Action{}
 	for _, p := range list {
 		if _, checked := checks[p.Id]; !checked {
 			continue
@@ -820,8 +875,12 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 			e.Skipped = reason
 		}
 		e.Waited = waited[p.Id]
-		if e.Skipped == mandates.SkipConditionUnmet || e.Waited == mandates.SkipConditionUnmet {
-			e.Unmet = mandates.UnmetIn(live[p.AgentId], p.Action, p.Risk, p.Payload)
+		if mandates.Explained(e.Skipped) || mandates.Explained(e.Waited) {
+			subject, err := k.subjectOf(ctx, p, checks, known)
+			if err != nil {
+				return nil, err
+			}
+			e.Unmet = mandates.UnmetFor(live[p.AgentId], subject, true)
 		}
 		if check, checked := checks[p.Id]; checked {
 			e.Facts = proposals.NewExportedFacts(check, p, pairs[p.Action], opts.WithSignatures)

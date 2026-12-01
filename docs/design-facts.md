@@ -1,6 +1,6 @@
 # Facts a system attests
 
-Status: step 1 built, 1 December 2026 (below, "Step 1"); steps 2 to 5 proposed. Roadmap item 4 ([roadmap.md](roadmap.md#now)). When the code differs from this note, one of them is wrong.
+Status: steps 1 and 2 built, 1 December 2026, in 0.2.0 (below, "Building it in steps"); steps 3 to 5 proposed. Roadmap item 4 ([roadmap.md](roadmap.md#now)). When the code differs from this note, one of them is wrong.
 
 A condition reads the payload, and the agent writes the payload. So today a mandate decides on the agent's claims: an agent that is wrong, or steered by text it read, writes an amount of 40 for an order of 4,000, and a mandate that allows up to 50 allows it. The receiver re-checks before it writes, which keeps the effect safe; the decision, the dry run's figures, a try and a mandate's spend still rest on what the agent wrote. And an action that carries only ids, the narrow pattern a receiver should take, leaves a condition nothing to read at all ([feedback.md](feedback.md#1-december-2026-mandates-should-decide-on-attested-facts)).
 
@@ -12,16 +12,15 @@ An action `orders.refund` takes `{"order": "<id>", "customer": "<id>"}`. Its own
 
 ```json
 {"type": "object",
- "required": ["amount_paid", "order_age_days", "earlier_refunds"],
+ "required": ["amount_paid", "order_age_days"],
  "properties": {
    "amount_paid": {"type": "number"},
-   "order_age_days": {"type": "integer"},
-   "earlier_refunds": {"type": "integer"}}}
+   "order_age_days": {"type": "integer"}}}
 ```
 
-and a mandate with the condition `facts.amount_paid <= 50 && facts.order_age_days <= 30 && facts.earlier_refunds == 0`.
+and a mandate with the condition `facts.amount_paid <= 50 && facts.order_age_days <= 30`.
 
-The agent proposes the two ids. pgmandate asks the checker; the checker reads the order and the customer's history in its own records and answers `{"amount_paid": 40, "order_age_days": 12, "earlier_refunds": 0}`, signed. The mandate decides on those. Had the agent also claimed an amount in its payload, and the action paired that field with `facts.amount_paid`, a claim that differs would hold the proposal for a person.
+The agent proposes the two ids. pgmandate asks the checker; the checker reads the order in its own records and answers `{"amount_paid": 40, "order_age_days": 12}`, signed. The mandate decides on those. Had the agent also claimed an amount in its payload, and the action paired that field with `facts.amount_paid`, a claim that differs would hold the proposal for a person.
 
 ## What an owner declares, per action
 
@@ -35,7 +34,7 @@ The agent proposes the two ids. pgmandate asks the checker; the checker reads th
 | `claim_fields` | under `facts_only`, the payload fields a condition may still read, such as a case reference or a category only the agent can give |
 | `facts_valid_for` | how long facts hold for a mandate's decision, 1 minute to 24 hours, 15 minutes by default |
 | `check_within` | how long a check may take, retries included, before the proposal is left to a person; 15 seconds to 1 hour, 5 minutes by default, and never longer than `facts_valid_for` |
-| `facts_from_record` | optional: a mandate allows a live proposal only on facts the checker answered from the system of record, not from a replica (below). Dry runs and the try may still use a replica's facts, marked so |
+| `facts_from_record` | optional: a mandate allows a live proposal only on facts the checker answered from the system of record, not from a replica (below). Dry runs may still use a replica's facts, and the try counts those apart |
 
 An embedded host may register an `Attest` function with a builtin action instead of a `check_url`: it reads the host's own records inside pgmandate's transaction, and its facts are recorded as attested by the host, without a signature, since the host is trusted as its `Apply` already is.
 
@@ -63,7 +62,7 @@ The conformance test holds a receiver to refusing one.
 ```json
 {"version": 1, "kind": "facts", "checkId": "...", "audience": "...", "tenantId": "...",
  "proposalId": "...", "action": "orders.refund", "payloadSha256": "...", "asOf": null, "source": "system_of_record",
- "facts": {"amount_paid": 40, "order_age_days": 12, "earlier_refunds": 0},
+ "facts": {"amount_paid": 40, "order_age_days": 12},
  "checkedAt": "2026-12-01T12:00:03Z"}
 ```
 
@@ -136,7 +135,7 @@ The CEL subset gains a third root, `facts`: `facts.value <= 100000`, `has(facts.
 
 The rules here are checked twice, as every rule is:
 
-- `basis_holds` gains the proposal and the facts: when the action declares a `facts_schema`, the basis must cite an `attested` attestation of this proposal, checked for the payload being executed (its `payload_sha256`), younger than `facts_valid_for` by the database's clock from the earlier of `checked_at` and `answered_at`, signed by a key still in the action's `fact_keys` (or `host` for an embedded host's action), with the digest the basis cites; the condition is evaluated over the payload and those facts; no pair disagrees (compared as conditions compare, so `50` and `50.0` agree); and under `facts_only` the plan reads no payload path outside `claim_fields`.
+- `basis_holds` and `proposals_facts_hold` together (step 2 settles how: `basis_holds` reads the facts of the attestation the basis cites, and `proposals_facts_hold` pins that attestation to the proposal): when the action declares a `facts_schema`, the basis must cite an `attested` attestation of this proposal, checked for the payload being executed (its `payload_sha256`), younger than `facts_valid_for` by the database's clock from the earlier of `checked_at` and `answered_at`, signed by a key still in the action's `fact_keys` (or `host` for an embedded host's action), with the digest the basis cites; the condition is evaluated over the payload and those facts; no pair disagrees (compared as conditions compare, so `50` and `50.0` agree); and under `facts_only` the plan reads no payload path outside `claim_fields`.
 - Only the system writes an attestation, for a proposal of its tenant, and an `attested` row has facts, a digest and a key; nothing updates or deletes one. An answer that arrives after its proposal was decided is still stored, as what the checker said, and is never a basis: a basis is checked only for a pending proposal.
 
 **Only in the service:** the signature, since Postgres has no Ed25519; that the facts fit `facts_schema`; and that the digests are the canonical forms. The signed bytes are kept so that anyone can check the signature outside the database. The threat model will say so when this is built, and that a session that declares itself the system could write an attestation, as it can open a delivery's attempt today; the signed bytes are how such a row is caught.
@@ -171,7 +170,7 @@ The try judges each proposal with the facts a mandate deciding at the time had: 
 This section describes the end state, after step 2; step 1's migration, `0014`, is set out under "Building it in steps" and leaves `proposals_on_update` as it is. The end state:
 - adds the action columns, with the check audience drawn by the actions guard, `mandate.attestations` with its policy, guard and cascade, and an `as_of` column on proposals, set at insert, only on a dry run, and never changed;
 - replaces `valid_condition_path` and `valid_condition_node`, so a plan may name `facts` paths and `has` on them, and `condition_value` and `condition_holds`, which gain the facts as a fourth argument, the `has` branch included;
-- has the database evaluate a mandate's condition over the facts at an execution, either in step 1's facts trigger or in a `basis_holds` that takes the proposal (which would mean replacing `proposals_on_update`, which calls it); step 2's note settles which.
+- has the database evaluate a mandate's condition over the facts at an execution: `basis_holds` reads them from the check the basis cites, and step 1's facts trigger pins that check to the proposal, so `proposals_on_update` is left as it is (step 2).
 
 Existing actions declare no facts and behave as before; existing mandates' plans read no facts and stay valid; existing proposals have no attestations, and only matter to a try, which counts them apart. A server one version older survives the migration for every action without facts, since nothing it reads or writes for them changes meaning; an owner declares facts on an action once every server runs the new version, since an older one queues an execution where a check is due, and the database then refuses its basis, leaving the proposal to a person.
 
@@ -182,7 +181,7 @@ Existing actions declare no facts and behave as before; existing mandates' plans
 - The gate: `facts_missing`, `facts_stale`, `facts_key_removed`, `facts_mismatch`, each also refused straight against the database; facts checked for another payload, or attached to another proposal, refused as a basis.
 - The check protocol: a check signed with the delivery prefix refused by the checker, and a delivery's verifier refusing a check; a check for another audience or another tenant refused by the reference checker, and by the conformance test; a check id answered twice refused; a body over 16 kB, or with a duplicate key anywhere, refused and not stored; facts echoing another proposal, action, payload or `asOf` refused; `t` unequal to `checkedAt` refused.
 - As of a time: `asOf` refused on a live proposal, and after the proposal was made; as-of facts never stale for a dry run, and refused by the database as the basis of an execution; a checker's `no_as_of` refusal.
-- The source: `facts_from_record` refusing a replica's facts for a live allowance, and the try and dry runs marking them.
+- The source: `facts_from_record` refusing a replica's facts for a live allowance, and the try counting apart the dry runs judged on them.
 - Conditions over facts: the hand-written table and the differential and fuzz tests with a `facts` root; `facts_only` at the grant and at an execution after it was turned on.
 - The basis: an execution cites facts, a *would allow* cites them, and the database refuses a basis that cites another proposal's facts, stale facts or a wrong digest.
 - RLS: another tenant neither reads nor writes an attestation.
@@ -239,9 +238,48 @@ What it does not give: a condition over `facts.*`, so a mandate on an action tha
 
 **Answered by the pre-pilot:** a checker over the copy of the data the agent already reads (an analytics store fed by the system's events) can answer every fact the candidate mandates decide on, as of each case's cutoff, by filtering on event time. The system of record cannot answer as of a month-old cutoff, since it keeps old versions for hours to days. So replays need `asOf` and read a copy (`source: replica`), and a live checker reads the system of record at now. A checker over the copy checks the agent's reading and arithmetic, not the data, which is what the accuracy figure measures. The pre-pilot can stand one up in about a day once this contract is fixed. Nothing in the scope changes.
 
+### Step 2: conditions over facts
+
+**What it gives.** A mandate's condition reads `facts.*` beside `payload.*` and `action`, so a rule decides on what the system holds: `facts.amount_paid <= 50 && facts.order_age_days <= 30`. An action that carries only ids, the narrow pattern a receiver should take, gets something to read. An owner can hold an action to facts only, so no condition of a mandate covering it reads a claim, and can require that live allowances rest on facts from the system of record. With step 1, the idea is complete: a mandate decides on facts, not on what the agent wrote.
+
+**In:**
+- **The condition.** The CEL subset gains a third root, `facts`, under the rules of `payload`: a field compared with a literal, `in`, `has()`, literals only, three-valued logic, only true allows. A plan's path may start with `"facts"`. Missing facts are unknown, as a missing field is, so a condition over facts never allows a proposal without them.
+- **Both evaluators.** The service's `Plan` evaluates over the action, the payload and the facts; the database's `mandate.condition_holds` gains the facts as a fourth argument, and `condition_value` with it. The three-argument forms stay, calling the new ones with no facts, so a server one version older that calls them keeps working.
+- **At the grant.** A condition's `facts.*` fields are checked against the facts schemas of the actions it covers, as `payload.*` fields are against their payload schemas: named by at least one, and of the literal's type. An action the mandate covers without facts then never meets that term, which fails closed.
+- **What an owner declares, three more fields:** `facts_only`, `claim_fields` and `facts_from_record`, as the table above has them, each only with a facts schema. On the people API, `action define` (`-facts-only`, `-claim-fields`, `-facts-from-record`) and the action form.
+- **`facts_only`** is checked at the grant: a condition that reads a payload field outside `claim_fields` of an action it covers is refused. It is checked again at every execution, since an owner may set it after a mandate was granted: such a mandate is passed over, as one whose condition does not hold, with the reason `condition_reads_claims` when no other mandate allows the proposal.
+- **`facts_from_record`**: a live proposal is allowed only on facts with the source `system_of_record`; otherwise it waits, with the reason `facts_not_from_record`. Dry runs may still use a replica's facts. The try judges as an execution does: a past live proposal on a replica's facts is left with `facts_not_from_record`, and a dry run is judged on them and counted apart (`ReplicaJudged`, `ReplicaAllowed`), since live it would have waited.
+- **The execution.** The gate passes the facts it judged to the mandates (`Resolve`), which evaluate each condition over them.
+- **The database.** `basis_holds` keeps its signature and reads the facts from the attestation the basis cites, of the tenant and attested, and evaluates the condition over the payload and those facts; under `facts_only` it refuses a plan that reads a payload path outside `claim_fields`. `proposals_facts_hold` already pins the cited attestation to the proposal's newest completed check; it gains two refusals: a basis citing facts for an action that declares none, so a mandate's condition can never be evaluated over another proposal's facts, and, under `facts_from_record`, a live allowance on facts that are not from the system of record. `proposals_on_update` is left as it is. This settles what the end state left open (Migration, above).
+- **Counts across proposals are not facts.** A checker reads its own records, so it does not see what pgmandate has allowed whose delivery has not landed: two proposals for one customer can each read "no earlier refunds" and each be allowed, minutes apart while the first delivery retries; and dry runs, which never write, all read the same. A limit across proposals ("at most one refund per customer per quarter") belongs in limits per key (roadmap item 7), counted under the mandate's lock, with a tally of its own for dry runs; the receiver checking again when it writes (step 4) is the last line. The guidance says so, and the examples count nothing across proposals.
+- **A bound relative to a recorded value** ("the amount asked is at most the amount paid") is the checker's to answer: the check carries the payload, and the facts are pinned to its digest, so a checker can answer a fact over the payload, such as `requested_within_paid`, defined in the facts schema, for a condition to read with a literal. Conditions compare a field with a literal only, and stay so. Under `facts_only` such a fact needs no claim field.
+- **What the agent is told.** `unmet` names a term over facts as the condition writes it, which the agent can read in its mandates anyway, but never the value the system holds: "facts.amount_paid <= 50 (a fact the system holds does not meet it)". People see the value, in the inbox and the export.
+- **The try** evaluates a draft over the facts of the check it already judges by (the one the basis cited, or the first completed), and checks a draft against `facts_only` as a grant is checked.
+- **The web app:** the grant form's help says that a condition may read `facts.*`, and the action form gains the three fields.
+
+**As built.** Step 2 is built as set out here. The choices the building settled:
+- `has()` reads a fact as it reads a payload field; a condition may not name the facts as a whole.
+- `Plan.HoldsWith`, `EvaluateWith` and `UnmetWith` take the facts; the two-argument forms stay, over no facts. `Mandates.ResolveFor` resolves over a `Subject`: the action, the risk, the payload, the facts the gate judged, and the facts-only rule.
+- `mandate.plan_reads_only` holds a plan to the claim fields, comparing paths as arrays of keys, so a key with a dot in it (`payload["a.b"]`) is never taken for the path `a.b`: it reads as a claim outside, and is refused. `ReadsOnly` in Go is the same, and a test holds the two together.
+- Under `facts_only`, a mandate passed over appears in `unmet` as reading a field the action no longer lets a condition read.
+- The differential test moves generated conditions' terms from the payload to the facts and evaluates them over a payload, other facts, or none; the try's comparison with real executions drafts conditions over facts; the model's mandate reads facts for the action that has them.
+
+**Out, for later steps:** *Check again* and the side-by-side view (step 3); the delivery carrying the facts (step 4); `Attest` (step 5). Pairs compared within a tolerance, and keys per checker rather than per action, stay open (below).
+
+**Migration `0015`:** replaces `valid_condition_path` and `valid_condition_node`, so a plan may name `facts` paths and `has` on them; adds the four-argument `condition_value` and `condition_holds`, keeping the three-argument ones; replaces `basis_holds` and `proposals_facts_hold`; adds `facts_only`, `claim_fields` and `facts_from_record` to actions, with their checks; sets `mandate.schema_level()` to 15. Existing mandates' plans read no facts and stay valid; existing actions have none of the three set and behave as before. A server one version older cannot grant a condition over facts (its compiler refuses the root), and under a mandate that has one its evaluator finds the term unknown and leaves the proposal to a person, so nothing it does is wrong, only more cautious. It knows neither `facts_only` nor `facts_from_record`, so where they are set the database refuses its basis rather than it skipping with a reason: set them once every server runs level 15.
+
+**Contract changes, all new fields:** the people API's Action gains the three fields; the agent contract is unchanged, apart from what `unmet` says of a term over facts; the decisions export is unchanged, since the facts are already in it.
+
+**Tests:**
+- the hand-written table of conditions with a `facts` root, run by both evaluators, and the differential and fuzz tests generating facts beside payloads, with a missing facts object among them;
+- the grant: a `facts.*` field no covered action declares, or of another type, refused; `facts_only` refusing a payload field outside `claim_fields`;
+- an execution allowed on facts where the payload carries only ids; a proposal without facts never allowed by a condition over facts; `facts_only` set after the grant passing the mandate over, with `condition_reads_claims`; `facts_from_record` leaving a live proposal on a replica's facts with `facts_not_from_record`, and a dry run allowed on them;
+- the database, bypassing Go: a condition over facts evaluated on the cited attestation; a basis citing another proposal's facts, or facts for an action that declares none, refused; `facts_only` and `facts_from_record` held;
+- the agent's `unmet` naming a facts term without its value, and the inbox showing it with the value;
+- the try with a draft over facts, against real executions in the differential test; the model test with a mandate whose condition reads facts.
+
 ### Later steps
 
-2. **Conditions over facts,** in both evaluators and their tests, with `facts_only`, `claim_fields` and `facts_from_record`. Mandates on actions that carry only ids get something to read.
 3. **The reviewer's side:** *Check again*, and claims and facts side by side.
 4. **The receiver's side:** the delivery carrying the facts, `facts_changed`, the result per fact, and the kit's check handler with the conformance test (roadmap item 6).
 5. **`Attest`** for an embedded host.

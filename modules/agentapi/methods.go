@@ -491,8 +491,8 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 				return nil, err
 			}
 			view.Facts = factsState(checked, p, reason, time.Now())
-			if p.Kind != proposals.KindNoAction && p.Status == proposals.StatusPending && !p.PastDeadline && reason == mandates.SkipConditionUnmet {
-				if view.Unmet, err = s.host.Unmet(ctx, p.AgentId, p.Action, p.Risk, p.Payload); err != nil {
+			if p.Kind != proposals.KindNoAction && p.Status == proposals.StatusPending && !p.PastDeadline && mandates.Explained(reason) {
+				if view.Unmet, err = s.host.Unmet(ctx, p); err != nil {
 					return nil, err
 				}
 			}

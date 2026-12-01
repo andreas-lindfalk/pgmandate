@@ -72,6 +72,12 @@ message Action {
   repeated FactPair fact_pairs = 23;
   int64 facts_valid_seconds = 24;
   int64 check_within_seconds = 25;
+  // Conditions of mandates covering it read facts, the action and the
+  // payload fields in claim_fields, nothing else; and a live proposal is
+  // allowed only on facts from the system of record.
+  bool facts_only = 26;
+  repeated string claim_fields = 27;
+  bool facts_from_record = 28;
 }
 
 // A key whose signature on facts an action accepts.
@@ -144,6 +150,12 @@ message DefineActionRequest {
   repeated FactPair fact_pairs = 16;
   int64 facts_valid_seconds = 17;
   int64 check_within_seconds = 18;
+  // Each only with a facts schema: facts only, with the payload fields a
+  // condition may still read (dotted paths, at most 50), and facts from
+  // the system of record for a live allowance.
+  bool facts_only = 19;
+  repeated string claim_fields = 20;
+  bool facts_from_record = 21;
 }
 
 message DefineActionResponse {

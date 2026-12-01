@@ -288,8 +288,9 @@ message Proposal {
   // no_mandate, risk_above_mandate, budget_spent, condition_not_met,
   // flagged, action_not_executable, action_not_connected, action_changed,
   // payload_invalid, agent_revoked, action_failed, execution_failed,
-  // action_removed, facts_missing, facts_stale, facts_key_removed or
-  // facts_mismatch, or refused_ followed by the database's error code, as
+  // action_removed, facts_missing, facts_stale, facts_key_removed,
+  // facts_mismatch, facts_not_from_record or condition_reads_claims, or
+  // refused_ followed by the database's error code, as
   // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
   string skipped = 14;

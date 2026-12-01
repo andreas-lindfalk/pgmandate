@@ -211,6 +211,8 @@ export const skipLabel: Record<string, string> = {
   facts_stale: "Its facts are older than the action lets them hold for a mandate",
   facts_key_removed: "Its facts were signed by a key the action no longer trusts",
   facts_mismatch: "A claim in the payload disagrees with the fact it is paired with",
+  facts_not_from_record: "Its facts came from a copy, and the action requires facts from the system of record",
+  condition_reads_claims: "The action is held to facts only, and the mandates that would allow it read the payload",
 };
 
 /** The prefix of a reason where the database refused the execution, as in refused_permission_denied. */

@@ -19,7 +19,7 @@ func TestEverySkipCodeIsDocumented(t *testing.T) {
 	written := regexp.MustCompile(`\bSkip[A-Za-z]+\s*=\s*"([a-z_]+)"`)
 	var codes []string
 	prefixes := 0
-	for _, path := range []string{"modules/proposals/proposals.go", "modules/mandates/mandates.go"} {
+	for _, path := range []string{"modules/proposals/proposals.go", "modules/proposals/facts.go", "modules/mandates/mandates.go"} {
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
 		for _, m := range written.FindAllStringSubmatch(string(data), -1) {
@@ -34,10 +34,11 @@ func TestEverySkipCodeIsDocumented(t *testing.T) {
 	require.Equal(t, 1, prefixes)
 	for _, code := range []string{SkipNotExecutable, SkipPayloadInvalid, SkipActionChanged, SkipFlagged,
 		SkipNoMandate, SkipRiskAbove, SkipBudgetSpent, SkipConditionUnmet, SkipAgentRevoked,
-		SkipActionFailed, SkipExecutionFailed, SkipActionRemoved, SkipNotConnected} {
+		SkipActionFailed, SkipExecutionFailed, SkipActionRemoved, SkipNotConnected,
+		SkipFactsMissing, SkipFactsStale, SkipFactsKeyRemoved, SkipFactsMismatch, SkipFactsNotFromRecord, SkipConditionReadsClaims} {
 		require.Contains(t, codes, code)
 	}
-	require.Len(t, codes, 13)
+	require.Len(t, codes, 19)
 
 	fields := map[string]string{
 		"proto/mandate/agent/v1/agent.proto":       "string skipped = 14;",

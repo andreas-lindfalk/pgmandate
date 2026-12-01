@@ -45,7 +45,7 @@ SELECT (revoked_at IS NULL)::boolean AS live FROM mandate.agents WHERE id = @id;
 -- The defined actions that patterns cover, removed ones included (a
 -- removed definition hides a builtin action of the same key), for checking
 -- a condition at the grant.
-SELECT key, schema, (removed_at IS NOT NULL)::boolean AS removed FROM mandate.actions
+SELECT key, schema, (removed_at IS NOT NULL)::boolean AS removed, facts_schema, facts_only, claim_fields FROM mandate.actions
 WHERE mandate.covers(@patterns::text[], key);
 
 -- name: ListLiveForAgentToRead :many

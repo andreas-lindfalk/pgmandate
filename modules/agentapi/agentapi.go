@@ -13,7 +13,6 @@ package agentapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -60,8 +59,9 @@ type Host interface {
 	// Executes says whether proposals can be executed at all (a queue runs).
 	Executes() bool
 	// Unmet says, for a proposal no mandate's condition allowed, what in the
-	// payload stood in the way, per mandate.
-	Unmet(ctx context.Context, agentId uuid.UUID, action, risk string, payload json.RawMessage) ([]string, error)
+	// payload and the facts stood in the way, per mandate: a term over facts
+	// without the value the system holds.
+	Unmet(ctx context.Context, p proposals.Proposal) ([]string, error)
 	// FactsOf is, for each proposal of an action that declares facts or
 	// that was checked, its newest completed check, if any.
 	FactsOf(ctx context.Context, list []proposals.Proposal) (map[uuid.UUID]Checked, error)

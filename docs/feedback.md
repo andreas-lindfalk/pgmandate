@@ -8,6 +8,15 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 1 December 2026: a review of step 2's design
+
+The pre-pilot's session reviewed the design of conditions over facts against refunds, account changes, configuration and incident remediation, and found it held. Two points, checked against the code:
+
+| Point | Status |
+|---|---|
+| Facts about history race each other: a checker cannot see allowances whose delivery has not landed, nor dry runs, so two proposals can both read "no earlier refunds" and both be allowed, and the design's example taught that pattern | Built: the example counts nothing across proposals; [receivers.md](receivers.md#writing-a-checker), [design-facts.md](design-facts.md#step-2-conditions-over-facts) and the [threat model](threat-model.md#what-it-does-not-protect-against) say a count across proposals belongs in limits per key (roadmap item 7) |
+| A condition cannot compare two fields ("requested amount at most the amount paid") | Built, as guidance: the check carries the payload and the facts are signed for it, so the checker answers the comparison as a fact, read with a literal ([receivers.md](receivers.md#writing-a-checker)). Conditions stay field against literal |
+
 ## 1 December 2026: a review of facts step 1
 
 The pre-pilot's session reviewed the branch with facts step 1 from an adopter's side, and found no correctness bug. Its five points, each checked against the code:
@@ -15,7 +24,7 @@ The pre-pilot's session reviewed the branch with facts step 1 from an adopter's 
 | Point | Status |
 |---|---|
 | Pairs on worked-out values (days since, seconds between, earlier counts) report differences of definition as the agent's errors, and spoil the accuracy figure | Built: guidance to pair raw facts and leave worked-out ones to the checker, for conditions over facts ([receivers.md](receivers.md#writing-a-checker), [design-facts.md](design-facts.md#what-an-owner-declares-per-action)) |
-| Dry runs made before an action had a checker cannot be measured on facts: only a waiting proposal is checked, as of its own time, and a decided one or a past cutoff not at all | Open: needs a check made after the decision, as of a given cutoff, never a basis and counted apart by the try, which changes a guard and the try's rule; where it goes is for the roadmap |
+| Dry runs made before an action had a checker cannot be measured on facts: only a waiting proposal is checked, as of its own time, and a decided one or a past cutoff not at all | Proposed, the simplest: run the cases again, as dry runs with `as_of` and new keys, which needs no code; a check made after the decision only if that is not enough |
 | The try's counts of proposals without facts and judged on a removed key were in no answer, and the split of judgements on as-of facts was not built | Built: in the API, `pgmandate try` and the web app, with as-of judgements counted apart |
 | The reference checker serves one action, and a checker beside one system usually answers several | Built: it takes each action's audience. The audience was already printed by `action define`, the API and the action form. Keys per checker rather than per action: for step 2's note |
 | The record proves facts signed by a key the owner set, not that the system of record said so | Built: said in the [threat model](threat-model.md#what-it-does-not-protect-against) |

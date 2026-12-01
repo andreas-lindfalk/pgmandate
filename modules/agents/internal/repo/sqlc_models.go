@@ -38,6 +38,9 @@ type MandateAction struct {
 	FactPairs         []byte
 	FactsValidFor     pgtype.Interval
 	CheckWithin       pgtype.Interval
+	FactsOnly         bool
+	ClaimFields       []byte
+	FactsFromRecord   bool
 }
 
 type MandateAgent struct {

@@ -197,7 +197,7 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 		checker = testfix.NewChecker(s.T(), byte(i))
 		defined, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
 			Key: "orders.refund", Risk: refundRisk, MayExecute: refundExecutes && refundRisk != mandates.RiskHigh, Schema: json.RawMessage(refundSchema),
-			Connector: actions.ConnectorWebhook, Url: s.url, FactsSchema: json.RawMessage(`{"type":"object"}`), CheckUrl: checker.Server.URL,
+			Connector: actions.ConnectorWebhook, Url: s.url, FactsSchema: json.RawMessage(`{"type":"object","properties":{"amount_paid":{"type":"number"}}}`), CheckUrl: checker.Server.URL,
 			FactKeys: []string{checker.Public}, FactPairs: []mandates.Pair{{Claim: "amount", Fact: "amount_paid"}},
 		})
 		s.Require().NoError(err)
@@ -231,7 +231,8 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 	if g.r.IntN(3) == 0 {
 		s.define(t, "orders.refund", mandates.RiskLow,
 			`{"type":"object","required":["currency"],"properties":{"amount":{"type":"number"},"currency":{"type":"string"}}}`, true)
-		history = append(history, "orders.refund now needs a currency")
+		history = append(history, "orders.refund now needs a currency, and declares no facts")
+		checker = nil
 	}
 	switch g.r.IntN(5) {
 	case 0:
@@ -252,6 +253,15 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 	}
 	if g.r.IntN(4) > 0 {
 		draft.Condition = g.condition(2)
+	}
+	// Where the refunds declare facts, a draft may read them too.
+	if checker != nil && mandates.Covers(draft.Actions, "orders.refund") && f.r.IntN(2) == 0 {
+		term := fmt.Sprintf("facts.amount_paid %s %d", f.pick("<", "<=", ">", ">="), f.r.IntN(20))
+		if draft.Condition == "" {
+			draft.Condition = term
+		} else {
+			draft.Condition = "(" + draft.Condition + ") " + f.pick("&&", "||") + " " + term
+		}
 	}
 	about := fmt.Sprintf("seed %d case %d dry run %v: draft %+v condition %q\n%s", seed, i, dryRun, draft, draft.Condition, strings.Join(history, "\n"))
 	plan, err := s.W.Kernel.Mandates.CheckDraft(t.Owner, draft)

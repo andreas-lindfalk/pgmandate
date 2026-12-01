@@ -74,8 +74,14 @@ type Action struct {
 	FactPairs          []*FactPair `protobuf:"bytes,23,rep,name=fact_pairs,json=factPairs,proto3" json:"fact_pairs,omitempty"`
 	FactsValidSeconds  int64       `protobuf:"varint,24,opt,name=facts_valid_seconds,json=factsValidSeconds,proto3" json:"facts_valid_seconds,omitempty"`
 	CheckWithinSeconds int64       `protobuf:"varint,25,opt,name=check_within_seconds,json=checkWithinSeconds,proto3" json:"check_within_seconds,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Conditions of mandates covering it read facts, the action and the
+	// payload fields in claim_fields, nothing else; and a live proposal is
+	// allowed only on facts from the system of record.
+	FactsOnly       bool     `protobuf:"varint,26,opt,name=facts_only,json=factsOnly,proto3" json:"facts_only,omitempty"`
+	ClaimFields     []string `protobuf:"bytes,27,rep,name=claim_fields,json=claimFields,proto3" json:"claim_fields,omitempty"`
+	FactsFromRecord bool     `protobuf:"varint,28,opt,name=facts_from_record,json=factsFromRecord,proto3" json:"facts_from_record,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Action) Reset() {
@@ -281,6 +287,27 @@ func (x *Action) GetCheckWithinSeconds() int64 {
 		return x.CheckWithinSeconds
 	}
 	return 0
+}
+
+func (x *Action) GetFactsOnly() bool {
+	if x != nil {
+		return x.FactsOnly
+	}
+	return false
+}
+
+func (x *Action) GetClaimFields() []string {
+	if x != nil {
+		return x.ClaimFields
+	}
+	return nil
+}
+
+func (x *Action) GetFactsFromRecord() bool {
+	if x != nil {
+		return x.FactsFromRecord
+	}
+	return false
 }
 
 // A key whose signature on facts an action accepts.
@@ -582,8 +609,14 @@ type DefineActionRequest struct {
 	FactPairs          []*FactPair `protobuf:"bytes,16,rep,name=fact_pairs,json=factPairs,proto3" json:"fact_pairs,omitempty"`
 	FactsValidSeconds  int64       `protobuf:"varint,17,opt,name=facts_valid_seconds,json=factsValidSeconds,proto3" json:"facts_valid_seconds,omitempty"`
 	CheckWithinSeconds int64       `protobuf:"varint,18,opt,name=check_within_seconds,json=checkWithinSeconds,proto3" json:"check_within_seconds,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Each only with a facts schema: facts only, with the payload fields a
+	// condition may still read (dotted paths, at most 50), and facts from
+	// the system of record for a live allowance.
+	FactsOnly       bool     `protobuf:"varint,19,opt,name=facts_only,json=factsOnly,proto3" json:"facts_only,omitempty"`
+	ClaimFields     []string `protobuf:"bytes,20,rep,name=claim_fields,json=claimFields,proto3" json:"claim_fields,omitempty"`
+	FactsFromRecord bool     `protobuf:"varint,21,opt,name=facts_from_record,json=factsFromRecord,proto3" json:"facts_from_record,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DefineActionRequest) Reset() {
@@ -735,6 +768,27 @@ func (x *DefineActionRequest) GetCheckWithinSeconds() int64 {
 	return 0
 }
 
+func (x *DefineActionRequest) GetFactsOnly() bool {
+	if x != nil {
+		return x.FactsOnly
+	}
+	return false
+}
+
+func (x *DefineActionRequest) GetClaimFields() []string {
+	if x != nil {
+		return x.ClaimFields
+	}
+	return nil
+}
+
+func (x *DefineActionRequest) GetFactsFromRecord() bool {
+	if x != nil {
+		return x.FactsFromRecord
+	}
+	return false
+}
+
 type DefineActionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Action        *Action                `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
@@ -864,7 +918,7 @@ var File_mandate_v1_actions_proto protoreflect.FileDescriptor
 const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"\x18mandate/v1/actions.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc5\a\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb3\b\n" +
 	"\x06Action\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12 \n" +
@@ -901,7 +955,11 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"fact_pairs\x18\x17 \x03(\v2\x14.mandate.v1.FactPairR\tfactPairs\x12.\n" +
 	"\x13facts_valid_seconds\x18\x18 \x01(\x03R\x11factsValidSeconds\x120\n" +
-	"\x14check_within_seconds\x18\x19 \x01(\x03R\x12checkWithinSeconds\"3\n" +
+	"\x14check_within_seconds\x18\x19 \x01(\x03R\x12checkWithinSeconds\x12\x1d\n" +
+	"\n" +
+	"facts_only\x18\x1a \x01(\bR\tfactsOnly\x12!\n" +
+	"\fclaim_fields\x18\x1b \x03(\tR\vclaimFields\x12*\n" +
+	"\x11facts_from_record\x18\x1c \x01(\bR\x0ffactsFromRecord\"3\n" +
 	"\aFactKey\x12\x10\n" +
 	"\x03kid\x18\x01 \x01(\tR\x03kid\x12\x16\n" +
 	"\x06public\x18\x02 \x01(\tR\x06public\"4\n" +
@@ -915,7 +973,7 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\x12ListActionsRequest\x12'\n" +
 	"\x0finclude_removed\x18\x01 \x01(\bR\x0eincludeRemoved\"C\n" +
 	"\x13ListActionsResponse\x12,\n" +
-	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xf6\x04\n" +
+	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xe4\x05\n" +
 	"\x13DefineActionRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
@@ -939,7 +997,11 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"fact_pairs\x18\x10 \x03(\v2\x14.mandate.v1.FactPairR\tfactPairs\x12.\n" +
 	"\x13facts_valid_seconds\x18\x11 \x01(\x03R\x11factsValidSeconds\x120\n" +
-	"\x14check_within_seconds\x18\x12 \x01(\x03R\x12checkWithinSeconds\"B\n" +
+	"\x14check_within_seconds\x18\x12 \x01(\x03R\x12checkWithinSeconds\x12\x1d\n" +
+	"\n" +
+	"facts_only\x18\x13 \x01(\bR\tfactsOnly\x12!\n" +
+	"\fclaim_fields\x18\x14 \x03(\tR\vclaimFields\x12*\n" +
+	"\x11facts_from_record\x18\x15 \x01(\bR\x0ffactsFromRecord\"B\n" +
 	"\x14DefineActionResponse\x12*\n" +
 	"\x06action\x18\x01 \x01(\v2\x12.mandate.v1.ActionR\x06action\"'\n" +
 	"\x13RemoveActionRequest\x12\x10\n" +

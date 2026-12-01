@@ -352,8 +352,9 @@ type Filter struct {
 type AfterStore func(ctx context.Context, tx pgx.Tx, proposalId uuid.UUID) error
 
 // BasisFor decides, inside the execution transaction, whether a mandate
-// allows the proposal now: the basis to record, or the reason it does not.
-type BasisFor func(ctx context.Context, tx pgx.Tx, proposal Proposal) (ExecutionBasis, string, error)
+// allows the proposal now, offered as the subject (its payload and the
+// facts the gate judged): the basis to record, or the reason it does not.
+type BasisFor func(ctx context.Context, tx pgx.Tx, proposal Proposal, subject mandates.Subject) (ExecutionBasis, string, error)
 
 type Service struct {
 	pool       *pgxpool.Pool
@@ -1421,7 +1422,7 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 				return skip(reason)
 			}
 		}
-		basis, reason, err := basisFor(ctx, tx, proposal)
+		basis, reason, err := basisFor(ctx, tx, proposal, subjectOf(action, proposal, check))
 		if err != nil {
 			return err
 		}

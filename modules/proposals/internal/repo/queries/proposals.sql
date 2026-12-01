@@ -139,9 +139,15 @@ SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload,
     v.verdict, v.reason AS verdict_reason,
     coalesce(f.outcome, '')::text AS first_check_outcome, f.facts AS first_check_facts, f.key_id AS first_check_key_id,
     coalesce(f.payload_sha256, '')::text AS first_check_payload_sha256, f.as_of AS first_check_as_of,
+    coalesce(f.source, '')::text AS first_check_source,
     (mandate.risk_rank(p.risk) <= mandate.risk_rank(@max_risk::text))::boolean AS risk_allowed,
     (sqlc.narg('plan')::jsonb IS NULL
-        OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action, p.proposed_payload) IS TRUE)::boolean AS condition_holds,
+        OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action, p.proposed_payload,
+            -- Facts only for an action that declares them now, as an
+            -- execution would read them.
+            CASE WHEN f.outcome = 'attested' AND EXISTS (SELECT 1 FROM mandate.actions x
+                WHERE x.tenant_id = p.tenant_id AND x.key = p.action AND x.facts_schema IS NOT NULL AND x.removed_at IS NULL)
+            THEN f.facts END) IS TRUE)::boolean AS condition_holds,
     (CASE WHEN v.verdict = 'edit' THEN CASE WHEN p.dry_run THEN v.payload ELSE p.payload END END)::jsonb AS approved_payload,
     CASE WHEN v.verdict = 'edit' AND (NOT p.dry_run OR v.payload IS NOT NULL) THEN
         (sqlc.narg('plan')::jsonb IS NULL OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action,
@@ -150,7 +156,7 @@ SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload,
 FROM mandate.proposals p
 LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
 LEFT JOIN LATERAL (
-    SELECT a.outcome, a.facts, a.key_id, a.payload_sha256, a.as_of FROM mandate.attestations a
+    SELECT a.outcome, a.facts, a.key_id, a.payload_sha256, a.as_of, a.source FROM mandate.attestations a
     WHERE a.tenant_id = p.tenant_id AND a.proposal_id = p.id AND NOT (a.outcome = 'failed' AND a.failure = 'unreachable')
     ORDER BY a.id::text IS DISTINCT FROM p.execution_basis->'facts'->>'attestationId', a.seq
     LIMIT 1) f ON true

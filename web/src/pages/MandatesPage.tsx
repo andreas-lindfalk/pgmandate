@@ -294,7 +294,8 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
             htmlFor="condition"
             hint={
               'Narrows the mandate to proposals whose payload meets it, such as payload.amount <= 500 && payload.currency in ["EUR", "SEK"]. ' +
-              "Fields are compared with values (== != < <= > >= in) and combined with && || !. The database checks it again on every use."
+              "Fields are compared with values (== != < <= > >= in) and combined with && || !. Where an action has a checker, facts.field reads what " +
+              "the system holds, such as facts.amount_paid <= 50. The database checks it again on every use."
             }
           >
             <Textarea
@@ -519,7 +520,7 @@ function Missed({ count }: { count: bigint }) {
 
 /** What of a try rests on facts a checker attested, for actions that have one. */
 function FactsCounts({ result }: { result: TryMandateResponse }) {
-  if (result.withoutFacts === 0n && result.factsKeyRemoved === 0n && result.asOfJudged === 0n) return null;
+  if (result.withoutFacts === 0n && result.factsKeyRemoved === 0n && result.asOfJudged === 0n && result.replicaJudged === 0n) return null;
   return (
     <section className="flex flex-col gap-1">
       <h4 className="text-[13px] font-medium">Facts</h4>
@@ -538,6 +539,12 @@ function FactsCounts({ result }: { result: TryMandateResponse }) {
         <p>
           <span className="font-medium">{String(result.asOfJudged)}</span> were judged on facts as of a time the agent gave, of which{" "}
           {String(result.asOfAllowed)} allowed. Those rest on that time being the case&apos;s own.
+        </p>
+      ) : null}
+      {result.replicaJudged > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.replicaJudged)}</span> dry runs were judged on facts from a copy where the action requires the
+          system of record, of which {String(result.replicaAllowed)} allowed. Live, they would have waited for a person.
         </p>
       ) : null}
     </section>
