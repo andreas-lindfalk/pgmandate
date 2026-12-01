@@ -23,11 +23,11 @@ VALUES (@id, @tenant_id, @proposal_id, @check_id, @payload_sha256, sqlc.narg('as
 RETURNING answered_at;
 
 -- name: NewestCompleted :many
--- Each proposal's newest completed check: any but one that could not
--- reach the checker, which completed nothing.
+-- Each proposal's newest completed check: any but a failure a retry may
+-- pass, which completed nothing (mandate.check_completed).
 SELECT DISTINCT ON (a.proposal_id) a.*
 FROM mandate.attestations a
-WHERE a.proposal_id = ANY(@proposal_ids::uuid[]) AND NOT (a.outcome = 'failed' AND a.failure = 'unreachable')
+WHERE a.proposal_id = ANY(@proposal_ids::uuid[]) AND mandate.check_completed(a.outcome, a.failure)
 ORDER BY a.proposal_id, a.seq DESC;
 
 -- name: ChecksOf :many

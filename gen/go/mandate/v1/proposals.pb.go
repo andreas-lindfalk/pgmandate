@@ -939,8 +939,10 @@ type Facts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// attested, refused, failed, or checking while no check has completed.
 	Outcome string `protobuf:"bytes,1,opt,name=outcome,proto3" json:"outcome,omitempty"`
-	// A failure's code (unreachable, bad_answer, bad_signature, unknown_key,
-	// wrong_check, stale, too_large or schema) and what it means.
+	// A failure's code (unreachable, timeout, checker_error, bad_answer,
+	// bad_signature, unknown_key, wrong_check, stale, too_large or schema)
+	// and what it means. The first three complete nothing: shown only when
+	// no check completed and none is to come.
 	Failure     string `protobuf:"bytes,2,opt,name=failure,proto3" json:"failure,omitempty"`
 	FailureText string `protobuf:"bytes,3,opt,name=failure_text,json=failureText,proto3" json:"failure_text,omitempty"`
 	// A checker's reason for refusing, as JSON text: data, never

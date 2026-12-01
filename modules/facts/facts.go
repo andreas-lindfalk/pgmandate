@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,12 +34,19 @@ const (
 	OutcomeFailed   = "failed"
 )
 
-// Why a check failed. Only FailureUnreachable may pass on a retry, and only
-// it leaves an earlier attestation in place: every other failure completes
-// the check, with no facts.
+// Why a check failed. Three failures may pass on a retry: unreachable,
+// timeout and checker_error. They complete nothing (Completed): the check
+// is tried again while its time lasts, and an earlier attestation stays in
+// place. Every other failure completes the check, with no facts.
 const (
-	// FailureUnreachable: no answer, a timeout, or a 5xx.
+	// FailureUnreachable: no connection, or one lost before an answer.
 	FailureUnreachable = "unreachable"
+	// FailureTimeout: the checker took the request and did not answer
+	// within the attempt (AttemptTimeout).
+	FailureTimeout = "timeout"
+	// FailureCheckerError: a 5xx, or a 408, 425 or 429, as a checker or a
+	// gateway in front of it answers "not now".
+	FailureCheckerError = "checker_error"
 	// FailureBadAnswer: an answer that is not one: another status, not a
 	// JSON object, a key that reads two ways, or not of the contract.
 	FailureBadAnswer = "bad_answer"
@@ -64,8 +72,15 @@ const (
 	MaxBody = 16384
 	// MaxReason is the largest refusal reason kept.
 	MaxReason = 4096
-	// RequestTimeout is how long one attempt waits for its answer.
-	RequestTimeout = 15 * time.Second
+	// MinAttemptTimeout and MaxAttemptTimeout bound how long one attempt
+	// waits for its answer (AttemptTimeout).
+	MinAttemptTimeout = 15 * time.Second
+	MaxAttemptTimeout = 60 * time.Second
+	// RequestTimeout is the shortest wait for an answer.
+	//
+	// Deprecated: an attempt waits AttemptTimeout of the action's
+	// check_within.
+	RequestTimeout = MinAttemptTimeout
 	// MaxAttempts bounds a check's attempts; check_within, enforced by
 	// NextRetry and at every attempt, ends it sooner.
 	MaxAttempts = 25
@@ -73,6 +88,35 @@ const (
 	// database's.
 	aheadAllowance = time.Minute
 )
+
+// AttemptTimeout is how long one attempt of a check waits for its answer,
+// for an action that gives a check checkWithin: a third of it, so that a
+// checker that is slow once is tried again in time, and never under
+// MinAttemptTimeout nor over MaxAttemptTimeout. An attempt also ends at the
+// check's deadline. A checker slower than that should finish after the
+// hang-up and answer the retry from what it kept (docs/receivers.md).
+func AttemptTimeout(checkWithin time.Duration) time.Duration {
+	return min(max(checkWithin/3, MinAttemptTimeout), MaxAttemptTimeout)
+}
+
+// retried are the failures a retry may pass, which complete nothing. The
+// database's twin is mandate.check_completed.
+var retried = []string{FailureUnreachable, FailureTimeout, FailureCheckerError}
+
+// Failures is every failure code, as the database's check on attestations
+// lists them.
+var Failures = []string{
+	FailureUnreachable, FailureTimeout, FailureCheckerError, FailureBadAnswer, FailureBadSignature,
+	FailureUnknownKey, FailureWrongCheck, FailureStale, FailureTooLarge, FailureSchema,
+}
+
+// Completed says whether a check of the outcome and failure completed:
+// any but a failure a retry may pass. A proposal's facts are those of its
+// newest completed check. mandate.check_completed says the same in the
+// database.
+func Completed(outcome, failure string) bool {
+	return outcome != OutcomeFailed || !slices.Contains(retried, failure)
+}
 
 // Check is one check of a proposal and what came of it.
 type Check struct {
@@ -105,6 +149,9 @@ type Check struct {
 
 // Attested says whether the check attested facts.
 func (c Check) Attested() bool { return c.Outcome == OutcomeAttested }
+
+// Completed says whether the check completed (Completed).
+func (c Check) Completed() bool { return Completed(c.Outcome, c.Failure) }
 
 // FreshUntil is when attested facts stop holding for a mandate's decision:
 // validFor after the earlier of the checker's time and pgmandate's.
@@ -144,7 +191,7 @@ type Service struct {
 // New wires the service and, with a queue, its worker.
 func New(pool *pgxpool.Pool, queue *jobs.Queue, opts Options) *Service {
 	s := &Service{
-		pool: pool, queue: queue, client: egress.NewClient(opts.AllowPrivate, RequestTimeout),
+		pool: pool, queue: queue, client: egress.NewClient(opts.AllowPrivate, MaxAttemptTimeout),
 		allowPrivate: opts.AllowPrivate, signer: opts.Signer, now: time.Now,
 	}
 	if queue != nil {

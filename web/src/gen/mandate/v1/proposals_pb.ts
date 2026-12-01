@@ -559,8 +559,10 @@ export type Facts = Message<"mandate.v1.Facts"> & {
   outcome: string;
 
   /**
-   * A failure's code (unreachable, bad_answer, bad_signature, unknown_key,
-   * wrong_check, stale, too_large or schema) and what it means.
+   * A failure's code (unreachable, timeout, checker_error, bad_answer,
+   * bad_signature, unknown_key, wrong_check, stale, too_large or schema)
+   * and what it means. The first three complete nothing: shown only when
+   * no check completed and none is to come.
    *
    * @generated from field: string failure = 2;
    */

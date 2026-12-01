@@ -260,7 +260,7 @@ func (s *FactsSuite) Test_AnAnswerThatDoesNotVerifyIsKeptAsItsCodeOnly() {
 		respond func(w http.ResponseWriter, r *http.Request, inner http.Handler)
 		failure string
 	}{
-		"a server error": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { w.WriteHeader(http.StatusBadGateway) }, facts.FailureUnreachable},
+		"a server error": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { w.WriteHeader(http.StatusBadGateway) }, facts.FailureCheckerError},
 		"another status": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) { w.WriteHeader(http.StatusNotFound) }, facts.FailureBadAnswer},
 		"too large": {func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 			_, _ = w.Write([]byte(`{"x":"` + string(make([]byte, facts.MaxBody)) + `"}`))
@@ -310,11 +310,59 @@ func (s *FactsSuite) Test_TheNewestCompletedCheckDecides() {
 	checker.Override(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
+	s.Require().Equal(facts.FailureCheckerError, s.check(t, p).Failure)
+	checker.Override(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+		// Dropped before any answer. The handler runs on the server's
+		// goroutine, so it does not assert; the failure code below does.
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	})
 	s.Require().Equal(facts.FailureUnreachable, s.check(t, p).Failure)
 	checker.Override(nil)
+	// A checker that does not answer within the attempt, as the check job
+	// would record it after waiting.
+	s.Require().NoError(db.InTx(t.System, s.W.Pg.App, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.System, `INSERT INTO mandate.attestations (id, tenant_id, proposal_id, check_id, payload_sha256, requested_at, outcome, failure)
+			VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), repeat('a', 64), now(), 'failed', 'timeout')`, t.Id, p.Id)
+		return err
+	}))
 	executed, reason := s.execute(t, p)
 	s.Require().Empty(reason)
-	s.Require().Equal(first.Id, executed.ExecutionBasis.Facts.AttestationId, "a check that reached nothing completed nothing")
+	s.Require().Equal(first.Id, executed.ExecutionBasis.Facts.AttestationId, "a check the checker did not answer completed nothing")
+}
+
+// What completed nothing is said twice, in the service and in the
+// database, and the two agree on every failure the database keeps; it
+// keeps no other.
+func (s *FactsSuite) Test_TheServiceAndTheDatabaseAgreeOnWhatCompletedNothing() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	checker := testfix.NewChecker(s.T(), 1)
+	s.refunds(t, checker, nil)
+	p := s.propose(t.Agent, `{"order":"o-1"}`, nil)
+	insert := func(failure string) error {
+		return db.InTx(t.System, s.W.Pg.App, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.System, `INSERT INTO mandate.attestations (id, tenant_id, proposal_id, check_id, payload_sha256, requested_at, outcome, failure)
+				VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), repeat('a', 64), now(), 'failed', $3)`, t.Id, p.Id, failure)
+			return err
+		})
+	}
+	completed := func(outcome, failure string) bool {
+		var got bool
+		s.Require().NoError(db.InTx(t.Owner, s.W.Pg.App, func(tx pgx.Tx) error {
+			return tx.QueryRow(t.Owner, `SELECT mandate.check_completed($1, nullif($2, ''))`, outcome, failure).Scan(&got)
+		}))
+		return got
+	}
+	for _, failure := range facts.Failures {
+		s.Require().NoError(insert(failure), "the database keeps %s", failure)
+		s.Require().Equal(facts.Completed(facts.OutcomeFailed, failure), completed(facts.OutcomeFailed, failure), failure)
+	}
+	s.Require().ErrorContains(insert("other"), "attestations_failure_check", "and no other failure")
+	for _, outcome := range []string{facts.OutcomeAttested, facts.OutcomeRefused} {
+		s.Require().True(completed(outcome, ""), outcome)
+		s.Require().True(facts.Completed(outcome, ""), outcome)
+	}
 }
 
 // Every attempt is a check of its own, with a new id: a checker that keeps
@@ -336,7 +384,7 @@ func (s *FactsSuite) Test_ARetryWhoseFirstAnswerWasLostIsAnswered() {
 	})
 	p := s.propose(t.Agent, `{"order":"o-1"}`, nil)
 	first := s.check(t, p)
-	s.Require().Equal(facts.FailureUnreachable, first.Failure)
+	s.Require().Equal(facts.FailureCheckerError, first.Failure)
 	second := s.check(t, p)
 	s.Require().True(second.Attested(), "the checker answers the retry: it is a check it has not answered")
 	s.Require().NotEqual(first.CheckId, second.CheckId)

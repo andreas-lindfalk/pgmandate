@@ -2,6 +2,13 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-01: slow checkers
+
+From the pre-pilot's checker in front of a data warehouse ([feedback.md](feedback.md#1-december-2026-a-checker-in-front-of-a-data-warehouse), [design-facts.md](design-facts.md#step-2-conditions-over-facts)).
+
+- **An attempt waits a third of `check_within`,** at least 15 seconds and at most a minute. A third leaves room for two retries of a checker slow once; the minute keeps a checker that never answers from holding a check worker longer. A read slower than that is the checker's to finish after the hang-up and answer from on the retry.
+- **Three failures complete nothing:** `unreachable` (no connection), `timeout` (no answer within the attempt) and `checker_error` (a 5xx, 408, 425 or 429). All are retried and leave an earlier attestation in place. The rule lives in one database function, `mandate.check_completed`, used by the facts trigger and every query that reads the newest completed check, with a Go twin a test holds to it (migration `0016`). Rows written before keep their code: a 5xx stays `unreachable`. `facts.RequestTimeout`, for a host that embeds pgmandate, is kept but deprecated: it names the shortest wait, `facts.AttemptTimeout` the real one.
+
 ## 2026-12-01: conditions over facts, step 2, and 0.2.0
 
 Built as [design-facts.md](design-facts.md#step-2-conditions-over-facts) sets out (migration `0015`).
