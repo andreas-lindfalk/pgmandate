@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals/internal/repo"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
@@ -56,8 +58,16 @@ type TriedProposal struct {
 	VerdictReason string
 	// EditAllowed says, for an edit, whether the draft would have allowed
 	// the payload the person approved, budget aside; nil when no such
-	// payload is kept.
+	// payload is kept, or when the action declares facts: the payload a
+	// person approved was never checked, so the answer is unknown.
 	EditAllowed *bool
+	// FactsKeyRemoved says its facts were signed by a key the action no
+	// longer trusts. It is judged on them all the same: a key rotation is
+	// not a reason a rule would have refused.
+	FactsKeyRemoved bool
+	// FactsAsOf says it was judged on facts as of a time the agent chose,
+	// for a replay.
+	FactsAsOf bool
 }
 
 // TryCounts counts proposals by the person's verdict.
@@ -112,6 +122,17 @@ type TryResult struct {
 	// Missed counts records of no action a person rejected naming an
 	// action the draft covers.
 	Missed int64
+	// WithoutFacts counts the proposals of an action that declares facts
+	// with none attested by their first completed check (made before
+	// checks, or their check failed or was refused): left with
+	// facts_missing, and not measured. FactsKeyRemoved counts those judged
+	// on facts signed by a key since removed.
+	WithoutFacts    int64
+	FactsKeyRemoved int64
+	// AsOfJudged counts the proposals judged on facts as of a time the
+	// agent chose, and AsOfAllowed those of them allowed: the figures rest
+	// on that time being the case's own.
+	AsOfJudged, AsOfAllowed int64
 }
 
 // tryPageSize is how many proposals a try reads at a time.
@@ -172,6 +193,18 @@ func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 	result := TryResult{LeftByReason: map[string]int64{}, PassedByReason: map[string]int64{}}
 	missed, err := s.TryEach(ctx, input, func(tried TriedProposal) error {
 		result.Judged++
+		if tried.Reason == SkipFactsMissing {
+			result.WithoutFacts++
+		}
+		if tried.FactsKeyRemoved {
+			result.FactsKeyRemoved++
+		}
+		if tried.FactsAsOf {
+			result.AsOfJudged++
+			if tried.Allowed {
+				result.AsOfAllowed++
+			}
+		}
 		if tried.Allowed {
 			result.Allowed++
 			result.AllowedByVerdict.add(tried.Verdict)
@@ -273,17 +306,33 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 				}
 				proposal := Proposal{
 					Id: row.Id, AgentId: row.AgentId, Action: row.Action, Risk: row.Risk, Flags: row.Flags,
-					Payload: row.ProposedPayload, DryRun: row.DryRun, Kind: row.Kind,
+					Payload: row.ProposedPayload, DryRun: row.DryRun, Kind: row.Kind, AsOf: row.AsOf,
 				}
-				if row.ApprovedPayload != nil {
+				hasFacts := seen.ok && seen.action.Facts != nil
+				if row.ApprovedPayload != nil && !hasFacts {
 					holds, _ := row.EditConditionHolds.(bool)
 					allowed := holds && editPasses(seen.action, seen.ok, proposal, row.ApprovedPayload, input.MaxRisk)
 					tried.EditAllowed = &allowed
 				}
-				// The order of an execution: the gate, then the mandates
-				// (the risk, the condition, the budget).
+				// The facts a mandate deciding at the time had: those of the
+				// first completed check, which the execution followed.
+				var check *facts.Check
+				if row.FirstCheckOutcome != "" {
+					check = &facts.Check{
+						Outcome: row.FirstCheckOutcome, Facts: row.FirstCheckFacts, KeyId: deref(row.FirstCheckKeyId),
+						PayloadSha256: row.FirstCheckPayloadSha256, AsOf: row.FirstCheckAsOf,
+					}
+				}
+				// The order of an execution: the gate, the facts, then the
+				// mandates (the risk, the condition, the budget).
 				period, _ := mandates.Period(row.CreatedAt)
-				switch reason := executionGate(seen.action, seen.ok, proposal); {
+				reason := executionGate(seen.action, seen.ok, proposal)
+				if reason == "" && hasFacts {
+					reason = factsReason(seen.action, proposal, factsSeen{check: check, forTry: true})
+					tried.FactsKeyRemoved = reason != SkipFactsMissing && !slices.Contains(seen.action.Facts.KeyIds, check.KeyId)
+					tried.FactsAsOf = reason != SkipFactsMissing && check.AsOf != nil
+				}
+				switch {
 				case reason != "":
 					tried.Reason = reason
 				case !row.RiskAllowed:

@@ -1371,3 +1371,96 @@ func (s *ApiSuite) Test_ADraftMandateIsTried() {
 	_, err = s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{AgentId: "not an id", Actions: []string{"test.*"}, MaxRisk: "low", BudgetCount: 1})
 	s.code(err, connect.CodeInvalidArgument)
 }
+
+// An owner declares facts through the API, and a reviewer sees a
+// proposal's facts beside its claims: being checked, then attested with the
+// pairs that disagree, and failed once no check is answered in time.
+func (s *ApiSuite) Test_TheFactsAReviewerSees() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	checker := testfix.NewChecker(s.T(), 1)
+	defined, err := s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{
+		Key: "test.low", Description: "refund", Risk: "low", MayExecute: true, Connector: "builtin",
+		SchemaJson: `{"type":"object","properties":{"amount":{"type":"number"}}}`, FactsSchemaJson: `{"type":"object"}`,
+		CheckUrl: checker.Server.URL, FactKeys: []string{checker.Public}, FactPairs: []*mandatev1.FactPair{{Claim: "amount", Fact: "amount_paid"}},
+		FactsValidSeconds: 600, CheckWithinSeconds: 60,
+	})
+	s.Require().NoError(err)
+	a := defined.GetAction()
+	s.Require().NotEmpty(a.GetCheckAudience())
+	s.Require().Equal(checker.Signer.KeyId(), a.GetFactKeys()[0].GetKid())
+	s.Require().Equal("amount_paid", a.GetFactPairs()[0].GetFact())
+	s.Require().EqualValues(600, a.GetFactsValidSeconds())
+	s.Require().EqualValues(60, a.GetCheckWithinSeconds())
+	checker.Trust(s.T(), a.GetCheckAudience(), t.Id)
+
+	propose := func(key string) uuid.UUID {
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.low", Title: "Refund", Payload: json.RawMessage(`{"amount":40}`), IdempotencyKey: key, Rationale: "Lost."})
+		s.Require().NoError(err)
+		return p.Id
+	}
+	read := func(id uuid.UUID) *mandatev1.Facts {
+		resp, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: id.String()})
+		s.Require().NoError(err)
+		return resp.GetProposal().GetFacts()
+	}
+
+	id := propose("k-1")
+	s.Require().Equal("checking", read(id).GetOutcome())
+	checker.Facts(map[string]any{"amount_paid": 4000})
+	_, _, err = s.W.Kernel.CheckFacts(context.Background(), t.Id, id)
+	s.Require().NoError(err)
+	f := read(id)
+	s.Require().Equal("attested", f.GetOutcome())
+	s.Require().JSONEq(`{"amount_paid":4000}`, f.GetValuesJson())
+	s.Require().Equal("system_of_record", f.GetSource())
+	s.Require().Equal(checker.Signer.KeyId(), f.GetKeyId())
+	s.Require().Len(f.GetDisagreeing(), 1)
+	s.Require().Equal("amount", f.GetDisagreeing()[0].GetClaim())
+	s.Require().False(f.GetStale())
+	s.Require().EqualValues(1, f.GetChecks())
+
+	// The try says what had no facts.
+	tried, err := s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10})
+	s.Require().NoError(err)
+	s.Require().EqualValues(1, tried.GetJudged())
+	s.Require().EqualValues(0, tried.GetWithoutFacts(), "checked: judged on its facts")
+	propose("k-3")
+	// A dry run as of a past time, checked; then the checker's key rotated.
+	trial := s.W.DryRunAgent(s.T(), t)
+	cutoff := time.Now().Add(-24 * time.Hour)
+	asOf, _, err := s.W.Kernel.Proposals.Propose(trial.Agent, proposals.Input{Action: "test.low", Title: "Refund", Payload: json.RawMessage(`{"amount":40}`), IdempotencyKey: "k-4", Rationale: "Replay.", AsOf: &cutoff})
+	s.Require().NoError(err)
+	checker.Facts(map[string]any{"amount_paid": 40})
+	_, _, err = s.W.Kernel.CheckFacts(context.Background(), t.Id, asOf.Id)
+	s.Require().NoError(err)
+	rotated := testfix.NewChecker(s.T(), 2)
+	_, err = s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{
+		Key: "test.low", Description: "refund", Risk: "low", MayExecute: true, Connector: "builtin",
+		SchemaJson: `{"type":"object","properties":{"amount":{"type":"number"}}}`, FactsSchemaJson: `{"type":"object"}`,
+		CheckUrl: checker.Server.URL, FactKeys: []string{rotated.Public}, FactPairs: []*mandatev1.FactPair{{Claim: "amount", Fact: "amount_paid"}},
+		FactsValidSeconds: 600, CheckWithinSeconds: 60,
+	})
+	s.Require().NoError(err)
+	tried, err = s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10})
+	s.Require().NoError(err)
+	s.Require().EqualValues(3, tried.GetJudged())
+	s.Require().EqualValues(1, tried.GetWithoutFacts(), "the one never checked")
+	s.Require().EqualValues(2, tried.GetFactsKeyRemoved(), "both checked ones were signed by the key rotated out")
+	s.Require().EqualValues(1, tried.GetAsOfJudged())
+	s.Require().EqualValues(1, tried.GetAsOfAllowed())
+
+	// Never checked, and its check's time is up: failed, not checking.
+	late := propose("k-2")
+	tx, err := s.W.Pg.Owner.Begin(context.Background())
+	s.Require().NoError(err)
+	_, err = tx.Exec(context.Background(), `SET LOCAL session_replication_role = replica`)
+	s.Require().NoError(err)
+	_, err = tx.Exec(context.Background(), `UPDATE mandate.proposals SET created_at = now() - interval '10 minutes' WHERE id = $1`, late)
+	s.Require().NoError(err)
+	s.Require().NoError(tx.Commit(context.Background()))
+	f = read(late)
+	s.Require().Equal("failed", f.GetOutcome())
+	s.Require().Equal("no check was answered in time", f.GetFailureText())
+}

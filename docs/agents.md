@@ -36,9 +36,15 @@ A waiting proposal says why it waits as a code in `skipped`, for code that branc
 | `action_failed` | The action itself failed when it was carried out |
 | `execution_failed` | Carrying it out kept failing before the action ran |
 | `action_removed` | The action is no longer registered; a person can only reject it |
+| `facts_missing` | The action names a checker, and no facts were attested for this payload: the check failed, was refused, or did not answer in time |
+| `facts_stale` | The facts are older than the action lets them hold for a mandate |
+| `facts_key_removed` | The facts were signed by a key the action no longer trusts |
+| `facts_mismatch` | A claim in the payload differs from the fact the system holds. Which claim is not said: check your facts before you propose again |
 | `refused_<code>` | The database refused it on its own rules, such as a mandate revoked at the same moment; the database's error code follows, as in `refused_permission_denied` |
 
 Codes may be added in a later version: treat one you do not know as "waits for a person".
+
+**Facts.** An action may name a checker: a read-only service beside the system that holds the data, which pgmandate asks for the facts behind every proposal before a mandate decides ([design-facts.md](design-facts.md)). A proposal of such an action says in `facts` whether its facts are `checking`, `attested` or `failed`; a refusal by the checker reads as `failed`. The agent never reads the facts, the checker's reasons, or which claim disagreed. A dry run that replays a past case gives the case's cutoff as `as_of` (RFC 3339 over MCP, a timestamp over HTTP), so the facts are the ones of that time; a live proposal with `as_of` is refused, and so is a time after now. `as_of` is part of what the key names: the same key with another time, or without one, is a conflict.
 
 The same contract is served as JSON over HTTP, for an agent or a script that does not speak MCP. It is defined in [proto/mandate/agent/v1/agent.proto](../proto/mandate/agent/v1/agent.proto). Payloads, results and refusals travel as JSON text (`payloadJson`), so every digit of a number is kept; over MCP they are objects. Errors use the Connect codes, with `already_exists` for a key used for another request, `failed_precondition` for withdrawing what no longer waits, and `resource_exhausted` with the seconds to wait. Only an agent's token opens it: a person's session is refused.
 

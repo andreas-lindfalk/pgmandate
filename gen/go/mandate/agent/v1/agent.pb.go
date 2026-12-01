@@ -464,7 +464,11 @@ type ProposeRequest struct {
 	// What the agent looked at, up to 20 items.
 	Evidence []*Evidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	// Who wrote the proposal, as the agent states it.
-	Provenance    *Provenance `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	Provenance *Provenance `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	// For a dry run that replays a past case only: the case's cutoff, the
+	// time the facts of an action with a checker are asked as of. Refused on
+	// a live proposal and after now. Part of what the idempotency key names.
+	AsOf          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -551,6 +555,13 @@ func (x *ProposeRequest) GetEvidence() []*Evidence {
 func (x *ProposeRequest) GetProvenance() *Provenance {
 	if x != nil {
 		return x.Provenance
+	}
+	return nil
+}
+
+func (x *ProposeRequest) GetAsOf() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AsOf
 	}
 	return nil
 }
@@ -1324,9 +1335,10 @@ type Proposal struct {
 	// execution attempt recorded, or what rules out executing it. One of
 	// no_mandate, risk_above_mandate, budget_spent, condition_not_met,
 	// flagged, action_not_executable, action_not_connected, action_changed,
-	// payload_invalid, agent_revoked, action_failed, execution_failed or
-	// action_removed, or refused_ followed by the database's error code, as in
-	// refused_permission_denied. Codes may be added: handle one you do not
+	// payload_invalid, agent_revoked, action_failed, execution_failed,
+	// action_removed, facts_missing, facts_stale, facts_key_removed or
+	// facts_mismatch, or refused_ followed by the database's error code, as
+	// in refused_permission_denied. Codes may be added: handle one you do not
 	// know as "waits for a person".
 	Skipped string `protobuf:"bytes,14,opt,name=skipped,proto3" json:"skipped,omitempty"`
 	// What happened, and what to do next, in words for a model.
@@ -1364,8 +1376,14 @@ type Proposal struct {
 	// On a rejected record of no action, the action a person says you
 	// should have proposed, when they said.
 	ExpectedAction string `protobuf:"bytes,26,opt,name=expected_action,json=expectedAction,proto3" json:"expected_action,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// For an action whose facts a checker attests: checking, attested or
+	// failed. Empty for an action without a checker. Which claim disagreed
+	// with the facts is never said.
+	Facts string `protobuf:"bytes,27,opt,name=facts,proto3" json:"facts,omitempty"`
+	// The time a dry run asked the facts as of, as you gave it.
+	AsOf          *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Proposal) Reset() {
@@ -1578,6 +1596,20 @@ func (x *Proposal) GetExpectedAction() string {
 		return x.ExpectedAction
 	}
 	return ""
+}
+
+func (x *Proposal) GetFacts() string {
+	if x != nil {
+		return x.Facts
+	}
+	return ""
+}
+
+func (x *Proposal) GetAsOf() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AsOf
+	}
+	return nil
 }
 
 type ExecutionBasis struct {
@@ -1915,7 +1947,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\tcondition\x18\a \x01(\tR\tcondition\x127\n" +
 	"\x18shared_with_other_agents\x18\b \x01(\bR\x15sharedWithOtherAgentsB\f\n" +
 	"\n" +
-	"_remaining\"\xb5\x02\n" +
+	"_remaining\"\xe6\x02\n" +
 	"\x0eProposeRequest\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
@@ -1926,7 +1958,8 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\bevidence\x18\a \x03(\v2\x1a.mandate.agent.v1.EvidenceR\bevidence\x12<\n" +
 	"\n" +
 	"provenance\x18\b \x01(\v2\x1c.mandate.agent.v1.ProvenanceR\n" +
-	"provenance\"N\n" +
+	"provenance\x12/\n" +
+	"\x05as_of\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\"N\n" +
 	"\bEvidence\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x18\n" +
@@ -1984,7 +2017,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"proposalId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"R\n" +
 	"\x18WithdrawProposalResponse\x126\n" +
-	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xf0\x06\n" +
+	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xb7\a\n" +
 	"\bProposal\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x16\n" +
@@ -2016,7 +2049,9 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\averdict\x18\x17 \x01(\tR\averdict\x12\x12\n" +
 	"\x04kind\x18\x18 \x01(\tR\x04kind\x12(\n" +
 	"\x10no_action_reason\x18\x19 \x01(\tR\x0enoActionReason\x12'\n" +
-	"\x0fexpected_action\x18\x1a \x01(\tR\x0eexpectedActionB\n" +
+	"\x0fexpected_action\x18\x1a \x01(\tR\x0eexpectedAction\x12\x14\n" +
+	"\x05facts\x18\x1b \x01(\tR\x05facts\x12/\n" +
+	"\x05as_of\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x04asOfB\n" +
 	"\n" +
 	"\b_dry_run\"\xbb\x01\n" +
 	"\x0eExecutionBasis\x12\x1d\n" +
@@ -2101,38 +2136,40 @@ var file_mandate_agent_v1_agent_proto_depIdxs = []int32{
 	23, // 3: mandate.agent.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
 	7,  // 4: mandate.agent.v1.ProposeRequest.evidence:type_name -> mandate.agent.v1.Evidence
 	8,  // 5: mandate.agent.v1.ProposeRequest.provenance:type_name -> mandate.agent.v1.Provenance
-	18, // 6: mandate.agent.v1.ProposeResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	7,  // 7: mandate.agent.v1.RecordNoActionRequest.evidence:type_name -> mandate.agent.v1.Evidence
-	8,  // 8: mandate.agent.v1.RecordNoActionRequest.provenance:type_name -> mandate.agent.v1.Provenance
-	18, // 9: mandate.agent.v1.RecordNoActionResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	18, // 10: mandate.agent.v1.GetProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	22, // 11: mandate.agent.v1.GetProposalResponse.history:type_name -> mandate.agent.v1.Event
-	18, // 12: mandate.agent.v1.ListProposalsResponse.proposals:type_name -> mandate.agent.v1.Proposal
-	18, // 13: mandate.agent.v1.WithdrawProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
-	23, // 14: mandate.agent.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
-	23, // 15: mandate.agent.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 16: mandate.agent.v1.Proposal.execution_basis:type_name -> mandate.agent.v1.ExecutionBasis
-	21, // 17: mandate.agent.v1.Proposal.delivery:type_name -> mandate.agent.v1.Delivery
-	20, // 18: mandate.agent.v1.ExecutionBasis.budgets:type_name -> mandate.agent.v1.Budget
-	23, // 19: mandate.agent.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
-	23, // 20: mandate.agent.v1.Event.created_at:type_name -> google.protobuf.Timestamp
-	1,  // 21: mandate.agent.v1.AgentService.ListActions:input_type -> mandate.agent.v1.ListActionsRequest
-	6,  // 22: mandate.agent.v1.AgentService.Propose:input_type -> mandate.agent.v1.ProposeRequest
-	10, // 23: mandate.agent.v1.AgentService.RecordNoAction:input_type -> mandate.agent.v1.RecordNoActionRequest
-	12, // 24: mandate.agent.v1.AgentService.GetProposal:input_type -> mandate.agent.v1.GetProposalRequest
-	14, // 25: mandate.agent.v1.AgentService.ListProposals:input_type -> mandate.agent.v1.ListProposalsRequest
-	16, // 26: mandate.agent.v1.AgentService.WithdrawProposal:input_type -> mandate.agent.v1.WithdrawProposalRequest
-	2,  // 27: mandate.agent.v1.AgentService.ListActions:output_type -> mandate.agent.v1.ListActionsResponse
-	9,  // 28: mandate.agent.v1.AgentService.Propose:output_type -> mandate.agent.v1.ProposeResponse
-	11, // 29: mandate.agent.v1.AgentService.RecordNoAction:output_type -> mandate.agent.v1.RecordNoActionResponse
-	13, // 30: mandate.agent.v1.AgentService.GetProposal:output_type -> mandate.agent.v1.GetProposalResponse
-	15, // 31: mandate.agent.v1.AgentService.ListProposals:output_type -> mandate.agent.v1.ListProposalsResponse
-	17, // 32: mandate.agent.v1.AgentService.WithdrawProposal:output_type -> mandate.agent.v1.WithdrawProposalResponse
-	27, // [27:33] is the sub-list for method output_type
-	21, // [21:27] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	23, // 6: mandate.agent.v1.ProposeRequest.as_of:type_name -> google.protobuf.Timestamp
+	18, // 7: mandate.agent.v1.ProposeResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	7,  // 8: mandate.agent.v1.RecordNoActionRequest.evidence:type_name -> mandate.agent.v1.Evidence
+	8,  // 9: mandate.agent.v1.RecordNoActionRequest.provenance:type_name -> mandate.agent.v1.Provenance
+	18, // 10: mandate.agent.v1.RecordNoActionResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	18, // 11: mandate.agent.v1.GetProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	22, // 12: mandate.agent.v1.GetProposalResponse.history:type_name -> mandate.agent.v1.Event
+	18, // 13: mandate.agent.v1.ListProposalsResponse.proposals:type_name -> mandate.agent.v1.Proposal
+	18, // 14: mandate.agent.v1.WithdrawProposalResponse.proposal:type_name -> mandate.agent.v1.Proposal
+	23, // 15: mandate.agent.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
+	23, // 16: mandate.agent.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 17: mandate.agent.v1.Proposal.execution_basis:type_name -> mandate.agent.v1.ExecutionBasis
+	21, // 18: mandate.agent.v1.Proposal.delivery:type_name -> mandate.agent.v1.Delivery
+	23, // 19: mandate.agent.v1.Proposal.as_of:type_name -> google.protobuf.Timestamp
+	20, // 20: mandate.agent.v1.ExecutionBasis.budgets:type_name -> mandate.agent.v1.Budget
+	23, // 21: mandate.agent.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
+	23, // 22: mandate.agent.v1.Event.created_at:type_name -> google.protobuf.Timestamp
+	1,  // 23: mandate.agent.v1.AgentService.ListActions:input_type -> mandate.agent.v1.ListActionsRequest
+	6,  // 24: mandate.agent.v1.AgentService.Propose:input_type -> mandate.agent.v1.ProposeRequest
+	10, // 25: mandate.agent.v1.AgentService.RecordNoAction:input_type -> mandate.agent.v1.RecordNoActionRequest
+	12, // 26: mandate.agent.v1.AgentService.GetProposal:input_type -> mandate.agent.v1.GetProposalRequest
+	14, // 27: mandate.agent.v1.AgentService.ListProposals:input_type -> mandate.agent.v1.ListProposalsRequest
+	16, // 28: mandate.agent.v1.AgentService.WithdrawProposal:input_type -> mandate.agent.v1.WithdrawProposalRequest
+	2,  // 29: mandate.agent.v1.AgentService.ListActions:output_type -> mandate.agent.v1.ListActionsResponse
+	9,  // 30: mandate.agent.v1.AgentService.Propose:output_type -> mandate.agent.v1.ProposeResponse
+	11, // 31: mandate.agent.v1.AgentService.RecordNoAction:output_type -> mandate.agent.v1.RecordNoActionResponse
+	13, // 32: mandate.agent.v1.AgentService.GetProposal:output_type -> mandate.agent.v1.GetProposalResponse
+	15, // 33: mandate.agent.v1.AgentService.ListProposals:output_type -> mandate.agent.v1.ListProposalsResponse
+	17, // 34: mandate.agent.v1.AgentService.WithdrawProposal:output_type -> mandate.agent.v1.WithdrawProposalResponse
+	29, // [29:35] is the sub-list for method output_type
+	23, // [23:29] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_mandate_agent_v1_agent_proto_init() }

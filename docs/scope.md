@@ -50,7 +50,7 @@ payload.amount <= 200 && payload.currency in ["EUR", "SEK"] && payload.reason ==
 - **Unknown never allows.** A missing field, a value of another type, or anything else that cannot be evaluated leaves the proposal to a person.
 - **Explained.** When a rule stops a proposal, the inbox and the agent are told which comparison failed and what the payload had instead.
 
-A rule decides on what the agent wrote. Checking that against the facts is the receiver's job (see [What it requires of you](#what-it-requires-of-you)). A rule limits each proposal; the budget limits their sum over a month.
+A rule decides on what the agent wrote. Checking that against the facts is the receiver's job (see [What it requires of you](#what-it-requires-of-you)). An action may also name a checker, which pgmandate asks before any rule decides: a claim that disagrees with the fact the checker attests waits for a person ([design-facts.md](design-facts.md)); rules over the facts themselves come next. A rule limits each proposal; the budget limits their sum over a month.
 
 ### Nobody watches the inbox
 

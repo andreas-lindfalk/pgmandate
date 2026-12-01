@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals/internal/repo"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
@@ -35,6 +36,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
 	"github.com/andreas-lindfalk/pgmandate/pkg/injection"
+	"github.com/andreas-lindfalk/pgmandate/pkg/jsonkeys"
 )
 
 const (
@@ -110,6 +112,9 @@ type Action struct {
 	// dry run proposes it, its dry runs are judged as any other, and
 	// nothing of it is approved or carried out.
 	NotConnected bool
+	// Facts is what the action declares about facts a checker attests, or
+	// nil when it declares none.
+	Facts *FactsSpec
 }
 
 // Webhook is where a decided proposal is delivered.
@@ -193,6 +198,9 @@ type Proposal struct {
 	PastDeadline bool
 	// ExecutionBasis is set when the status is executed.
 	ExecutionBasis *ExecutionBasis
+	// AsOf is the time a dry run's proposal asks the facts as of, as the
+	// agent stated it, or nil for now.
+	AsOf *time.Time
 }
 
 // ExecutionBasis is what allowed a proposal to be executed without a
@@ -207,6 +215,8 @@ type ExecutionBasis struct {
 	Budgets []Budget `json:"budgets"`
 	// Condition is the mandate's condition, which held for the payload.
 	Condition string `json:"condition,omitempty"`
+	// Facts are the facts it rested on, for an action that declares them.
+	Facts *FactsBasis `json:"facts,omitempty"`
 }
 
 // BudgetCount is the kind of budget that counts executions.
@@ -237,6 +247,10 @@ type Input struct {
 	Evidence []Evidence
 	// Provenance says who wrote the proposal.
 	Provenance Provenance
+	// AsOf asks the facts as of a past time, for a dry run that replays a
+	// case: refused on a live proposal and after now. It is part of what
+	// the idempotency key names.
+	AsOf *time.Time
 }
 
 // Evidence is one thing the agent looked at: where, an id a person can
@@ -344,6 +358,8 @@ type BasisFor func(ctx context.Context, tx pgx.Tx, proposal Proposal) (Execution
 type Service struct {
 	pool       *pgxpool.Pool
 	actions    Actions
+	facts      Facts
+	checkFacts CheckFacts
 	afterStore AfterStore
 	deliver    Deliver
 	onWaiting  AfterStore
@@ -432,7 +448,7 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 	if err := checkNumbers(input.Payload); err != nil {
 		return Proposal{}, false, err
 	}
-	request, err := requestHash(input.Action, input.Payload)
+	request, err := requestHash(input.Action, input.Payload, input.AsOf)
 	if err != nil {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the payload must be a JSON object")
 	}
@@ -514,10 +530,23 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 			// Nothing is stored: the request, not the key, has to change.
 			return fault.New(fault.InvalidArgument, "the action "+action.Key+" is not connected yet: only an agent in dry run may propose it")
 		}
+		if input.AsOf != nil {
+			// The database refuses both too; here they are said plainly.
+			if !settings.DryRun {
+				return fault.New(fault.InvalidArgument, "as_of is for a dry run that replays a past case: a live proposal is checked as of now")
+			}
+			now, err := dbNow(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if input.AsOf.After(now) {
+				return fault.New(fault.InvalidArgument, "as_of is a time in the past, the case's cutoff: it is after now")
+			}
+		}
 		id, err := q.InsertProposal(ctx, repo.InsertProposalParams{
 			Id: uuid.New(), TenantId: tenantId, AgentId: a.Id, Action: action.Key, Risk: risk, Title: title,
 			Payload: payload, Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request,
-			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson, Kind: KindAction,
+			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson, Kind: KindAction, AsOf: input.AsOf,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Another copy of the request got there first, between the
@@ -567,6 +596,9 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 			}
 		}
 		fields["provenance"] = provenance
+		if result.AsOf != nil {
+			fields["asOf"] = result.AsOf.UTC().Format(time.RFC3339Nano)
+		}
 		tagged(fields, result.DryRun)
 		if len(action.Schema) > 0 {
 			if fields["actionSchemaSha256"], err = events.Digest(action.Schema); err != nil {
@@ -575,6 +607,18 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		}
 		if _, err := events.Append(ctx, tx, events.Event{Type: "proposal.created", SubjectId: id, Payload: fields}); err != nil {
 			return err
+		}
+		// An action that declares facts is checked first, whatever its
+		// mandates read and whether or not one could ever allow it: the
+		// check queues the execution once it ends.
+		if action.Facts != nil && s.checkFacts != nil {
+			if err := s.checkFacts(ctx, tx, result, action); err != nil {
+				return err
+			}
+			if Candidate(action, result) {
+				return nil
+			}
+			return s.waiting(ctx, tx, id, result.DryRun)
 		}
 		if s.afterStore != nil && Candidate(action, result) {
 			return s.afterStore(ctx, tx, id)
@@ -668,6 +712,19 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Proposal, error) {
 		return err
 	})
 	return proposal, err
+}
+
+// GetIn reads a proposal inside the caller's transaction; false when there
+// is none.
+func (s *Service) GetIn(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Proposal, bool, error) {
+	row, err := repo.New(tx).GetProposal(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Proposal{}, false, nil
+	}
+	if err != nil {
+		return Proposal{}, false, err
+	}
+	return toProposal(row), true, nil
 }
 
 // ShownStatus is the status to show: expired for a proposal past its
@@ -1191,6 +1248,10 @@ type Exported struct {
 	ConsideredAction string `json:"consideredAction,omitempty"`
 	NoActionReason   string `json:"noActionReason,omitempty"`
 	ExpectedAction   string `json:"expectedAction,omitempty"`
+	// AsOf is the time a dry run asked the facts as of, as the agent stated
+	// it, and Facts the proposal's facts, for an action that declares them.
+	AsOf  string         `json:"asOf,omitempty"`
+	Facts *ExportedFacts `json:"facts,omitempty"`
 }
 
 // NewExported is one line of an export: a proposal, its verdict when it has
@@ -1208,6 +1269,9 @@ func NewExported(p Proposal, v Verdict, withAccount bool) Exported {
 	}
 	if v.Verdict != "" {
 		e.VerdictAt = v.DecidedAt.UTC().Format(time.RFC3339)
+	}
+	if p.AsOf != nil {
+		e.AsOf = p.AsOf.UTC().Format(time.RFC3339Nano)
 	}
 	if withAccount {
 		e.Rationale, e.Evidence = p.Rationale, p.Evidence
@@ -1335,12 +1399,37 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		if reason := executionGate(action, ok, proposal); reason != "" {
 			return skip(reason)
 		}
+		var check *facts.Check
+		if action.Facts != nil {
+			// The proposal's row is held FOR UPDATE above, and a check's
+			// foreign key needs it, so no check commits between this read
+			// and the database's own at the status change.
+			if s.facts != nil {
+				newest, found, err := s.facts.NewestIn(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				if found {
+					check = &newest
+				}
+			}
+			now, err := dbNow(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if reason := factsReason(action, proposal, factsSeen{check: check, now: now}); reason != "" {
+				return skip(reason)
+			}
+		}
 		basis, reason, err := basisFor(ctx, tx, proposal)
 		if err != nil {
 			return err
 		}
 		if reason != "" {
 			return skip(reason)
+		}
+		if check != nil {
+			basis.Facts = basisFacts(*check)
 		}
 		basisJson, err := json.Marshal(basis)
 		if err != nil {
@@ -1612,13 +1701,19 @@ func truncate(text string, max int) string {
 
 // requestHash identifies what an agent asked for: the action and the
 // payload as it sent them, whatever the order of the fields or the
-// spacing. Numbers keep every digit, so two payloads that differ only far
-// down a long number are two requests.
-func requestHash(action string, payload json.RawMessage) ([]byte, error) {
+// spacing, and the time it asks the facts as of, if any. Numbers keep
+// every digit, so two payloads that differ only far down a long number are
+// two requests. Without a time, the hash is what it was before times were
+// asked for.
+func requestHash(action string, payload json.RawMessage, asOf *time.Time) ([]byte, error) {
 	if !json.Valid(payload) {
 		return nil, errors.New("proposals: the payload is not JSON")
 	}
-	canonical, err := events.Canonical(map[string]any{"action": action, "payload": payload})
+	fields := map[string]any{"action": action, "payload": payload}
+	if asOf != nil {
+		fields["asOf"] = asOf.UTC().Format(time.RFC3339Nano)
+	}
+	canonical, err := events.Canonical(fields)
 	if err != nil {
 		return nil, err
 	}
@@ -1655,7 +1750,7 @@ func toProposal(row repo.MandateProposal) Proposal {
 		IdempotencyKey: row.IdempotencyKey, Status: row.Status, Edited: row.Edited, DecidedBy: row.DecidedBy,
 		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339),
 		ExpiresAt: row.ExpiresAt, DeliverWithin: intervalDuration(row.DeliverWithin), DryRun: row.DryRun,
-		Kind: row.Kind, NoActionReason: deref(row.NoActionReason),
+		Kind: row.Kind, NoActionReason: deref(row.NoActionReason), AsOf: row.AsOf,
 	}
 	if result.Flags == nil {
 		result.Flags = []string{}
@@ -1708,54 +1803,8 @@ func deref(value *string) string {
 	return *value
 }
 
-// ambiguousKey finds, in a JSON text, a key that a receiver could take for
-// another in the same object: the same key twice, two keys that differ only
-// in case, or a key with a letter some decoders fold into ASCII (the long
-// s, the Kelvin sign). Many JSON decoders match keys without regard to case
-// and keep the first or the last, so a condition checked on one key could
-// be carried out on the other. The database refuses the case variants too.
+// ambiguousKey finds a key a receiver could take for another in the same
+// object (pkg/jsonkeys).
 func ambiguousKey(raw json.RawMessage) (string, bool) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	type frame struct {
-		object  bool
-		wantKey bool
-		keys    map[string]bool
-	}
-	var stack []*frame
-	valueDone := func() {
-		if n := len(stack); n > 0 && stack[n-1].object {
-			stack[n-1].wantKey = true
-		}
-	}
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			// The end, or a text the payload check refuses anyway.
-			return "", false
-		}
-		if delim, ok := token.(json.Delim); ok {
-			switch delim {
-			case '{':
-				stack = append(stack, &frame{object: true, wantKey: true, keys: map[string]bool{}})
-			case '[':
-				stack = append(stack, &frame{})
-			default:
-				stack = stack[:len(stack)-1]
-				valueDone()
-			}
-			continue
-		}
-		if n := len(stack); n > 0 && stack[n-1].object && stack[n-1].wantKey {
-			key, _ := token.(string)
-			folded := strings.ToLower(key)
-			if strings.ContainsAny(key, "\u017f\u212a") || stack[n-1].keys[folded] {
-				return key, true
-			}
-			stack[n-1].keys[folded] = true
-			stack[n-1].wantKey = false
-			continue
-		}
-		valueDone()
-	}
+	return jsonkeys.Ambiguous(raw)
 }

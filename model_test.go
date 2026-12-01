@@ -21,11 +21,13 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
+	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
 // A model of what pgmandate promises, held against the real thing. A small
@@ -44,6 +46,9 @@ import (
 //     agrees with it, and nothing else has one;
 //   - while the action is not connected, nothing live of it is proposed,
 //     approved or carried out, and a delivery still waiting ends unsent;
+//   - a proposal of an action with facts is carried out, or would be
+//     allowed, only when its checked facts agree with its claims, and only
+//     the system writes a check, which nobody changes;
 //   - the log verifies.
 //
 // Operations run one at a time; the tests of races are elsewhere. A longer
@@ -80,7 +85,15 @@ type modelProposal struct {
 	// and expected what a person said it should have proposed.
 	noAction bool
 	expected string
+	// action is the action proposed, and facts, for refundAction, what its
+	// check found: agree, disagree or refused.
+	action string
+	facts  string
 }
+
+// refundAction is the model's action whose facts a checker attests: its
+// claim priority is paired with the fact priority.
+const refundAction = "tickets.refund"
 
 type modelDelivery struct {
 	id           uuid.UUID
@@ -111,6 +124,16 @@ type world struct {
 	disconnected int
 	r            *rand.Rand
 	log          []string
+	// checker answers the checks of refundAction, which stays connected;
+	// f draws what is done with it, apart from r, so the rest of a
+	// sequence is what it was before facts.
+	checker *testfix.Checker
+	f       *rand.Rand
+}
+
+// connectedFor says whether the action of a proposal is connected.
+func (w *world) connectedFor(p *modelProposal) bool {
+	return p.action == refundAction || w.connected
 }
 
 // seen counts what a run reached, so that a run that never reached a state
@@ -150,6 +173,16 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	s.T().Cleanup(server.Close)
 	w.receiver, w.url = receiver, server.URL
 	s.connect(w, true)
+	w.checker, w.f = testfix.NewChecker(s.T(), 7), rand.New(rand.NewPCG(seed^0xfac7, seed)) //nolint:gosec // a test's generator
+	refund, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
+		Key: refundAction, Description: "Refund a ticket", Risk: mandates.RiskLow, MayExecute: true,
+		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
+		Connector: actions.ConnectorWebhook, Url: w.url, FactsSchema: json.RawMessage(`{"type":"object"}`), CheckUrl: w.checker.Server.URL,
+		FactKeys: []string{w.checker.Public}, FactPairs: []mandates.Pair{{Claim: "priority", Fact: "priority"}},
+	})
+	s.Require().NoError(err)
+	w.receiver.Trust(refund.ConnectorAudience, w.t.Id)
+	w.checker.Trust(s.T(), refund.CheckAudience, w.t.Id)
 	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, mandates.Input{
 		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
 		Condition: `payload.priority <= 3`,
@@ -243,6 +276,12 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 				reached["action disconnected"]++
 			}
 			for _, p := range w.proposals {
+				if p.action == refundAction {
+					reached["refund "+p.facts]++
+					if p.status == proposals.StatusExecuted || p.status == proposals.StatusWouldAllow {
+						reached["refund allowed on its facts"]++
+					}
+				}
 				if p.verdict != "" {
 					reached[map[bool]string{true: "verdict on a dry run", false: "verdict on a decision"}[p.dryRun]]++
 				}
@@ -267,7 +306,8 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 	if sequences >= defaultModelSequences {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
-			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action"} {
+			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action",
+			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 	}
@@ -302,7 +342,33 @@ func (s *ModelSuite) step(w *world) {
 			return
 		}
 		payload, _ := json.Marshal(map[string]any{"subject": "Ticket", "priority": priority})
-		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: "tickets.create", Title: "Ticket", Payload: payload})
+		action := "tickets.create"
+		if w.f.IntN(4) == 0 {
+			action = refundAction
+		}
+		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: action, Title: "Ticket", Payload: payload})
+		if action == refundAction {
+			s.Require().NoError(err, w.history())
+			// The checker reads the ticket: what it holds agrees with the
+			// claim, differs, or is refused.
+			found := []string{"agree", "agree", "disagree", "refused"}[w.f.IntN(4)]
+			switch found {
+			case "agree":
+				w.checker.Facts(map[string]any{"priority": priority})
+			case "disagree":
+				w.checker.Facts(map[string]any{"priority": priority + 10})
+			default:
+				w.checker.Answer(func(context.Context, sign.Check) (any, any, error) {
+					return nil, map[string]any{"code": "no_such_ticket"}, nil
+				})
+			}
+			_, made, err := s.W.Kernel.CheckFacts(ctx, w.t.Id, p.Id)
+			s.Require().NoError(err, w.history())
+			s.Require().True(made, w.history())
+			w.note("propose a refund, priority %d (dry run %v), its facts %s -> %s", priority, dry, found, p.Id)
+			w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending, action: action, facts: found})
+			return
+		}
 		if !dry && !w.connected {
 			w.note("propose priority %d live while not connected -> %v", priority, err)
 			s.Require().Error(err, "nothing live of an action not connected is proposed; "+w.history())
@@ -321,7 +387,8 @@ func (s *ModelSuite) step(w *world) {
 		err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
 		w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
 		s.Require().NoError(err, w.history())
-		allowed := p.status == proposals.StatusPending && !p.noAction && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connected || p.dryRun)
+		allowed := p.status == proposals.StatusPending && !p.noAction && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connectedFor(p) || p.dryRun) &&
+			(p.action != refundAction || p.facts == "agree")
 		switch {
 		case allowed && p.dryRun:
 			// What the mandate would have allowed is recorded, and that is
@@ -338,8 +405,8 @@ func (s *ModelSuite) step(w *world) {
 			return
 		}
 		_, err := s.W.Kernel.Proposals.Approve(w.t.Reviewer, p.id, proposals.Decision{})
-		w.note("approve %s (%s, connected %v) -> %v", p.id, p.status, w.connected, err)
-		if p.status == proposals.StatusPending && !p.dryRun && w.connected {
+		w.note("approve %s (%s, connected %v) -> %v", p.id, p.status, w.connectedFor(p), err)
+		if p.status == proposals.StatusPending && !p.dryRun && w.connectedFor(p) {
 			s.Require().NoError(err, w.history())
 			p.status = proposals.StatusApproved
 			p.delivery = &modelDelivery{status: deliveries.StatusPending}
@@ -409,7 +476,7 @@ func (s *ModelSuite) step(w *world) {
 			s.Require().Equal(calls, w.calls.Load(), "a finished delivery is not sent again; "+w.history())
 			return
 		}
-		if !w.connected {
+		if !w.connectedFor(p) {
 			// Nothing could carry it out: it ends without being sent, and
 			// unknown if an attempt may have reached the receiver.
 			s.Require().NoError(err, w.history())
@@ -573,6 +640,17 @@ func (s *ModelSuite) attack(w *world) {
 		attempts = append(attempts,
 			attempt{"a person adds a verdict to a decision that has none", w.t.Reviewer, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"})
 	}
+	if p.action == refundAction {
+		insertCheck := `INSERT INTO mandate.attestations (id, tenant_id, proposal_id, check_id, payload_sha256, requested_at, outcome, failure)
+			VALUES (gen_random_uuid(), mandate.current_tenant(), $1, gen_random_uuid(), repeat('a', 64), now(), 'failed', 'unreachable')`
+		attempts = append(attempts,
+			attempt{"the agent records a check of its own proposal", w.t.Agent, insertCheck, p.id, "attestations"},
+			attempt{"a person records a check", w.t.Reviewer, insertCheck, p.id, "attestations"},
+			attempt{"another tenant's system records a check", w.other.System, insertCheck, p.id, "attestations"},
+			attempt{"the owner rewrites a check's facts", w.t.Owner, `UPDATE mandate.attestations SET facts = '{"priority": 1}' WHERE proposal_id = $1`, p.id, "attestations"},
+			attempt{"the system removes a check", w.t.System, `DELETE FROM mandate.attestations WHERE proposal_id = $1`, p.id, "attestations"},
+		)
+	}
 	if p.noAction {
 		attempts = append(attempts,
 			attempt{"the owner turns a record of no action into a proposal", w.t.Owner, `UPDATE mandate.proposals SET kind = 'action', no_action_reason = NULL WHERE id = $1`, p.id, "proposals"},
@@ -627,6 +705,8 @@ func (s *ModelSuite) snapshot(table string, id uuid.UUID) string {
 		query = `SELECT coalesce((SELECT row_to_json(r)::text FROM mandate.verdicts r WHERE r.proposal_id = $1), 'none')`
 	case "events":
 		query = `SELECT count(*)::text || ':' || coalesce(max(seq), 0)::text FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1)`
+	case "attestations":
+		query = `SELECT count(*)::text || ':' || coalesce(string_agg(row_to_json(a)::text, ',' ORDER BY a.seq), '') FROM mandate.attestations a WHERE a.proposal_id = $1`
 	}
 	err := s.W.Pg.Owner.QueryRow(context.Background(), query, id).Scan(&text)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -664,6 +744,22 @@ func (s *ModelSuite) check(w *world, where string) {
 	ids := make([]uuid.UUID, 0, len(w.proposals))
 	for _, mp := range w.proposals {
 		ids = append(ids, mp.id)
+	}
+	checks, err := s.W.Kernel.Facts.Newest(w.t.Owner, ids)
+	s.Require().NoError(err, where)
+	for _, mp := range w.proposals {
+		c, checked := checks[mp.id]
+		if mp.action != refundAction {
+			s.Require().False(checked, "%s: only a proposal of an action with facts is checked; %s", where, w.history())
+			continue
+		}
+		s.Require().True(checked, "%s: a refund without its check; %s", where, w.history())
+		want := map[string]string{"agree": facts.OutcomeAttested, "disagree": facts.OutcomeAttested, "refused": facts.OutcomeRefused}[mp.facts]
+		s.Require().Equal(want, c.Outcome, "%s: the check of %s; %s", where, mp.id, w.history())
+		if p, err := s.W.Kernel.Proposals.Get(w.t.Owner, mp.id); err == nil && p.ExecutionBasis != nil {
+			s.Require().NotNil(p.ExecutionBasis.Facts, "%s: an allowance of a refund cites its facts; %s", where, w.history())
+			s.Require().Equal(c.Id, p.ExecutionBasis.Facts.AttestationId, "%s: the facts it cites are its check's; %s", where, w.history())
+		}
 	}
 	verdicts, err := s.W.Kernel.Proposals.VerdictsOf(w.t.Owner, ids)
 	s.Require().NoError(err, where)

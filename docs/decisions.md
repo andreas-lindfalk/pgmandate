@@ -2,6 +2,15 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-01: facts a system attests, step 1
+
+Built as [design-facts.md](design-facts.md#step-1-the-check-the-facts-and-the-pairs) sets out, on one branch with three small fixes from the pre-pilot's upgrade.
+
+- **An action may name a checker,** a read-only service beside the system that holds the data. Every proposal of it is checked before a mandate decides, on a job queue of its own, and the facts are kept with the exact bytes the checker signed. A claim that disagrees with the fact it is paired with, or has only one of the two, leaves the proposal to a person; so do facts missing, stale or signed by a key since removed. The database holds the same at an execution (migration `0014`). Mandates still read the payload: conditions over facts are step 2.
+- **What it changes in what pgmandate is** ([scope.md](scope.md)): a mandate's allowance no longer has to rest on what the agent wrote, for a claim paired with a fact. A claim no pair names is still taken as written, and the receiver still checks again when it writes.
+- **The agent learns little.** It reads whether its proposal's facts were attested, failed or are being checked, and that a claim disagrees; never the facts, a refusal's reason, or which claim.
+- **The upgrade, as the pre-pilot found it:** `migrate` says what it did to the schema's level in one line; a database from before the level was kept is called "older than 13"; `make image` labels a build as `git describe --tags` does, so a build of an untagged commit is never read as the release.
+
 ## 2026-12-01: a short list first, and people are not proposers
 
 - **A [now](roadmap.md#now) list of four, and a menu.** The roadmap had grown long for one maintainer working evenings. Facts a system attests, the receiver kit and limits per key decide whether pgmandate is the right layer for an agent's writes; tests a mandate carries join them because they are small and useful from the first grant. Everything else waits for a user who needs it. The items keep their numbers, so links hold.

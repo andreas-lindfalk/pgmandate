@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -27,6 +29,9 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 	}
 	if created, err := time.Parse(time.RFC3339Nano, p.CreatedAt); err == nil {
 		view.CreatedAt = timestamppb.New(created)
+	}
+	if p.AsOf != nil {
+		view.AsOf = timestamppb.New(*p.AsOf)
 	}
 	if verdict != nil {
 		view.Reason = verdict.Reason
@@ -103,6 +108,34 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 		view.Next = "The action has not happened yet. Read it again with get_proposal (wait_seconds up to 50, within your client's tool timeout) before you rely on it."
 	}
 	return view
+}
+
+// The facts' state an agent reads: never what they are, nor which claim
+// disagreed with them.
+const (
+	FactsChecking = "checking"
+	FactsAttested = "attested"
+	FactsFailed   = "failed"
+)
+
+// factsState is whether a proposal's facts were attested, failed (failed or
+// refused, alike to the agent: a checker's reason is for people) or are
+// still being checked; empty for one whose action has no checker. A
+// proposal with no check completed has none to come once it no longer
+// waits, was left with facts_missing, or its check's time is up.
+func factsState(checked map[uuid.UUID]Checked, p proposals.Proposal, skipReason string, now time.Time) string {
+	c, ok := checked[p.Id]
+	switch {
+	case !ok:
+		return ""
+	case c.Newest != nil && c.Newest.Attested():
+		return FactsAttested
+	case c.Newest != nil:
+		return FactsFailed
+	case p.Status == proposals.StatusPending && !p.PastDeadline && skipReason != proposals.SkipFactsMissing && now.Before(c.CheckingUntil):
+		return FactsChecking
+	}
+	return FactsFailed
 }
 
 // DryRunNext is what the agent is told in the one answer that made a dry
@@ -237,6 +270,14 @@ func explain(reason string) string {
 		return "the action's schema has changed and the payload no longer fits it; a person can edit it or reject it"
 	case proposals.SkipAgentRevoked:
 		return "your agent is revoked"
+	case proposals.SkipFactsMissing:
+		return "the facts this action is checked against could not be had from the system that holds them, so a person must look at it"
+	case proposals.SkipFactsStale:
+		return "the facts it was checked against are too old to decide on, so a person must look at it"
+	case proposals.SkipFactsKeyRemoved:
+		return "the facts it was checked against were signed by a key no longer trusted, so a person must look at it"
+	case proposals.SkipFactsMismatch:
+		return "what you claimed in the payload differs from what the system that holds the data says, so a person must look at it. Check your facts before you propose again"
 	}
 	if code, ok := strings.CutPrefix(reason, proposals.SkipRefused); ok {
 		return "the database refused to carry it out under its own rules (" + code + "), so a person must look at it"

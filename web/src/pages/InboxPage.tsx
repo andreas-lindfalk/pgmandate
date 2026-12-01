@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, EmptyState, ErrorState, Field, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
 import type { Event } from "@/gen/mandate/v1/evidence_pb";
-import type { Delivery, Proposal, ShownField } from "@/gen/mandate/v1/proposals_pb";
+import type { Delivery, Facts, Proposal, ShownField } from "@/gen/mandate/v1/proposals_pb";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import {
@@ -475,6 +475,69 @@ function FieldsCard({ fields }: { fields: ShownField[] }) {
   );
 }
 
+/** The value at a dotted path of a JSON text, through objects only; undefined when there is none. */
+function valueAt(json: string, path: string): unknown {
+  let current: unknown;
+  try {
+    current = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  for (const key of path.split(".")) {
+    if (!current || typeof current !== "object" || Array.isArray(current) || !Object.hasOwn(current, key)) return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+const shown = (value: unknown) => (value === undefined ? "nothing" : JSON.stringify(value));
+
+/**
+ * What the system that holds the data attests, beside what the agent
+ * claims: the facts of the newest completed check, who signed them and
+ * when, where they were read, and every paired claim that disagrees. The
+ * facts are the system's own data, shown escaped.
+ */
+function FactsCard({ facts, proposedPayloadJson }: { facts: Facts; proposedPayloadJson: string }) {
+  const checks = `${facts.checks} ${facts.checks === 1 ? "check" : "checks"}`;
+  if (facts.outcome === "checking") {
+    return <Card className="p-4 text-[13.5px] text-muted">Being checked with the system that holds the data ({checks} so far).</Card>;
+  }
+  if (facts.outcome !== "attested") {
+    return (
+      <Card className="bg-warning-soft p-4 text-[13.5px] text-warning-ink">
+        {facts.outcome === "refused" ? "The checker refused: the payload names nothing it holds, or a time it cannot answer for." : `No facts: ${facts.failureText}.`}
+        {facts.refusalJson ? <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[12px]">{prettyJson(facts.refusalJson)}</pre> : null}
+        <span className="mt-1 block text-[12px]">{checks}.</span>
+      </Card>
+    );
+  }
+  return (
+    <Card className="p-4 text-[13.5px]">
+      <p className="label-mono mb-2 text-[12px] text-muted">Facts from the system</p>
+      {facts.disagreeing.length > 0 ? (
+        <ul className="mb-3 flex flex-col gap-1 text-danger-ink">
+          {facts.disagreeing.map((pair) => (
+            <li key={pair.claim}>
+              The agent claims <span className="font-mono text-[12.5px]">{pair.claim}</span> is {shown(valueAt(proposedPayloadJson, pair.claim))}; the
+              system says <span className="font-mono text-[12.5px]">{pair.fact}</span> is {shown(valueAt(facts.valuesJson, pair.fact))}.
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">{prettyJson(facts.valuesJson)}</pre>
+      <p className="mt-2 text-[12.5px] text-muted">
+        Read from {facts.source === "replica" ? "a copy of the records (a replica)" : "the system of record"}
+        {facts.asOf ? <> as of {formatDateTime(facts.asOf)}, the time the agent gave</> : null}; signed by key{" "}
+        <span className="font-mono">{facts.keyId}</span>
+        {facts.checkedAt ? <> at {formatDateTime(facts.checkedAt)}</> : null}. {checks}.
+      </p>
+      {facts.stale ? <p className="mt-1 text-[12.5px] text-warning-ink">Stale: older than the action lets facts hold for a mandate. You are still the judge.</p> : null}
+      {facts.keyRemoved ? <p className="mt-1 text-[12.5px] text-warning-ink">Signed by a key the action no longer trusts.</p> : null}
+    </Card>
+  );
+}
+
 /** What a person would have done, in words. */
 const wouldHave: Record<string, string> = { approve: "approved it", edit: "approved it with changes", reject: "rejected it" };
 
@@ -836,6 +899,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             ) : null}
           </div>
 
+          {p.facts ? <FactsCard facts={p.facts} proposedPayloadJson={p.proposedPayloadJson || p.payloadJson} /> : null}
           <Checks proposal={p} hasSchema={actions.data ? !!action?.schemaJson : undefined} />
         </>
       )}

@@ -38,6 +38,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/agentapi"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/notifications"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
@@ -88,8 +89,9 @@ type Options struct {
 	PublicUrl string
 	// NotifyClient replaces the HTTP client of notifications, for tests.
 	NotifyClient *http.Client
-	// Signer signs deliveries: an Ed25519 key kept outside the database.
-	// Without one, decisions are recorded but nothing is delivered.
+	// Signer signs deliveries and checks: an Ed25519 key kept outside the
+	// database. Without one, decisions are recorded but nothing is
+	// delivered, and no checker is asked for facts.
 	Signer *sign.Signer
 }
 
@@ -97,12 +99,15 @@ type Kernel struct {
 	pool  *pgxpool.Pool
 	queue *jobs.Queue
 
-	Tenants       *tenants.Service
-	Agents        *agents.Service
-	Mandates      *mandates.Service
-	Proposals     *proposals.Service
-	Actions       *actions.Service
-	Deliveries    *deliveries.Service
+	Tenants    *tenants.Service
+	Agents     *agents.Service
+	Mandates   *mandates.Service
+	Proposals  *proposals.Service
+	Actions    *actions.Service
+	Deliveries *deliveries.Service
+	// Facts asks an action's checker for the facts behind a proposal before
+	// a mandate decides, and keeps what it answered.
+	Facts         *facts.Service
 	Notifications *notifications.Service
 	// AgentApi is the agent contract, mandate.agent.v1, served over MCP
 	// (Handler) and over HTTP (AgentHandler).
@@ -135,6 +140,9 @@ func New(pool *pgxpool.Pool, opts Options) *Kernel {
 		return k.Deliveries.Enqueue(ctx, tx, proposal, action.Webhook.Url, action.Webhook.Audience)
 	})
 	k.Actions.SetOnMoved(k.Deliveries.Retarget)
+	k.Facts = facts.New(pool, opts.Queue, facts.Options{AllowPrivate: opts.AllowPrivateConnectors, Signer: opts.Signer})
+	k.Facts.SetOnChecked(k.afterCheck)
+	k.Proposals.SetFacts(k.Facts)
 	k.Notifications = notifications.New(pool, opts.Queue, notifications.Options{PublicUrl: opts.PublicUrl, Client: opts.NotifyClient})
 	k.Notifications.SetDescribe(k.describeWaiting)
 	k.Proposals.SetOnWaiting(k.Notifications.Enqueue)
@@ -148,6 +156,7 @@ func New(pool *pgxpool.Pool, opts Options) *Kernel {
 		opts.Queue.AddPeriodic(river.NewPeriodicJob(river.PeriodicInterval(SweepInterval),
 			func() (river.JobArgs, *river.InsertOpts) { return SweepArgs{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}))
 		k.Proposals.SetAfterStore(k.enqueueExecution)
+		k.Proposals.SetCheckFacts(k.checkFacts)
 	}
 	k.AgentApi = agentapi.New(k)
 	return k
@@ -293,6 +302,12 @@ func (k *Kernel) merge(defined actions.Action, code Action, hasCode bool) (Actio
 	case actions.ConnectorNone:
 		action.NotConnected = true
 	}
+	if len(defined.FactsSchema) > 0 {
+		action.Facts = &proposals.FactsSpec{
+			Schema: defined.FactsSchema, CheckUrl: defined.CheckUrl, Audience: defined.CheckAudience, KeyIds: defined.KeyIds(),
+			Pairs: defined.FactPairs, ValidFor: defined.FactsValidFor, CheckWithin: defined.CheckWithin,
+		}
+	}
 	return action, true, nil
 }
 
@@ -373,6 +388,70 @@ func (k *Kernel) DeliveryOf(ctx context.Context, proposalId uuid.UUID) (deliveri
 
 func (k *Kernel) DeliveriesOf(ctx context.Context, proposalIds []uuid.UUID) (map[uuid.UUID]deliveries.Delivery, error) {
 	return k.Deliveries.ByProposals(ctx, proposalIds)
+}
+
+// FactsOf implements agentapi.Host: for each proposal of an action with a
+// checker, or that was checked, its newest completed check, if any. The
+// checks come in two reads, and each action is looked up once.
+func (k *Kernel) FactsOf(ctx context.Context, list []Proposal) (map[uuid.UUID]agentapi.Checked, error) {
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, p := range list {
+		if p.Kind == proposals.KindAction {
+			ids = append(ids, p.Id)
+		}
+	}
+	newest, err := k.Facts.Newest(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	checked, err := k.Facts.Checked(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// The action's check window, for an action with a checker; zero for
+	// one without.
+	window := map[string]time.Duration{}
+	out := map[uuid.UUID]agentapi.Checked{}
+	for _, p := range list {
+		if p.Kind != proposals.KindAction {
+			continue
+		}
+		if c, ok := newest[p.Id]; ok {
+			out[p.Id] = agentapi.Checked{Newest: &c}
+			continue
+		}
+		within, read := window[p.Action]
+		if !read {
+			action, found, err := k.Lookup(ctx, p.Action)
+			if err != nil {
+				return nil, err
+			}
+			if found && action.Facts != nil && action.Facts.CheckUrl != "" {
+				within = action.Facts.CheckWithin
+			}
+			window[p.Action] = within
+		}
+		if checked[p.Id] || within > 0 {
+			out[p.Id] = agentapi.Checked{CheckingUntil: CheckingUntil(p, within)}
+		}
+	}
+	return out, nil
+}
+
+// checkLatency is how long after a check's window it may still be under
+// way: the queue's own delay in running its last attempt, and that attempt.
+const checkLatency = time.Minute
+
+// CheckingUntil is until when a check of a proposal may still be under way:
+// the action's check window from when the proposal was made, and the
+// queue's latency. After it, a proposal with no check completed has none
+// to come.
+func CheckingUntil(p Proposal, within time.Duration) time.Time {
+	created, err := time.Parse(time.RFC3339Nano, p.CreatedAt)
+	if err != nil || within <= 0 {
+		return time.Time{}
+	}
+	return created.Add(within + checkLatency)
 }
 
 // AgentsService, ProposalsService, ActionsOf and Executes implement agentapi.Host.
@@ -493,6 +572,49 @@ func (k *Kernel) WaitReasons(ctx context.Context, list []Proposal) (map[uuid.UUI
 		}
 	}
 	return reasons, nil
+}
+
+// checkFacts queues the check of a proposal of an action that declares
+// facts, in the transaction that stores it. An action with no checker has
+// nothing to ask: its execution is queued at once, and finds the facts
+// missing.
+func (k *Kernel) checkFacts(ctx context.Context, tx pgx.Tx, proposal Proposal, action Action) error {
+	if action.Facts.CheckUrl == "" {
+		if proposals.Candidate(action, proposal) {
+			return k.enqueueExecution(ctx, tx, proposal.Id)
+		}
+		return nil
+	}
+	return k.Facts.Enqueue(ctx, tx, proposal.Id, proposal.Action)
+}
+
+// afterCheck follows a check that ended, in the transaction that stores
+// it: the execution is queued for a proposal that still waits and is a
+// candidate. One that is not was left to a person when it was made.
+func (k *Kernel) afterCheck(ctx context.Context, tx pgx.Tx, proposalId uuid.UUID) error {
+	if k.queue == nil {
+		return nil
+	}
+	p, found, err := k.Proposals.GetIn(ctx, tx, proposalId)
+	if err != nil || !found || p.Status != proposals.StatusPending {
+		return err
+	}
+	action, found, err := k.LookupIn(ctx, tx, p.Action)
+	if err != nil || !found || !proposals.Candidate(action, p) {
+		return err
+	}
+	return k.enqueueExecution(ctx, tx, proposalId)
+}
+
+// CheckFacts asks the checker of a proposal's action for its facts now,
+// once, as the system, and stores what it answered. A host that runs the
+// kernel without a queue calls it before ExecuteProposal: without it, a
+// proposal of an action that declares facts always waits with
+// facts_missing. It returns the check, and false when none was made: the
+// proposal no longer waits, its action has no checker, or there is no
+// signing key.
+func (k *Kernel) CheckFacts(ctx context.Context, tenantId, proposalId uuid.UUID) (facts.Check, bool, error) {
+	return k.Facts.Check(ctx, tenantId, proposalId)
 }
 
 // enqueueExecution queues the execution in the transaction that stores the
@@ -617,6 +739,9 @@ type ExportOptions struct {
 	// NoActions adds the records of no action among the dry runs asked
 	// for.
 	NoActions bool
+	// WithSignatures adds the exact bytes each checker signed, and its
+	// signature, so the facts can be verified without pgmandate.
+	WithSignatures bool
 }
 
 // ExportDecisions is the record an evaluation reads: each proposal with its
@@ -657,6 +782,35 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	if err != nil {
 		return nil, err
 	}
+	// Each proposal's facts, whatever else held it: its newest completed
+	// check, read once for all, and the pairs of its action as it is now.
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, p := range list {
+		if p.Kind == proposals.KindAction {
+			ids = append(ids, p.Id)
+		}
+	}
+	checks, err := k.Facts.Newest(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	pairs := map[string][]mandates.Pair{}
+	for _, p := range list {
+		if _, checked := checks[p.Id]; !checked {
+			continue
+		}
+		if _, read := pairs[p.Action]; read {
+			continue
+		}
+		action, found, err := k.Lookup(ctx, p.Action)
+		if err != nil {
+			return nil, err
+		}
+		pairs[p.Action] = nil
+		if found && action.Facts != nil {
+			pairs[p.Action] = action.Facts.Pairs
+		}
+	}
 	out := make([]proposals.Exported, 0, len(list))
 	for _, p := range list {
 		e := proposals.NewExported(p, verdicts[p.Id], opts.WithAccount)
@@ -668,6 +822,9 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 		e.Waited = waited[p.Id]
 		if e.Skipped == mandates.SkipConditionUnmet || e.Waited == mandates.SkipConditionUnmet {
 			e.Unmet = mandates.UnmetIn(live[p.AgentId], p.Action, p.Risk, p.Payload)
+		}
+		if check, checked := checks[p.Id]; checked {
+			e.Facts = proposals.NewExportedFacts(check, p, pairs[p.Action], opts.WithSignatures)
 		}
 		out = append(out, e)
 	}

@@ -517,6 +517,33 @@ function Missed({ count }: { count: bigint }) {
   );
 }
 
+/** What of a try rests on facts a checker attested, for actions that have one. */
+function FactsCounts({ result }: { result: TryMandateResponse }) {
+  if (result.withoutFacts === 0n && result.factsKeyRemoved === 0n && result.asOfJudged === 0n) return null;
+  return (
+    <section className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-medium">Facts</h4>
+      {result.withoutFacts > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.withoutFacts)}</span> had no facts: made before the action had a checker, or their check failed
+          or was refused. They are left to a person here, and not measured.
+        </p>
+      ) : null}
+      {result.factsKeyRemoved > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.factsKeyRemoved)}</span> were judged on facts signed by a key removed since.
+        </p>
+      ) : null}
+      {result.asOfJudged > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.asOfJudged)}</span> were judged on facts as of a time the agent gave, of which{" "}
+          {String(result.asOfAllowed)} allowed. Those rest on that time being the case&apos;s own.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 /** What a draft would have done to the record (docs/design-trying.md). */
 function TryResults({ result, everyAgent, windowed }: { result: TryMandateResponse; everyAgent: boolean; windowed: boolean }) {
   if (result.judged === 0n) {
@@ -573,8 +600,10 @@ function TryResults({ result, everyAgent, windowed }: { result: TryMandateRespon
         {result.passedByReason.length ? <ReasonList reasons={result.passedByReason} /> : null}
       </div>
       <Missed count={result.missed} />
+      <FactsCounts result={result} />
       <p className="text-[12px] text-muted">
-        A condition reads the payload as the agent wrote it, so these figures rest on the agent&apos;s claims, not on facts anyone checked. Each
+        A condition reads the payload as the agent wrote it, so these figures rest on the agent&apos;s claims, except that where an action has a
+        checker, a claim paired with a fact is judged against the facts checked when the proposal was made. Each
         proposal is judged as if this mandate had been granted when it was made, and been the only one, with the actions as they are now. Dry runs
         count against the budget as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.
       </p>

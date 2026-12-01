@@ -30,6 +30,10 @@ const (
 	SkipAgentRevoked    = proposals.SkipAgentRevoked
 	SkipActionFailed    = proposals.SkipActionFailed
 	SkipExecutionFailed = proposals.SkipExecutionFailed
+	SkipFactsMissing    = proposals.SkipFactsMissing
+	SkipFactsStale      = proposals.SkipFactsStale
+	SkipFactsKeyRemoved = proposals.SkipFactsKeyRemoved
+	SkipFactsMismatch   = proposals.SkipFactsMismatch
 	// SkipActionRemoved is not written to the chain; it is the reason the
 	// API gives for a pending proposal whose action is no longer registered.
 	SkipActionRemoved = proposals.SkipActionRemoved

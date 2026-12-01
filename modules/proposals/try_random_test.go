@@ -20,6 +20,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
+	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
 // A try is held to real executions: for generated actions, proposals and
@@ -130,10 +131,46 @@ func (s *TryRandomSuite) Test_TheTryAgreesWithRealExecutions() {
 	// this length, so there it is only logged.
 	if seed == 1 && cases >= defaultTryCases {
 		for _, name := range []string{"allowed", mandates.SkipConditionUnmet, mandates.SkipRiskAbove, mandates.SkipBudgetSpent,
-			proposals.SkipNotExecutable, proposals.SkipFlagged, proposals.SkipPayloadInvalid, proposals.SkipActionChanged} {
+			proposals.SkipNotExecutable, proposals.SkipFlagged, proposals.SkipPayloadInvalid, proposals.SkipActionChanged,
+			proposals.SkipFactsMissing, proposals.SkipFactsMismatch} {
 			s.Require().Positive(reached[name], "no case reached %s", name)
 		}
 	}
+}
+
+// attest has the checker answer a proposal's check, as f draws it, and
+// says how.
+func (s *TryRandomSuite) attest(f tryGenerator, checker *testfix.Checker, t testfix.Tenant, p proposals.Proposal) string {
+	s.T().Helper()
+	var claim struct {
+		Amount *json.Number `json:"amount"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(p.Payload)))
+	decoder.UseNumber()
+	s.Require().NoError(decoder.Decode(&claim))
+	how := f.pick("unchecked", "refused", "without the fact", "disagreeing", "agreeing", "agreeing")
+	switch how {
+	case "unchecked":
+		return " facts unchecked"
+	case "refused":
+		checker.Answer(func(context.Context, sign.Check) (any, any, error) {
+			return nil, map[string]any{"code": "no_such_order"}, nil
+		})
+	case "without the fact":
+		checker.Facts(map[string]any{})
+	case "disagreeing":
+		checker.Facts(map[string]any{"amount_paid": 1000})
+	default:
+		if claim.Amount == nil {
+			checker.Facts(map[string]any{})
+		} else {
+			checker.Facts(map[string]any{"amount_paid": *claim.Amount})
+		}
+	}
+	_, made, err := s.W.Kernel.CheckFacts(context.Background(), t.Id, p.Id)
+	s.Require().NoError(err)
+	s.Require().True(made)
+	return " facts " + how
 }
 
 // tryCase makes one tenant's record, tries a draft on it, then grants the
@@ -149,7 +186,25 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 		dry := s.W.DryRunAgent(s.T(), t)
 		agentId, agentCtx = dry.Id, dry.Agent
 	}
-	s.define(t, "orders.refund", g.risk(false), refundSchema, g.r.IntN(5) > 0)
+	// In half the cases the refunds declare facts, which a checker attests
+	// for each proposal: agreeing with its claim, disagreeing, without the
+	// fact, refused, or never checked. Drawn apart, so the rest of a case is
+	// what it was before facts.
+	f := tryGenerator{rand.New(rand.NewPCG(seed^0xfac75, uint64(i)))} //nolint:gosec // reproducible cases, not secrets
+	refundRisk, refundExecutes := g.risk(false), g.r.IntN(5) > 0
+	var checker *testfix.Checker
+	if f.r.IntN(2) == 0 {
+		checker = testfix.NewChecker(s.T(), byte(i))
+		defined, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
+			Key: "orders.refund", Risk: refundRisk, MayExecute: refundExecutes && refundRisk != mandates.RiskHigh, Schema: json.RawMessage(refundSchema),
+			Connector: actions.ConnectorWebhook, Url: s.url, FactsSchema: json.RawMessage(`{"type":"object"}`), CheckUrl: checker.Server.URL,
+			FactKeys: []string{checker.Public}, FactPairs: []mandates.Pair{{Claim: "amount", Fact: "amount_paid"}},
+		})
+		s.Require().NoError(err)
+		checker.Trust(s.T(), defined.CheckAudience, t.Id)
+	} else {
+		s.define(t, "orders.refund", refundRisk, refundSchema, refundExecutes)
+	}
 	s.define(t, "orders.note", g.risk(true), `{"type":"object"}`, g.r.IntN(5) > 0)
 
 	var made []uuid.UUID
@@ -166,7 +221,11 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 		})
 		s.Require().NoError(err, "seed %d case %d: %s %s", seed, i, action, payload)
 		made = append(made, p.Id)
-		history = append(history, fmt.Sprintf("%s %s %s flags=%v", p.Id.String()[:8], action, payload, p.Flags))
+		checked := ""
+		if checker != nil && action == "orders.refund" {
+			checked = s.attest(f, checker, t, p)
+		}
+		history = append(history, fmt.Sprintf("%s %s %s flags=%v%s", p.Id.String()[:8], action, payload, p.Flags, checked))
 	}
 	// The actions change after the proposals were made.
 	if g.r.IntN(3) == 0 {

@@ -135,6 +135,10 @@ message ProposeRequest {
   repeated Evidence evidence = 7;
   // Who wrote the proposal, as the agent states it.
   Provenance provenance = 8;
+  // For a dry run that replays a past case only: the case's cutoff, the
+  // time the facts of an action with a checker are asked as of. Refused on
+  // a live proposal and after now. Part of what the idempotency key names.
+  google.protobuf.Timestamp as_of = 9;
 }
 
 // One thing the agent looked at, so the person can check it rather than
@@ -283,9 +287,10 @@ message Proposal {
   // execution attempt recorded, or what rules out executing it. One of
   // no_mandate, risk_above_mandate, budget_spent, condition_not_met,
   // flagged, action_not_executable, action_not_connected, action_changed,
-  // payload_invalid, agent_revoked, action_failed, execution_failed or
-  // action_removed, or refused_ followed by the database's error code, as in
-  // refused_permission_denied. Codes may be added: handle one you do not
+  // payload_invalid, agent_revoked, action_failed, execution_failed,
+  // action_removed, facts_missing, facts_stale, facts_key_removed or
+  // facts_mismatch, or refused_ followed by the database's error code, as
+  // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
   string skipped = 14;
   // What happened, and what to do next, in words for a model.
@@ -323,6 +328,12 @@ message Proposal {
   // On a rejected record of no action, the action a person says you
   // should have proposed, when they said.
   string expected_action = 26;
+  // For an action whose facts a checker attests: checking, attested or
+  // failed. Empty for an action without a checker. Which claim disagreed
+  // with the facts is never said.
+  string facts = 27;
+  // The time a dry run asked the facts as of, as you gave it.
+  google.protobuf.Timestamp as_of = 28;
 }
 
 message ExecutionBasis {

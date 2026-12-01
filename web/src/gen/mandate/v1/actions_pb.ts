@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/actions.proto.
  */
 export const file_mandate_v1_actions: GenFile = /*@__PURE__*/
-  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEiygMKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDEiEKBmZpZWxkcxgRIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSEgoKcHJvcG9zYWJsZRgSIAEoCCIyCgVGaWVsZBIMCgRwYXRoGAEgASgJEg0KBWxhYmVsGAIgASgJEgwKBGxpbmsYAyABKAkiLQoSTGlzdEFjdGlvbnNSZXF1ZXN0EhcKD2luY2x1ZGVfcmVtb3ZlZBgBIAEoCCI6ChNMaXN0QWN0aW9uc1Jlc3BvbnNlEiMKB2FjdGlvbnMYASADKAsyEi5tYW5kYXRlLnYxLkFjdGlvbiL/AQoTRGVmaW5lQWN0aW9uUmVxdWVzdBILCgNrZXkYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSDAoEcmlzaxgDIAEoCRIUCgx3YWl0X3NlY29uZHMYBCABKAMSEwoLbWF5X2V4ZWN1dGUYBSABKAgSEwoLc2NoZW1hX2pzb24YBiABKAkSEQoJY29ubmVjdG9yGAcgASgJEhUKDWNvbm5lY3Rvcl91cmwYCCABKAkSEgoKZGVwYXJ0bWVudBgKIAEoCRIXCg9kZWxpdmVyX3NlY29uZHMYCyABKAMSIQoGZmllbGRzGAwgAygLMhEubWFuZGF0ZS52MS5GaWVsZCI6ChREZWZpbmVBY3Rpb25SZXNwb25zZRIiCgZhY3Rpb24YASABKAsyEi5tYW5kYXRlLnYxLkFjdGlvbiIiChNSZW1vdmVBY3Rpb25SZXF1ZXN0EgsKA2tleRgBIAEoCSIWChRSZW1vdmVBY3Rpb25SZXNwb25zZTKFAgoNQWN0aW9uU2VydmljZRJOCgtMaXN0QWN0aW9ucxIeLm1hbmRhdGUudjEuTGlzdEFjdGlvbnNSZXF1ZXN0Gh8ubWFuZGF0ZS52MS5MaXN0QWN0aW9uc1Jlc3BvbnNlElEKDERlZmluZUFjdGlvbhIfLm1hbmRhdGUudjEuRGVmaW5lQWN0aW9uUmVxdWVzdBogLm1hbmRhdGUudjEuRGVmaW5lQWN0aW9uUmVzcG9uc2USUQoMUmVtb3ZlQWN0aW9uEh8ubWFuZGF0ZS52MS5SZW1vdmVBY3Rpb25SZXF1ZXN0GiAubWFuZGF0ZS52MS5SZW1vdmVBY3Rpb25SZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEinQUKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDEiEKBmZpZWxkcxgRIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSEgoKcHJvcG9zYWJsZRgSIAEoCBIZChFmYWN0c19zY2hlbWFfanNvbhgTIAEoCRIRCgljaGVja191cmwYFCABKAkSFgoOY2hlY2tfYXVkaWVuY2UYFSABKAkSJgoJZmFjdF9rZXlzGBYgAygLMhMubWFuZGF0ZS52MS5GYWN0S2V5EigKCmZhY3RfcGFpcnMYFyADKAsyFC5tYW5kYXRlLnYxLkZhY3RQYWlyEhsKE2ZhY3RzX3ZhbGlkX3NlY29uZHMYGCABKAMSHAoUY2hlY2tfd2l0aGluX3NlY29uZHMYGSABKAMiJgoHRmFjdEtleRILCgNraWQYASABKAkSDgoGcHVibGljGAIgASgJIicKCEZhY3RQYWlyEg0KBWNsYWltGAEgASgJEgwKBGZhY3QYAiABKAkiMgoFRmllbGQSDAoEcGF0aBgBIAEoCRINCgVsYWJlbBgCIAEoCRIMCgRsaW5rGAMgASgJIi0KEkxpc3RBY3Rpb25zUmVxdWVzdBIXCg9pbmNsdWRlX3JlbW92ZWQYASABKAgiOgoTTGlzdEFjdGlvbnNSZXNwb25zZRIjCgdhY3Rpb25zGAEgAygLMhIubWFuZGF0ZS52MS5BY3Rpb24ipQMKE0RlZmluZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgDEhMKC21heV9leGVjdXRlGAUgASgIEhMKC3NjaGVtYV9qc29uGAYgASgJEhEKCWNvbm5lY3RvchgHIAEoCRIVCg1jb25uZWN0b3JfdXJsGAggASgJEhIKCmRlcGFydG1lbnQYCiABKAkSFwoPZGVsaXZlcl9zZWNvbmRzGAsgASgDEiEKBmZpZWxkcxgMIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSGQoRZmFjdHNfc2NoZW1hX2pzb24YDSABKAkSEQoJY2hlY2tfdXJsGA4gASgJEhEKCWZhY3Rfa2V5cxgPIAMoCRIoCgpmYWN0X3BhaXJzGBAgAygLMhQubWFuZGF0ZS52MS5GYWN0UGFpchIbChNmYWN0c192YWxpZF9zZWNvbmRzGBEgASgDEhwKFGNoZWNrX3dpdGhpbl9zZWNvbmRzGBIgASgDIjoKFERlZmluZUFjdGlvblJlc3BvbnNlEiIKBmFjdGlvbhgBIAEoCzISLm1hbmRhdGUudjEuQWN0aW9uIiIKE1JlbW92ZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJIhYKFFJlbW92ZUFjdGlvblJlc3BvbnNlMoUCCg1BY3Rpb25TZXJ2aWNlEk4KC0xpc3RBY3Rpb25zEh4ubWFuZGF0ZS52MS5MaXN0QWN0aW9uc1JlcXVlc3QaHy5tYW5kYXRlLnYxLkxpc3RBY3Rpb25zUmVzcG9uc2USUQoMRGVmaW5lQWN0aW9uEh8ubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXF1ZXN0GiAubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXNwb25zZRJRCgxSZW1vdmVBY3Rpb24SHy5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlcXVlc3QaIC5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Action
@@ -134,6 +134,48 @@ export type Action = Message<"mandate.v1.Action"> & {
    * @generated from field: bool proposable = 18;
    */
   proposable: boolean;
+
+  /**
+   * Facts a checker attests (docs/design-facts.md): the facts schema as
+   * JSON text, empty for none; the checker's address, independent of the
+   * connector; who its checks are for, drawn as the connector's audience
+   * is and never the same; the keys whose facts are accepted; the claims
+   * paired with facts; how long facts hold, and how long a check may
+   * take, in seconds.
+   *
+   * @generated from field: string facts_schema_json = 19;
+   */
+  factsSchemaJson: string;
+
+  /**
+   * @generated from field: string check_url = 20;
+   */
+  checkUrl: string;
+
+  /**
+   * @generated from field: string check_audience = 21;
+   */
+  checkAudience: string;
+
+  /**
+   * @generated from field: repeated mandate.v1.FactKey fact_keys = 22;
+   */
+  factKeys: FactKey[];
+
+  /**
+   * @generated from field: repeated mandate.v1.FactPair fact_pairs = 23;
+   */
+  factPairs: FactPair[];
+
+  /**
+   * @generated from field: int64 facts_valid_seconds = 24;
+   */
+  factsValidSeconds: bigint;
+
+  /**
+   * @generated from field: int64 check_within_seconds = 25;
+   */
+  checkWithinSeconds: bigint;
 };
 
 /**
@@ -142,6 +184,63 @@ export type Action = Message<"mandate.v1.Action"> & {
  */
 export const ActionSchema: GenMessage<Action> = /*@__PURE__*/
   messageDesc(file_mandate_v1_actions, 0);
+
+/**
+ * A key whose signature on facts an action accepts.
+ *
+ * @generated from message mandate.v1.FactKey
+ */
+export type FactKey = Message<"mandate.v1.FactKey"> & {
+  /**
+   * The first 16 hex digits of the key's SHA-256.
+   *
+   * @generated from field: string kid = 1;
+   */
+  kid: string;
+
+  /**
+   * The Ed25519 public key, in standard base64.
+   *
+   * @generated from field: string public = 2;
+   */
+  public: string;
+};
+
+/**
+ * Describes the message mandate.v1.FactKey.
+ * Use `create(FactKeySchema)` to create a new message.
+ */
+export const FactKeySchema: GenMessage<FactKey> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_actions, 1);
+
+/**
+ * A claim in the payload paired with a fact: a proposal whose claim
+ * disagrees with its fact, or has only one of the two, waits for a person.
+ *
+ * @generated from message mandate.v1.FactPair
+ */
+export type FactPair = Message<"mandate.v1.FactPair"> & {
+  /**
+   * Dotted keys into the payload, such as amount.
+   *
+   * @generated from field: string claim = 1;
+   */
+  claim: string;
+
+  /**
+   * Dotted keys into the facts, such as amount_paid.
+   *
+   * @generated from field: string fact = 2;
+   */
+  fact: string;
+};
+
+/**
+ * Describes the message mandate.v1.FactPair.
+ * Use `create(FactPairSchema)` to create a new message.
+ */
+export const FactPairSchema: GenMessage<FactPair> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_actions, 2);
 
 /**
  * A value of the payload a reviewer is shown: where it is, what a person
@@ -179,7 +278,7 @@ export type Field = Message<"mandate.v1.Field"> & {
  * Use `create(FieldSchema)` to create a new message.
  */
 export const FieldSchema: GenMessage<Field> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 1);
+  messageDesc(file_mandate_v1_actions, 3);
 
 /**
  * @generated from message mandate.v1.ListActionsRequest
@@ -196,7 +295,7 @@ export type ListActionsRequest = Message<"mandate.v1.ListActionsRequest"> & {
  * Use `create(ListActionsRequestSchema)` to create a new message.
  */
 export const ListActionsRequestSchema: GenMessage<ListActionsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 2);
+  messageDesc(file_mandate_v1_actions, 4);
 
 /**
  * @generated from message mandate.v1.ListActionsResponse
@@ -213,7 +312,7 @@ export type ListActionsResponse = Message<"mandate.v1.ListActionsResponse"> & {
  * Use `create(ListActionsResponseSchema)` to create a new message.
  */
 export const ListActionsResponseSchema: GenMessage<ListActionsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 3);
+  messageDesc(file_mandate_v1_actions, 5);
 
 /**
  * @generated from message mandate.v1.DefineActionRequest
@@ -286,6 +385,43 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
    * @generated from field: repeated mandate.v1.Field fields = 12;
    */
   fields: Field[];
+
+  /**
+   * Facts a checker attests: the facts schema as JSON text, empty for
+   * none; the checker's http(s) address; its public keys in standard
+   * base64, at most 10; the claims paired with facts, at most 50; how long
+   * facts hold, 60 to 86400 seconds (0 means 15 minutes); and how long a
+   * check may take, 15 to 3600 seconds and never longer than facts hold
+   * (0 means 5 minutes, or less if facts hold less).
+   *
+   * @generated from field: string facts_schema_json = 13;
+   */
+  factsSchemaJson: string;
+
+  /**
+   * @generated from field: string check_url = 14;
+   */
+  checkUrl: string;
+
+  /**
+   * @generated from field: repeated string fact_keys = 15;
+   */
+  factKeys: string[];
+
+  /**
+   * @generated from field: repeated mandate.v1.FactPair fact_pairs = 16;
+   */
+  factPairs: FactPair[];
+
+  /**
+   * @generated from field: int64 facts_valid_seconds = 17;
+   */
+  factsValidSeconds: bigint;
+
+  /**
+   * @generated from field: int64 check_within_seconds = 18;
+   */
+  checkWithinSeconds: bigint;
 };
 
 /**
@@ -293,7 +429,7 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
  * Use `create(DefineActionRequestSchema)` to create a new message.
  */
 export const DefineActionRequestSchema: GenMessage<DefineActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 4);
+  messageDesc(file_mandate_v1_actions, 6);
 
 /**
  * @generated from message mandate.v1.DefineActionResponse
@@ -310,7 +446,7 @@ export type DefineActionResponse = Message<"mandate.v1.DefineActionResponse"> & 
  * Use `create(DefineActionResponseSchema)` to create a new message.
  */
 export const DefineActionResponseSchema: GenMessage<DefineActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 5);
+  messageDesc(file_mandate_v1_actions, 7);
 
 /**
  * @generated from message mandate.v1.RemoveActionRequest
@@ -327,7 +463,7 @@ export type RemoveActionRequest = Message<"mandate.v1.RemoveActionRequest"> & {
  * Use `create(RemoveActionRequestSchema)` to create a new message.
  */
 export const RemoveActionRequestSchema: GenMessage<RemoveActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 6);
+  messageDesc(file_mandate_v1_actions, 8);
 
 /**
  * @generated from message mandate.v1.RemoveActionResponse
@@ -340,7 +476,7 @@ export type RemoveActionResponse = Message<"mandate.v1.RemoveActionResponse"> & 
  * Use `create(RemoveActionResponseSchema)` to create a new message.
  */
 export const RemoveActionResponseSchema: GenMessage<RemoveActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 7);
+  messageDesc(file_mandate_v1_actions, 9);
 
 /**
  * @generated from service mandate.v1.ActionService

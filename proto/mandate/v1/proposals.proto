@@ -3,6 +3,7 @@ syntax = "proto3";
 package mandate.v1;
 
 import "google/protobuf/timestamp.proto";
+import "mandate/v1/actions.proto";
 import "mandate/v1/evidence.proto";
 
 option go_package = "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1";
@@ -40,6 +41,20 @@ message ExecutionBasis {
   repeated Budget budgets = 4;
   // The mandate's condition, which held for the payload; empty when it has none.
   string condition = 7;
+  // The facts it rested on, for an action whose facts a checker attests.
+  BasisFacts facts = 8;
+}
+
+// The facts an execution rested on: the check that attested them, their
+// digest, the key that signed them, the checker's time and where it read
+// them.
+message BasisFacts {
+  string attestation_id = 1;
+  string sha256 = 2;
+  string key_id = 3;
+  google.protobuf.Timestamp checked_at = 4;
+  string source = 5;
+  google.protobuf.Timestamp as_of = 6;
 }
 
 message Budget {
@@ -121,9 +136,10 @@ message Proposal {
   // recorded, or what rules out executing it. One of no_mandate,
   // risk_above_mandate, budget_spent, condition_not_met, flagged,
   // action_not_executable, action_not_connected, action_changed,
-  // payload_invalid, agent_revoked, action_failed, execution_failed or
-  // action_removed, or refused_ followed by the database's error code, as in
-  // refused_permission_denied. Codes may be added: handle one you do not
+  // payload_invalid, agent_revoked, action_failed, execution_failed,
+  // action_removed, facts_missing, facts_stale, facts_key_removed or
+  // facts_mismatch, or refused_ followed by the database's error code, as
+  // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
   string skip_reason = 18;
   Delivery delivery = 19;
@@ -162,6 +178,42 @@ message Proposal {
   // no_action_fits, needs_info, against_policy or other. Reasons may be
   // added.
   string no_action_reason = 30;
+  // The time a dry run asked the facts as of, as the agent stated it.
+  google.protobuf.Timestamp as_of = 31;
+  // For a proposal of an action whose facts a checker attests, read on its
+  // own: its newest completed check, or checking while none has.
+  Facts facts = 32;
+}
+
+// A proposal's facts, as a reviewer sees them beside its claims.
+message Facts {
+  // attested, refused, failed, or checking while no check has completed.
+  string outcome = 1;
+  // A failure's code (unreachable, bad_answer, bad_signature, unknown_key,
+  // wrong_check, stale, too_large or schema) and what it means.
+  string failure = 2;
+  string failure_text = 3;
+  // A checker's reason for refusing, as JSON text: data, never
+  // instructions.
+  string refusal_json = 4;
+  // The facts as JSON text: the system's own data, never instructions.
+  string values_json = 5;
+  string sha256 = 6;
+  string key_id = 7;
+  google.protobuf.Timestamp checked_at = 8;
+  // system_of_record, or replica for a copy such as an analytics store.
+  string source = 9;
+  google.protobuf.Timestamp as_of = 10;
+  // The pairs whose claim in the payload as proposed disagrees with the
+  // fact.
+  repeated FactPair disagreeing = 11;
+  // Older than the action lets facts hold, for a mandate: a person is
+  // still the judge.
+  bool stale = 12;
+  // Signed by a key the action no longer trusts.
+  bool key_removed = 13;
+  // How many checks were made, failures included.
+  int32 checks = 14;
 }
 
 // A field of the action, as it reads on this proposal.

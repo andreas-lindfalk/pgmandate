@@ -1,6 +1,6 @@
 # Facts a system attests
 
-Status: proposed, 1 December 2026. Roadmap item 4 ([roadmap.md](roadmap.md#for-the-dry-run)). Not built. When the code differs from this note, one of them is wrong.
+Status: step 1 built, 1 December 2026 (below, "Step 1"); steps 2 to 5 proposed. Roadmap item 4 ([roadmap.md](roadmap.md#now)). When the code differs from this note, one of them is wrong.
 
 A condition reads the payload, and the agent writes the payload. So today a mandate decides on the agent's claims: an agent that is wrong, or steered by text it read, writes an amount of 40 for an order of 4,000, and a mandate that allows up to 50 allows it. The receiver re-checks before it writes, which keeps the effect safe; the decision, the dry run's figures, a try and a mandate's spend still rest on what the agent wrote. And an action that carries only ids, the narrow pattern a receiver should take, leaves a condition nothing to read at all ([feedback.md](feedback.md#1-december-2026-mandates-should-decide-on-attested-facts)).
 
@@ -30,11 +30,11 @@ The agent proposes the two ids. pgmandate asks the checker; the checker reads th
 | `facts_schema` | the JSON schema of the facts a check answers with. An action without one is never checked, and behaves as today |
 | `check_url` | where checks go: an absolute `https` URL, held to the same checks as a connector's address (private addresses only when the operator allows them, no redirects followed, the address checked at the connection made). It is **independent of the connector**: an action not connected yet (connector `none`) may have a checker, since a check is read-only. That is how a dry run gets facts before any receiver writes. The database draws a **check audience** for it, `pgm:<tenant>:<key>:<random>`, apart from the connector's audience and redrawn whenever the URL changes, as a connector's is |
 | `fact_keys` | the public Ed25519 keys whose signature on facts is accepted, as `kid` and key. Set by the owner, logged by digest when they change, several at once for a rotation. pgmandate never fetches them from the checker, so whoever controls the checker's host cannot change whose facts are believed |
-| `fact_pairs` | optional: payload paths paired with fact paths, such as `amount` with `value`. A claim that disagrees with its fact holds the proposal for a person |
+| `fact_pairs` | optional: payload paths paired with fact paths, such as `amount` with `amount_paid`. A pair disagrees when both are present and differ, compared as conditions compare (`50` and `50.0` agree), and when only one of the two is present: an agent that leaves out a paired claim, or a checker that leaves out a paired fact, is not taken on trust. A pair disagreeing holds the proposal for a person. Pair a field only where the agent always claims it, and pair raw facts (an id, a state, an amount as recorded), not worked-out ones (days since, seconds between, earlier counts): a value the agent and the checker work out differently disagrees though neither is wrong, and the share that disagree then measures definitions, not the agent. A worked-out value is the checker's to answer, defined in the facts schema, for conditions over facts to read ([receivers.md](receivers.md#writing-a-checker)) |
 | `facts_only` | optional: conditions of mandates covering this action may read `facts.*` and `action`, and the payload fields named in `claim_fields`, nothing else. Refused at the grant, and checked again at every execution, since an owner may set it after a mandate was granted |
 | `claim_fields` | under `facts_only`, the payload fields a condition may still read, such as a case reference or a category only the agent can give |
 | `facts_valid_for` | how long facts hold for a mandate's decision, 1 minute to 24 hours, 15 minutes by default |
-| `check_within` | how long a check may take, retries included, before the proposal is left to a person; 15 seconds to 1 hour, 5 minutes by default |
+| `check_within` | how long a check may take, retries included, before the proposal is left to a person; 15 seconds to 1 hour, 5 minutes by default, and never longer than `facts_valid_for` |
 | `facts_from_record` | optional: a mandate allows a live proposal only on facts the checker answered from the system of record, not from a replica (below). Dry runs and the try may still use a replica's facts, marked so |
 
 An embedded host may register an `Attest` function with a builtin action instead of a `check_url`: it reads the host's own records inside pgmandate's transaction, and its facts are recorded as attested by the host, without a signature, since the host is trusted as its `Apply` already is.
@@ -155,7 +155,9 @@ The receiver reads its records again when it writes. When they moved beyond what
 
 ## The try
 
-The try judges each proposal with the facts a mandate deciding at the time would have had: the newest attestation answered within `facts_valid_for` after the proposal was made, checked for its payload. Facts checked later, as by *Check again* hours after, are not used, and freshness is measured against the time of the proposal, not today, or every past proposal would be stale. A proposal of an action that declares facts but has none of that kind (made before checks, or its check failed) is left with `facts_missing`, and the answer counts those apart, so a draft over a record without facts reads as "not measured", not as "would allow nothing". A draft that reads no facts judges such proposals on their payload, as today, and the answer says how many were judged on claims. For an edit, the payload a person approved was never checked, so a draft that reads facts cannot say whether it would have been allowed.
+This section describes the end state, from step 2; step 1's try is set out under "Building it in steps".
+
+The try judges each proposal with the facts a mandate deciding at the time had: those of the check the execution followed, which is the proposal's first completed check, if it attested facts for its payload. Facts checked later, as by *Check again* hours after, are not used, and freshness is not measured against today, or every past proposal would be stale. A proposal whose facts were signed by a key since removed from `fact_keys` is counted apart rather than judged `facts_key_removed`: a key rotation is not a reason a rule would have refused. A proposal of an action that declares facts but has none of that kind (made before checks, or its check failed) is left with `facts_missing`, and the answer counts those apart, so a draft over a record without facts reads as "not measured", not as "would allow nothing". A draft that reads no facts judges such proposals on their payload, as today, and the answer says how many were judged on claims. For an edit, the payload a person approved was never checked, so for an action with facts the try cannot say whether it would have been allowed: the answer is unknown, not no.
 
 ## What it does not do
 
@@ -166,10 +168,10 @@ The try judges each proposal with the facts a mandate deciding at the time would
 
 ## Migration
 
-A new migration:
+This section describes the end state, after step 2; step 1's migration, `0014`, is set out under "Building it in steps" and leaves `proposals_on_update` as it is. The end state:
 - adds the action columns, with the check audience drawn by the actions guard, `mandate.attestations` with its policy, guard and cascade, and an `as_of` column on proposals, set at insert, only on a dry run, and never changed;
 - replaces `valid_condition_path` and `valid_condition_node`, so a plan may name `facts` paths and `has` on them, and `condition_value` and `condition_holds`, which gain the facts as a fourth argument, the `has` branch included;
-- adds a `basis_holds` that takes the proposal, and replaces `proposals_on_update`, which calls it.
+- has the database evaluate a mandate's condition over the facts at an execution, either in step 1's facts trigger or in a `basis_holds` that takes the proposal (which would mean replacing `proposals_on_update`, which calls it); step 2's note settles which.
 
 Existing actions declare no facts and behave as before; existing mandates' plans read no facts and stay valid; existing proposals have no attestations, and only matter to a try, which counts them apart. A server one version older survives the migration for every action without facts, since nothing it reads or writes for them changes meaning; an owner declares facts on an action once every server runs the new version, since an older one queues an execution where a check is due, and the database then refuses its basis, leaving the proposal to a person.
 
@@ -188,16 +190,61 @@ Existing actions declare no facts and behave as before; existing mandates' plans
 - The conformance test: a receiver refuses a check as a delivery, and a checker's facts verify and have no effect, however often asked.
 - The model test: a check step, and attempts to write an attestation as an agent, a person and another tenant.
 
-## Order of building
+## Building it in steps
 
-1. **The check and the facts,** with the action fields, the table, the gate and the basis: a dry run gets facts, and *would allow* rests on them.
-2. **Conditions over facts,** in both evaluators, with `facts_only`.
-3. **What people and the agent see,** the export and its accuracy figure.
-4. **The try with facts.**
-5. **The receiver side:** the delivery carrying the facts, `facts_changed`, the result per fact, and the kit's check handler with the conformance test (roadmap item 6).
-6. **`Attest`** for an embedded host.
+Each step lands on `main` on its own, with its tests, and is usable before the next.
 
-The first step alone lets the pre-pilot point a read-only checker at its data and see its dry runs decided on facts.
+### Step 1: the check, the facts and the pairs
+
+**What it gives.** An action's checker answers for every proposal, the facts are kept and exported, and a claim that disagrees with the fact it is paired with holds the proposal for a person. Mandates still read the payload, as today. But where every field a condition reads is paired with a fact, a proposal whose claims disagree never reaches a mandate, so whatever a mandate allows, it allowed on claims that equal what the system holds. For an evaluation whose agent writes its claims out, that is a rule decided on facts, without touching the evaluators. And the share of attested proposals whose claims disagree with their facts, held or not, is the agent's accuracy on facts.
+
+What it does not give: a condition over `facts.*`, so a mandate on an action that carries only ids still has nothing but the ids to read. That is step 2.
+
+**In:**
+- **The action's fields:** `facts_schema`, `check_url` (independent of the connector, so an action not connected yet may have one), the check audience the database draws for it, `fact_keys`, `fact_pairs`, `facts_valid_for` and `check_within`. On the people API's action, on `pgmandate action define` (`-facts-schema`, `-check-url`, `-fact-keys`, `-fact-pairs`, `-facts-valid-for`, `-check-within`) and in the web app's action form.
+- **As of a time:** `asOf` on `propose`, for a dry run only and never after the proposal is made, kept on the proposal and never changed. It is part of what the idempotency key names, with the action and the payload, so the same key with another `asOf` is a conflict, not a repeat.
+- **The check:** the request, signed under `pgmandate-check-v1.<audience>.`; the response, verified against `fact_keys`; every rule of acceptance above; a job on a queue of its own (`checks`, a new River queue in `pkg/jobs`) with retries until `check_within`; one check per proposal at a time; the newest completed check decides. Every attempt is a check of its own, with a new check id and its own row, a failure included, so a checker that keeps the ids it answered never refuses a retry whose first answer was lost. Failed bodies are never stored or shown. `check_within` may not be longer than `facts_valid_for`, so facts a retry brings are fresh when the execution that follows reads them.
+- **`Kernel.CheckFacts`,** for a host that runs the kernel without a queue, called before `ExecuteProposal`; without it such a host's proposals would all wait with `facts_missing`.
+- **`mandate.attestations`,** with its policy, guard and cascade, as above.
+- **The gate:** `facts_missing`, `facts_stale`, `facts_key_removed` and `facts_mismatch`, in the gate `Execute` and the try share, so a try sees them too. The try uses the facts of the proposal's first completed check, the one the execution followed, so it gives the same reasons an execution did; it counts apart the proposals of an action with facts that have none, and those whose facts were signed by a key since removed; and for an edit on an action with facts its answer is unknown, since the edited payload was never checked.
+- **The database:** a trigger of its own on proposals, so `proposals_on_update` is left as it is, refuses `executed` or `would_allow` for an action that declares facts unless the basis cites the proposal's newest completed check, which attested facts for this payload and as of the proposal's own `asOf`, signed by a key still in `fact_keys`, fresh (or as of a time, and then only for a dry run), with no pair that disagrees. Two more triggers hold `as_of`: one that runs after `proposals_insert`, once the dry run is known, refusing it on a live proposal and after `created_at`; and one that refuses any change to it, as `proposals_keep_id` does for the id.
+- **The basis and the log** carry the facts' digest, key, time and source.
+- **What people and the agent see:** the export carries the facts, their digest, key, time, source and `asOf`, the check's outcome and the paths that disagree (`-with-signatures` adds the signed bytes), for every proposal whose facts were attested, whatever else held it, so the share that disagree counts high-risk and flagged proposals too, not only those the gate reached; the inbox shows the facts beside the payload, with the disagreeing paths marked and stale facts marked; the agent reads the facts' state, and that a proposal is held because claims disagree, without which.
+- **A reference checker,** `examples/checker`, in Go: verifies a check, reads facts from a function the adopter writes, signs them, keeps the check ids it answered. The tests use it, and an adopter starts from it.
+- **Shared code:** the HTTP client that checks a receiver's address at the connection made moves from `modules/deliveries` to `pkg/egress`, so checks and deliveries use the same one. The `sign` package gains both sides of the check: signing and verifying a check, and signing and verifying facts, so `examples/checker` and pgmandate use the same code.
+
+**Where it lives:** a module of its own, `modules/facts`: the attestations, the check job and the verification. Wired in `kernel.go` in both directions, through small interfaces: the proposals module asks it for a proposal's facts, as it asks the actions module for an action, and queues a check where it queued an execution; the facts module queues the execution once a check completes, for a proposal that is a candidate.
+
+**Out, for later steps:** conditions over `facts.*`, `facts_only`, `claim_fields` and `facts_from_record` (step 2); *Check again* and the side-by-side view beyond showing the facts (step 3); the delivery carrying the facts, `facts_changed`, the result per fact, and the receiver kit's check handler with the conformance test (step 4, with roadmap item 6); `Attest` for an embedded host (step 5).
+
+**Migration `0014`:** the action columns, with the check audience drawn by the actions guard (replaced, with the fixed search path every function needs); `mandate.attestations`; `proposals.as_of`, set at insert, only on a dry run, never after `created_at`, never changed; the trigger that holds the facts at an execution or a *would allow*; `mandate.schema_level()` set to 14. Actions without facts behave as before, and a server one version older keeps working for them.
+
+**Contract changes, all new fields:** the agent contract's `propose` gains `asOf`, and its proposal view the facts' state; the people API's Action gains the fact fields and its Proposal the facts; the decisions export gains the fields above. Delivery contract v2 is unchanged in this step.
+
+**Tests:** a pair disagreeing when one side is missing, including a condition over `!has()` of a paired claim; a retry whose first answer was lost; the same key with another `asOf` refused; `as_of` on a live proposal, after `created_at`, and changed, each refused by the database; a host with no queue checking through `Kernel.CheckFacts`; the ones listed above that concern the check, the protocol, as-of times, the newest check deciding, the gate, the database's trigger, RLS on attestations, the export, and the try's freshness rule and its count of proposals without facts; plus the differential test against real executions, with the reference checker answering, so the try and an execution give the same reasons with facts in play; and the model test, with a check step and attempts to write an attestation as the agent, a person and another tenant.
+
+**As built.** Step 1 is built as set out here, with these choices the note left open or that the building settled:
+- The modules: `modules/facts` keeps the checks and runs them; the gate is in `modules/proposals` (`factsReason`, beside `executionGate`), the comparison of pairs in `modules/mandates` (`Disagreeing`), and both sides of the signatures in `sign` (`SignCheck`, `VerifyCheck`, `ReadCheck`, `SignFacts`, `VerifyFacts`).
+- A check's signature header is `check-v1 kid=<key id> sig=<base64>`, so it is told from a delivery's `v2` at a glance as well as by its prefix.
+- A failure code beside those listed: `bad_answer`, for a status other than 200, a body that is not a JSON object, a key that reads two ways, one not of the contract, or a value the database would not keep (a NUL, a number over 1000 digits, a string jsonb refuses). A 5xx, 408, 425 or 429 is `unreachable` and tried again. `t` unequal to `checkedAt` is `bad_signature`.
+- The agent and the reviewer read *checking* only while a check may still be under way: the action's `check_within` from the proposal, and a minute for the queue. After that, a proposal with no check completed reads as failed.
+- Every check, an unreachable one included, writes `proposal.checked` to the log: its outcome or failure, and for facts that verified their digest, key, time and source, never their values or a refusal's reason. The agent's history shows it.
+- The database cannot compute the canonical digest of a payload, so it holds instead that a waiting proposal's payload is the one proposed (an edit comes only with a person's approval), and the service holds that a check's `payload_sha256` is that payload's digest.
+- The agent's state is `checking`, `attested` or `failed`; a checker's refusal reads as `failed`, since its reason is for people.
+- The try judges a proposal a mandate allowed on the check its basis cited, and any other on its first completed check, which is the one a queued execution follows; a host that checks again before executing, or an execution after the facts went stale, can differ, as design-trying.md says.
+- The try's answer counts `WithoutFacts` (left with `facts_missing`), `FactsKeyRemoved` (judged on facts whose key was removed since), and `AsOfJudged` and `AsOfAllowed` (judged on facts as of a time the agent chose), in the API, `pgmandate try` and the web app.
+- The reference checker answers for several actions, each under its own audience, since one checker usually stands beside one system with several actions.
+- The action form in the web app has a section for facts, and the inbox shows the facts beside the payload, with each disagreeing pair as the claim against the fact. *Check again* is step 3.
+- With no queue, `Kernel.CheckFacts` makes one attempt and ends the check; the host calls it again for another.
+
+**Answered by the pre-pilot:** a checker over the copy of the data the agent already reads (an analytics store fed by the system's events) can answer every fact the candidate mandates decide on, as of each case's cutoff, by filtering on event time. The system of record cannot answer as of a month-old cutoff, since it keeps old versions for hours to days. So replays need `asOf` and read a copy (`source: replica`), and a live checker reads the system of record at now. A checker over the copy checks the agent's reading and arithmetic, not the data, which is what the accuracy figure measures. The pre-pilot can stand one up in about a day once this contract is fixed. Nothing in the scope changes.
+
+### Later steps
+
+2. **Conditions over facts,** in both evaluators and their tests, with `facts_only`, `claim_fields` and `facts_from_record`. Mandates on actions that carry only ids get something to read.
+3. **The reviewer's side:** *Check again*, and claims and facts side by side.
+4. **The receiver's side:** the delivery carrying the facts, `facts_changed`, the result per fact, and the kit's check handler with the conformance test (roadmap item 6).
+5. **`Attest`** for an embedded host.
 
 ## Open, for review
 

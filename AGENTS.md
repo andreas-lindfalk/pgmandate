@@ -37,12 +37,14 @@ Go (library plus one binary), Postgres 18 with RLS, River for jobs in Postgres, 
 kernel.go, execute.go   The kernel: actions (data and builtin), the MCP handler, the execution path.
                         At the root so an embedded host writes pgmandate.New.
 sign/                   Signing and verification of deliveries. At the root: the one package receivers import.
-modules/<module>/       The domain: tenants, agents, actions, mandates, proposals, deliveries, notifications, auth.
-                        Each has internal/repo (sqlc) and, except auth, its own tests with a
-                        test_base_test.go. auth is tested through api/.
+modules/<module>/       The domain: tenants, agents, actions, mandates, proposals, deliveries, facts, notifications, auth.
+                        Each has internal/repo (sqlc) and, except auth and facts, its own tests with a
+                        test_base_test.go. auth is tested through api/; facts through the kernel's suites
+                        (facts_test.go, facts_jobs_test.go) and its own unit tests.
 pkg/                    Shared packages without domain logic: actor (request scope), authlimit (failed sign-ins per address), db (pools, scoped
-                        transactions, migrations), events (the hash chain), fault (coded errors),
-                        injection, jobs (River), testkit (Postgres for tests), version (the release a binary reports)
+                        transactions, migrations), egress (the guarded HTTP client for receivers and checkers), events (the hash chain),
+                        fault (coded errors), injection, jobs (River), jsonkeys (keys that read one way), testkit (Postgres for tests),
+                        version (the release a binary reports)
 schema/                 The migrations, one set for all modules (NNNN_name.up.sql / .down.sql)
 api/                    The Connect handlers for people
 modules/agentapi/       The agent contract (mandate.agent.v1), served as JSON over HTTP; the one place for
@@ -54,9 +56,10 @@ internal/testfix/       The shared fixture of the integration tests
 examples/helpdesk/      An embedded host: a ticket table guarded by mandate.may_write_for and builtin actions
 examples/webhook/       A reference receiver of deliveries (contract v2): signature, audience, once, deadline, explicit answer
 examples/refunds/       A receiver that checks each claim in the payload against its own records
+examples/checker/       A reference checker: verifies a check, reads the facts with a function the adopter writes, signs them
 cmd/pgmandate/          The service binary and the operator's command line, with the demo
 deploy/                 Compose and Dockerfile; quickstart/ is the Docker-only quickstart and its smoke test
-docs/                   agents.md (connecting an agent), receivers.md (writing a receiver), running.md (running it, the settings, releasing),
+docs/                   agents.md (connecting an agent), receivers.md (writing a receiver and a checker), running.md (running it, the settings, releasing),
                         scope.md (canonical), landscape.md, design.md, design-0.1.md, design-sign-in.md, design-quickstart.md, design-reviewing.md, design-trying.md, design-facts.md,
                         threat-model.md, privilege-attack.md, roadmap.md, decisions.md, feedback.md (feedback from use, point by point),
                         delivery-v2.schema.json (the delivery contract)

@@ -31,6 +31,13 @@ type MandateAction struct {
 	UpdatedAt         time.Time
 	RemovedAt         *time.Time
 	Fields            []byte
+	FactsSchema       []byte
+	CheckUrl          *string
+	CheckAudience     *string
+	FactKeys          []byte
+	FactPairs         []byte
+	FactsValidFor     pgtype.Interval
+	CheckWithin       pgtype.Interval
 }
 
 type MandateAgent struct {
@@ -58,6 +65,28 @@ type MandateAgentToken struct {
 	ExpiresAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
+}
+
+type MandateAttestation struct {
+	Id            uuid.UUID
+	TenantId      uuid.UUID
+	ProposalId    uuid.UUID
+	Seq           int64
+	CheckId       uuid.UUID
+	PayloadSha256 string
+	AsOf          *time.Time
+	Source        *string
+	RequestedAt   time.Time
+	AnsweredAt    time.Time
+	CheckedAt     *time.Time
+	Outcome       string
+	Failure       *string
+	Refusal       []byte
+	Facts         []byte
+	FactsSha256   *string
+	KeyId         *string
+	SignedBody    []byte
+	Signature     *string
 }
 
 type MandateDelivery struct {
@@ -170,6 +199,7 @@ type MandateProposal struct {
 	CreatedAt       time.Time
 	Kind            string
 	NoActionReason  *string
+	AsOf            *time.Time
 }
 
 type MandateSession struct {
