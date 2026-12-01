@@ -64,19 +64,23 @@ type Plan struct {
 const (
 	varPayload = "payload"
 	varAction  = "action"
+	// varFacts is the root of the facts a checker attests
+	// (docs/design-facts.md, step 2).
+	varFacts = "facts"
 )
 
 var conditionEnv = sync.OnceValues(func() (*cel.Env, error) {
 	return cel.NewEnv(
 		cel.Variable(varPayload, cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable(varFacts, cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable(varAction, cel.StringType),
 		cel.ParserRecursionLimit(32),
 		cel.ParserExpressionSizeLimit(maxConditionLength),
 	)
 })
 
-const conditionHelp = "A condition compares payload fields or the action with literal values (== != < <= > >= and in [...]), " +
-	"combines comparisons with && || and !, and tests a field with has(payload.field)."
+const conditionHelp = "A condition compares payload fields, facts a checker attests (facts.field) or the action with literal values (== != < <= > >= and in [...]), " +
+	"combines comparisons with && || and !, and tests a field with has(payload.field) or has(facts.field)."
 
 // CompileCondition parses and checks a condition and returns its plan. The
 // error is an InvalidArgument that says what is wrong and where.
@@ -167,8 +171,8 @@ func (c *compiler) condition(e celast.Expr) (Plan, error) {
 			if err != nil {
 				return Plan{}, err
 			}
-			if path[0] != varPayload {
-				return Plan{}, c.unsupported(e, "has() on anything but a payload field")
+			if path[0] != varPayload && path[0] != varFacts {
+				return Plan{}, c.unsupported(e, "has() on anything but a payload field or a fact")
 			}
 			path = append(path, sel.FieldName())
 			if err := checkPath(path); err != nil {
@@ -281,10 +285,12 @@ func (c *compiler) path(e celast.Expr) ([]string, error) {
 	switch {
 	case path[0] == varAction && len(path) > 1:
 		return nil, c.unsupported(e, "a field of the action")
-	case path[0] != varAction && path[0] != varPayload:
+	case path[0] != varAction && path[0] != varPayload && path[0] != varFacts:
 		return nil, c.unsupported(e, "the name "+path[0])
 	case path[0] == varPayload && len(path) == 1:
 		return nil, c.unsupported(e, "the payload as a whole")
+	case path[0] == varFacts && len(path) == 1:
+		return nil, c.unsupported(e, "the facts as a whole")
 	}
 	return path, checkPath(path)
 }
@@ -392,26 +398,72 @@ func (c *compiler) literal(e celast.Expr) (json.RawMessage, string, error) {
 	return nil, "", c.unsupported(e, "a value that is not a literal")
 }
 
-// Holds evaluates the plan on a proposal's action and payload. Only a
-// condition that is true holds: false and unknown do not.
+// Holds evaluates the plan on a proposal's action and payload, with no
+// facts. Only a condition that is true holds: false and unknown do not.
 func (p Plan) Holds(action string, payload json.RawMessage) bool {
-	value, known := p.Evaluate(action, payload)
+	return p.HoldsWith(action, payload, nil)
+}
+
+// HoldsWith evaluates the plan on the action, the payload and the facts a
+// checker attested, nil for none: then every term over facts is unknown.
+func (p Plan) HoldsWith(action string, payload, facts json.RawMessage) bool {
+	value, known := p.EvaluateWith(action, payload, facts)
 	return known && value
 }
 
-// Evaluate is the three-valued evaluation that mandate.condition_holds in
-// the database mirrors: known is false where the database returns NULL.
+// Evaluate is EvaluateWith with no facts.
 func (p Plan) Evaluate(action string, payload json.RawMessage) (value, known bool) {
-	doc, ok := decodeJson(payload)
+	return p.EvaluateWith(action, payload, nil)
+}
+
+// EvaluateWith is the three-valued evaluation that mandate.condition_holds
+// in the database mirrors: known is false where the database returns
+// NULL. Facts nil means none.
+func (p Plan) EvaluateWith(action string, payload, facts json.RawMessage) (value, known bool) {
+	d, ok := newSubject(action, payload, facts)
 	if !ok {
 		return false, false
 	}
-	return p.eval(action, doc)
+	return p.eval(d)
+}
+
+// subject is what a plan is evaluated on: the action, the payload, and the
+// facts, when there are any.
+type subject struct {
+	action   string
+	payload  any
+	facts    any
+	hasFacts bool
+}
+
+func newSubject(action string, payload, facts json.RawMessage) (subject, bool) {
+	doc, ok := decodeJson(payload)
+	if !ok {
+		return subject{}, false
+	}
+	d := subject{action: action, payload: doc}
+	if len(facts) > 0 {
+		// Facts that cannot be read are none: every term over them is
+		// unknown, and the payload's terms are evaluated as they are.
+		d.facts, d.hasFacts = decodeJson(facts)
+	}
+	return d, true
+}
+
+// root is the value a path starts from: the payload or the facts.
+func (d subject) root(name string) (any, bool) {
+	switch name {
+	case varPayload:
+		return d.payload, true
+	case varFacts:
+		return d.facts, d.hasFacts
+	}
+	return nil, false
 }
 
 // eval is the three-valued evaluation: known is false when the plan cannot
 // say (a missing field, a type that does not match), as NULL in SQL.
-func (p Plan) eval(action string, payload any) (value, known bool) {
+func (p Plan) eval(d subject) (value, known bool) {
 	switch p.Op {
 	case "and", "or":
 		if len(p.Args) == 0 {
@@ -421,7 +473,7 @@ func (p Plan) eval(action string, payload any) (value, known bool) {
 		decisive := p.Op == "or"
 		unknown := false
 		for _, arg := range p.Args {
-			v, k := arg.eval(action, payload)
+			v, k := arg.eval(d)
 			if !k {
 				unknown = true
 			} else if v == decisive {
@@ -436,10 +488,10 @@ func (p Plan) eval(action string, payload any) (value, known bool) {
 		if len(p.Args) != 1 {
 			return false, false
 		}
-		v, k := p.Args[0].eval(action, payload)
+		v, k := p.Args[0].eval(d)
 		return !v, k
 	case "==", "!=", "<", "<=", ">", ">=":
-		left, found := lookup(p.Path, action, payload)
+		left, found := d.lookup(p.Path)
 		right, ok := decodeJson(p.Value)
 		if !found || !ok {
 			return false, false
@@ -463,7 +515,7 @@ func (p Plan) eval(action string, payload any) (value, known bool) {
 			return cmp >= 0, true
 		}
 	case "in":
-		left, found := lookup(p.Path, action, payload)
+		left, found := d.lookup(p.Path)
 		if !found || len(p.Values) == 0 {
 			return false, false
 		}
@@ -485,13 +537,13 @@ func (p Plan) eval(action string, payload any) (value, known bool) {
 		}
 		return match, true
 	case "has":
-		if len(p.Path) < 2 || p.Path[0] != varPayload {
+		if len(p.Path) < 2 || (p.Path[0] != varPayload && p.Path[0] != varFacts) {
 			return false, false
 		}
-		// The parent of a top level field is the payload itself.
-		parent, found := payload, true
+		// The parent of a top level field is the payload, or the facts.
+		parent, found := d.root(p.Path[0])
 		if len(p.Path) > 2 {
-			parent, found = lookup(p.Path[:len(p.Path)-1], action, payload)
+			parent, found = d.lookup(p.Path[:len(p.Path)-1])
 		}
 		object, isObject := parent.(map[string]any)
 		if !found || !isObject {
@@ -503,16 +555,19 @@ func (p Plan) eval(action string, payload any) (value, known bool) {
 	return false, false
 }
 
-// lookup finds the value a path names. Every step below the payload must
-// be an object: a key is never read as an array index.
-func lookup(path []string, action string, payload any) (any, bool) {
-	switch {
-	case len(path) == 1 && path[0] == varAction:
-		return action, true
-	case len(path) < 2 || path[0] != varPayload:
+// lookup finds the value a path names. Every step below the payload or
+// the facts must be an object: a key is never read as an array index.
+func (d subject) lookup(path []string) (any, bool) {
+	if len(path) == 1 && path[0] == varAction {
+		return d.action, true
+	}
+	if len(path) < 2 {
 		return nil, false
 	}
-	current := payload
+	current, ok := d.root(path[0])
+	if !ok {
+		return nil, false
+	}
 	for _, key := range path[1:] {
 		object, ok := current.(map[string]any)
 		if !ok {
@@ -694,6 +749,21 @@ func compareInts[T int | int64](a, b T) int {
 // (references, combinations, additional properties) are taken to allow
 // anything.
 func (p Plan) CheckAgainstSchemas(patterns []string, schemas []json.RawMessage) error {
+	return p.CheckAgainstSchemasWithFacts(patterns, schemas, nil)
+}
+
+// CheckAgainstSchemasWithFacts is CheckAgainstSchemas, with each facts.*
+// field held to the facts schemas of the actions the mandate covers, as a
+// payload field is to their payload schemas: declared by at least one, and
+// of the literal's type. A condition over facts where no action it covers
+// declares facts is refused.
+func (p Plan) CheckAgainstSchemasWithFacts(patterns []string, schemas, factsSchemas []json.RawMessage) error {
+	var factsDecoded []any
+	for _, raw := range factsSchemas {
+		if v, ok := decodeJson(raw); ok {
+			factsDecoded = append(factsDecoded, v)
+		}
+	}
 	checkPayload := len(schemas) > 0
 	var decoded []any
 	for _, raw := range schemas {
@@ -720,7 +790,13 @@ func (p Plan) CheckAgainstSchemas(patterns []string, schemas []json.RawMessage) 
 			}
 			return nil
 		}
-		if !checkPayload {
+		against := decoded
+		if leaf.Path[0] == varFacts {
+			if len(factsDecoded) == 0 {
+				return conditionError("the condition names %s, but no action the mandate covers declares facts a checker attests", strings.Join(leaf.Path, "."))
+			}
+			against = factsDecoded
+		} else if !checkPayload {
 			return nil
 		}
 		field := strings.Join(leaf.Path, ".")
@@ -734,7 +810,7 @@ func (p Plan) CheckAgainstSchemas(patterns []string, schemas []json.RawMessage) 
 			literalKind = jsonKind(v)
 		}
 		declared, typed := false, false
-		for _, schema := range decoded {
+		for _, schema := range against {
 			kinds, found := declaredTypes(schema, leaf.Path[1:])
 			if !found {
 				continue
@@ -745,6 +821,8 @@ func (p Plan) CheckAgainstSchemas(patterns []string, schemas []json.RawMessage) 
 			}
 		}
 		switch {
+		case !declared && leaf.Path[0] == varFacts:
+			return conditionError("the condition names %s, which no action the mandate covers declares in its facts schema", field)
 		case !declared:
 			return conditionError("the condition names %s, which no action the mandate covers declares in its schema", field)
 		case !typed:
@@ -752,6 +830,36 @@ func (p Plan) CheckAgainstSchemas(patterns []string, schemas []json.RawMessage) 
 		}
 		return nil
 	})
+}
+
+// PayloadPaths lists the payload fields the plan reads, each as its keys
+// below the payload, in the order first read.
+func (p Plan) PayloadPaths() [][]string {
+	var out [][]string
+	seen := map[string]bool{}
+	_ = p.walk(false, func(leaf Plan, _ bool) error {
+		if len(leaf.Path) > 1 && leaf.Path[0] == varPayload {
+			key, _ := json.Marshal(leaf.Path[1:])
+			if !seen[string(key)] {
+				seen[string(key)] = true
+				out = append(out, leaf.Path[1:])
+			}
+		}
+		return nil
+	})
+	return out
+}
+
+// ReadsOnly says whether every payload field the plan reads is one of the
+// claim fields, dotted paths as a field's path is written. The database's
+// mandate.plan_reads_only is the same.
+func (p Plan) ReadsOnly(claimFields []string) bool {
+	for _, path := range p.PayloadPaths() {
+		if !slices.ContainsFunc(claimFields, func(c string) bool { return slices.Equal(strings.Split(c, "."), path) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // walk calls leaf for every comparison, in and has in the plan, with
@@ -833,19 +941,27 @@ func schemaKinds(declared []any) []string {
 // that stand in the way and what the payload has instead, such as
 // "payload.amount <= 500 (payload.amount is 750)". Empty when it holds.
 func (p Plan) Unmet(action string, payload json.RawMessage) []string {
-	doc, ok := decodeJson(payload)
+	return p.UnmetWith(action, payload, nil, true)
+}
+
+// UnmetWith is Unmet over the facts too. With showFacts false, as for an
+// agent, a term over facts is named as the condition writes it, never with
+// the value the system holds: told it, an agent could learn records it
+// may not read by trying claims.
+func (p Plan) UnmetWith(action string, payload, facts json.RawMessage, showFacts bool) []string {
+	d, ok := newSubject(action, payload, facts)
 	if !ok {
 		return []string{"the payload is not JSON"}
 	}
-	return p.unmet(action, doc, false)
+	return p.unmet(d, false, showFacts)
 }
 
 // unmet walks into what is not satisfied. Under a not, satisfied means
 // false, and De Morgan makes the same walk right: an and that must be false
 // fails through every part that is true, as an or that must be true fails
 // through every part that is not.
-func (p Plan) unmet(action string, payload any, negated bool) []string {
-	value, known := p.eval(action, payload)
+func (p Plan) unmet(d subject, negated, showFacts bool) []string {
+	value, known := p.eval(d)
 	if known && value != negated {
 		return nil
 	}
@@ -853,19 +969,19 @@ func (p Plan) unmet(action string, payload any, negated bool) []string {
 	case "and", "or":
 		var out []string
 		for _, arg := range p.Args {
-			out = append(out, arg.unmet(action, payload, negated)...)
+			out = append(out, arg.unmet(d, negated, showFacts)...)
 		}
 		return out
 	case "not":
 		if len(p.Args) == 1 {
-			return p.Args[0].unmet(action, payload, !negated)
+			return p.Args[0].unmet(d, !negated, showFacts)
 		}
 	}
-	return []string{p.describe(action, payload, negated)}
+	return []string{p.describe(d, negated, showFacts)}
 }
 
 // describe writes a comparison back as text, with the value it found.
-func (p Plan) describe(action string, payload any, negated bool) string {
+func (p Plan) describe(d subject, negated, showFacts bool) string {
 	field := pathText(p.Path)
 	var text string
 	switch p.Op {
@@ -885,20 +1001,28 @@ func (p Plan) describe(action string, payload any, negated bool) string {
 	if negated {
 		text = "!(" + text + ")"
 	}
+	if len(p.Path) > 0 && p.Path[0] == varFacts {
+		switch {
+		case !d.hasFacts:
+			return text + " (no facts were attested)"
+		case !showFacts:
+			return text + " (a fact the system holds does not meet it)"
+		}
+	}
 	if p.Op == "has" {
 		if len(p.Path) < 2 {
 			return text
 		}
-		parent, found := payload, true
+		parent, found := d.root(p.Path[0])
 		if len(p.Path) > 2 {
-			parent, found = lookup(p.Path[:len(p.Path)-1], action, payload)
+			parent, found = d.lookup(p.Path[:len(p.Path)-1])
 		}
 		if _, isObject := parent.(map[string]any); !found || !isObject {
 			return text + " (" + pathText(p.Path[:len(p.Path)-1]) + " is not an object)"
 		}
 		return text
 	}
-	value, found := lookup(p.Path, action, payload)
+	value, found := d.lookup(p.Path)
 	if !found {
 		return text + " (" + field + " is missing)"
 	}

@@ -34,6 +34,10 @@ const (
 	SkipFactsStale      = proposals.SkipFactsStale
 	SkipFactsKeyRemoved = proposals.SkipFactsKeyRemoved
 	SkipFactsMismatch   = proposals.SkipFactsMismatch
+	// SkipFactsNotFromRecord and SkipConditionReadsClaims are step 2's
+	// (docs/design-facts.md).
+	SkipFactsNotFromRecord   = proposals.SkipFactsNotFromRecord
+	SkipConditionReadsClaims = proposals.SkipConditionReadsClaims
 	// SkipActionRemoved is not written to the chain; it is the reason the
 	// API gives for a pending proposal whose action is no longer registered.
 	SkipActionRemoved = proposals.SkipActionRemoved
@@ -95,9 +99,9 @@ func (k *Kernel) ExecuteProposal(ctx context.Context, tenantId, proposalId uuid.
 }
 
 // basisFor asks the mandates, inside the execution transaction, whether one
-// allows the proposal now.
-func (k *Kernel) basisFor(ctx context.Context, tx pgx.Tx, proposal Proposal) (ExecutionBasis, string, error) {
-	resolution, err := k.Mandates.Resolve(ctx, tx, proposal.AgentId, proposal.Action, proposal.Risk, proposal.Payload)
+// allows the proposal now, over its payload and the facts the gate judged.
+func (k *Kernel) basisFor(ctx context.Context, tx pgx.Tx, proposal Proposal, subject mandates.Subject) (ExecutionBasis, string, error) {
+	resolution, err := k.Mandates.ResolveFor(ctx, tx, proposal.AgentId, subject)
 	if err != nil {
 		return ExecutionBasis{}, "", err
 	}

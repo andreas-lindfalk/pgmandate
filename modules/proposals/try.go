@@ -17,6 +17,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
 // TryInput is a draft mandate, already checked as a grant is, and the
@@ -68,6 +69,10 @@ type TriedProposal struct {
 	// FactsAsOf says it was judged on facts as of a time the agent chose,
 	// for a replay.
 	FactsAsOf bool
+	// FactsFromReplica says it is a dry run of an action that requires facts
+	// from the system of record, judged on a replica's facts: a live
+	// proposal on them would have waited with facts_not_from_record.
+	FactsFromReplica bool
 }
 
 // TryCounts counts proposals by the person's verdict.
@@ -133,6 +138,10 @@ type TryResult struct {
 	// agent chose, and AsOfAllowed those of them allowed: the figures rest
 	// on that time being the case's own.
 	AsOfJudged, AsOfAllowed int64
+	// ReplicaJudged counts the dry runs of actions that require facts from
+	// the system of record judged on a replica's facts, and ReplicaAllowed
+	// those of them allowed: live, they would have waited.
+	ReplicaJudged, ReplicaAllowed int64
 }
 
 // tryPageSize is how many proposals a try reads at a time.
@@ -203,6 +212,12 @@ func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 			result.AsOfJudged++
 			if tried.Allowed {
 				result.AsOfAllowed++
+			}
+		}
+		if tried.FactsFromReplica {
+			result.ReplicaJudged++
+			if tried.Allowed {
+				result.ReplicaAllowed++
 			}
 		}
 		if tried.Allowed {
@@ -320,7 +335,7 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 				if row.FirstCheckOutcome != "" {
 					check = &facts.Check{
 						Outcome: row.FirstCheckOutcome, Facts: row.FirstCheckFacts, KeyId: deref(row.FirstCheckKeyId),
-						PayloadSha256: row.FirstCheckPayloadSha256, AsOf: row.FirstCheckAsOf,
+						PayloadSha256: row.FirstCheckPayloadSha256, AsOf: row.FirstCheckAsOf, Source: row.FirstCheckSource,
 					}
 				}
 				// The order of an execution: the gate, the facts, then the
@@ -331,6 +346,7 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 					reason = factsReason(seen.action, proposal, factsSeen{check: check, forTry: true})
 					tried.FactsKeyRemoved = reason != SkipFactsMissing && !slices.Contains(seen.action.Facts.KeyIds, check.KeyId)
 					tried.FactsAsOf = reason != SkipFactsMissing && check.AsOf != nil
+					tried.FactsFromReplica = reason != SkipFactsMissing && proposal.DryRun && seen.action.Facts.FromRecord && check.Source != sign.SourceSystemOfRecord
 				}
 				switch {
 				case reason != "":

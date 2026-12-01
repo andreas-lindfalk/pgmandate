@@ -24,7 +24,7 @@ Every step is a row in pgmandate's own Postgres. Your systems can run on any dat
 
 ![Below, the agent proposes over MCP; above, the receiver gets the ticket as a signed webhook. The refund waits for a person, and nothing arrives.](docs/terminal.gif)
 
-> **Status: early (0.1.5, Apache-2.0).** It runs, and it is tested against a real Postgres, including the rules with the service bypassed. It has no production users and no external security review. From 0.1.0 a database is upgraded, never reset; before 1.0 the APIs may still change, and a contract whose meaning changes gets a new version. Read [the threat model](docs/threat-model.md) before relying on it.
+> **Status: early (0.2.0, Apache-2.0).** It runs, and it is tested against a real Postgres, including the rules with the service bypassed. It has no production users and no external security review. From 0.1.0 a database is upgraded, never reset; before 1.0 the APIs may still change, and a contract whose meaning changes gets a new version. Read [the threat model](docs/threat-model.md) before relying on it.
 
 ## How it works
 
@@ -32,10 +32,11 @@ Every step is a row in pgmandate's own Postgres. Your systems can run on any dat
 - **An action** is something an agent may ask to have done, such as `refunds.issue`. An owner defines it: a payload schema, a **risk** (low, medium or high), how long a proposal for it may wait, and where it is delivered.
 - **A proposal** is one request by an agent: the action, the payload, and its *justification*: why, what it looked at, and which model it is. The justification is kept as written and shown to the person deciding as the agent's claim, never as a fact.
 - **A decision** comes from a person in the inbox, or from a mandate. If nobody decides in time, the proposal **expires**: nothing is done, and the agent is told.
-- **A mandate** is a person's standing permission for an agent. It names actions, up to a risk (high is never delegated), a **budget** of executions per month, a **policy reference** (the section of your own policy it rests on, recorded with every decision it allows), an end date, and optionally a **condition** on the payload in CEL, such as `payload.amount <= 200`. It is one row, and every decision it allows cites it. Before granting one, a person can try it against the proposals already made: what it would have allowed, and what people decided.
+- **A mandate** is a person's standing permission for an agent. It names actions, up to a risk (high is never delegated), a **budget** of executions per month, a **policy reference** (the section of your own policy it rests on, recorded with every decision it allows), an end date, and optionally a **condition** in CEL, on the payload or on the facts, such as `facts.amount_paid <= 200`. It is one row, and every decision it allows cites it. Before granting one, a person can try it against the proposals already made: what it would have allowed, and what people decided.
+- **Facts** are what your system holds, not what the agent wrote. An action may name a **checker**: a read-only service next to your system that pgmandate asks about every proposal before any mandate decides. It answers with facts it signs, such as the amount an order paid. A claim in the payload that disagrees with a fact waits for a person, and a condition can read the facts themselves, so a rule decides on your records. A dry run that replays past cases asks for the facts as of each case's time.
 - **A delivery** sends a decided proposal, signed with the server's Ed25519 key and addressed to the action's *audience*, to the action's **receiver**: a small service next to your system that holds the credential, checks the facts in the payload against its own records, and does the write. Its answer, *done*, *refused* or *unknown*, goes back to the agent.
 - **The log** records every proposal, decision, delivery and refusal, in a chain of hashes that can be checked without the server.
-- **A dry run** is how a team starts: a new agent keeps its own credential and proposes what it is about to do, and pgmandate records what a mandate would have allowed and what a person would have been asked, without carrying anything out.
+- **A dry run** is how a team starts: a new agent keeps its own credential and proposes what it is about to do, and pgmandate records what a mandate would have allowed and what a person would have been asked, without carrying anything out. The agent also records the cases where it looked and proposed nothing, and people say what they would have done with each, so the record can be measured.
 
 Agents connect over MCP or as JSON over HTTP; people use the web UI or its API. It is one binary and one Postgres, on your machine, in your cloud or on-premise. The binary is published as a container image, `ghcr.io/andreas-lindfalk/pgmandate`, for amd64 and arm64, with the web app inside. A Go service can also embed it in its own process and database. [docs/design.md](docs/design.md) shows how the parts fit.
 
@@ -65,9 +66,9 @@ Which form fits:
 
 **Why Postgres, and not MySQL, Spanner or SQLite.** The second gate is built from features that Postgres has together and the others lack:
 
-- **Row level security.** Ten policies keep each tenant's rows apart from the server's own role, not only in its queries. MySQL and SQLite have no row level security.
-- **Triggers that can refuse.** Twenty-four triggers in PL/pgSQL check each proposal, decision, mandate and log entry, and refuse with their own message. They read who is acting from a scope the transaction declares with `set_config`, which lasts for that transaction and no longer. Spanner has no triggers.
-- **The payload rule, in the database.** A mandate's condition is kept as a plan in `jsonb`. Postgres checks the plan when the mandate is granted, and evaluates it on the payload actually executed.
+- **Row level security.** Thirteen policies keep each tenant's rows apart from the server's own role, not only in its queries. MySQL and SQLite have no row level security.
+- **Triggers that can refuse.** Thirty-six triggers in PL/pgSQL check each proposal, decision, mandate, check of facts and log entry, and refuse with their own message. They read who is acting from a scope the transaction declares with `set_config`, which lasts for that transaction and no longer. Spanner has no triggers.
+- **The rule, in the database.** A mandate's condition is kept as a plan in `jsonb`. Postgres checks the plan when the mandate is granted, and evaluates it on the payload actually executed and the facts the decision cites.
 - **The job queue in the same transaction.** Deliveries are jobs in [River](https://riverqueue.com), a queue built on Postgres, so a delivery's job commits with its decision or not at all.
 - **It runs everywhere.** Every cloud offers it managed, setup needs no superuser, and it runs on-premise and in a test container, with no licence to buy.
 
@@ -80,7 +81,8 @@ It protects against mistakes: a bug in the service, an agent proposing outside i
 - **A compromised server.** The database trusts the scope each transaction declares (tenant, actor, the proposal being executed). Whoever can run their own SQL as the server's role can declare any scope.
 - **Whoever holds the signing key.** It can make any receiver act. It is kept out of the database, in your secret store.
 - **The database owner,** who can change the rules and rebuild the log. Keep the log's head somewhere else and check it with `pgmandate verify -head`, and run the server without the owner's credentials, as [docs/running.md](docs/running.md#running-it) describes.
-- **An agent that still has its credentials,** or one whose claims nobody checks. A condition decides on what the agent wrote; only the receiver can check it against the truth.
+- **An agent that still has its credentials,** or one whose claims nobody checks. A condition over the payload decides on what the agent wrote; a checker's facts, and the receiver when it writes, check it against your records.
+- **A checker that is wrong, or whose key is taken.** Facts are what the checker's records say, signed by a key the action's owner set. Its key is as sensitive as the receiver's credential.
 
 [docs/threat-model.md](docs/threat-model.md) lists what holds, where, and the known gaps.
 
@@ -93,6 +95,7 @@ What it asks of you:
 - **One Postgres, for pgmandate.** Managed is fine. Your own systems stay on whatever database they use ([Your stack](#your-stack)).
 - **Take the agent's credentials away.** pgmandate means something only when the agent has no other way to act. That is an organisational change, not an install, and the dry run is how to get there.
 - **A receiver per system.** It verifies the signature, does nothing twice, checks the facts and writes. [examples/refunds](examples/refunds) does this in about a hundred lines of Go, comments aside.
+- **A checker, for rules that decide on facts.** Optional, read-only, and it can stand beside the system before any receiver writes. [examples/checker](examples/checker) does the protocol; you write the function that reads your records.
 - **Ids, not personal data, in payloads.** Payloads are kept for the life of the tenant and cannot yet be erased one by one, so refunds, cancellations and other actions on ids make the best first pilot.
 - **Budgets count executions, not amounts.** A condition limits each proposal, so a mandate that limits an amount needs a budget that bounds the sum. A budget in money is on the roadmap.
 - **It fails closed.** When pgmandate is down, governed changes stop; plan a manual path.
@@ -178,6 +181,29 @@ http.ListenAndServe(":8586", receiver)
 
 Any language works: the contract is plain HTTPS, JSON and Ed25519, with a JSON Schema and a known answer to test against. [docs/receivers.md](docs/receivers.md) is the contract, step by step.
 
+## Add a checker
+
+A checker lets a mandate decide on what your system holds. Give the action a facts schema, the checker's address and its public key, and pair the claims that must match (`pgmandate action define … -facts-schema '{…}' -check-url https://… -fact-keys <key> -fact-pairs amount=amount_paid`, or the action form in the UI). In Go, [examples/checker](examples/checker) verifies each check and signs the answer; what you write is the read:
+
+```go
+c, err := checker.New(checker.Config{
+	Audiences: map[string]string{"orders.refund": audience}, // what defining the action printed
+	TenantId:  tenantId,
+	Keys:      keys,   // pgmandate's published keys, as for a receiver
+	Signer:    signer, // the checker's own key; its public half is set on the action
+	Source:    sign.SourceSystemOfRecord,
+	Facts: func(ctx context.Context, check sign.Check) (any, any, error) {
+		order, ok := shop.Order(orderIdIn(check.Payload)) // read only, never write
+		if !ok {
+			return nil, map[string]any{"code": "no_such_order"}, nil // a refusal: a person decides
+		}
+		return map[string]any{"amount_paid": order.Paid, "order_age_days": order.AgeDays()}, nil, nil
+	},
+})
+```
+
+A mandate can then say `facts.amount_paid <= 50 && facts.order_age_days <= 30`, and an action can be held to facts only. [docs/receivers.md](docs/receivers.md#writing-a-checker) has the contract and what to make a fact.
+
 ## Why not an API key and an approval step?
 
 That works for one agent in one framework, but the agent still holds a key it could use without asking. Others close part of the gap:
@@ -185,18 +211,19 @@ That works for one agent in one framework, but the agent still holds a key it co
 - **Governance libraries** such as Microsoft's Agent Governance Toolkit run policies, budgets and approvals inside the agent's own process.
 - **Credential brokers** such as Auth0's Token Vault keep the key away from the agent.
 
-A mandate is a different kind of permission: one row a named person granted, cited by every decision it allows, on a database the agent cannot reach, which enforces it again, conditions included. A condition that cannot be evaluated never allows. What pgmandate lacks is high availability and, today, a way in that needs no code. [docs/landscape.md](docs/landscape.md) sets out what others ship, as of November 2026.
+A mandate is a different kind of permission: one row a named person granted, cited by every decision it allows, on a database the agent cannot reach, which enforces it again, conditions included, and which can decide on facts your own system signs rather than on what the agent claims. A condition that cannot be evaluated never allows. What pgmandate lacks is high availability and, today, a way in that needs no code. [docs/landscape.md](docs/landscape.md) sets out what others ship, as of November 2026.
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/agents.md](docs/agents.md) | Connecting an agent, the contract, limits, the dry run, and doing it once |
-| [docs/receivers.md](docs/receivers.md) | Writing a receiver: the delivery contract, step by step |
+| [docs/receivers.md](docs/receivers.md) | Writing a receiver, the delivery contract step by step, and writing a checker |
 | [docs/running.md](docs/running.md) | The demo step by step, your own tenant from the command line, running it for real, the settings, managed Postgres, releasing |
-| [examples/](examples/README.md) | A reference receiver, a refunds receiver that checks the agent's claims, and a Go service that embeds pgmandate |
+| [examples/](examples/README.md) | A reference receiver, a refunds receiver that checks the agent's claims, a reference checker, and a Go service that embeds pgmandate |
 | [docs/scope.md](docs/scope.md) | The canonical description: what it is and is not, [the terms](docs/scope.md#the-terms), the rules on the payload, where it fits, and [piloting it](docs/scope.md#piloting-it) |
 | [docs/design.md](docs/design.md) | How the parts fit |
+| [docs/design-facts.md](docs/design-facts.md) | Facts a system attests: the checker, pairs, and conditions over facts |
 | [docs/threat-model.md](docs/threat-model.md) | The rules, what holds them, and what does not |
 | [docs/roadmap.md](docs/roadmap.md) | What comes next |
 | [docs/feedback.md](docs/feedback.md) | Feedback from use, point by point, and what became of each |

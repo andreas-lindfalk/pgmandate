@@ -1384,10 +1384,13 @@ func (s *ApiSuite) Test_TheFactsAReviewerSees() {
 		Key: "test.low", Description: "refund", Risk: "low", MayExecute: true, Connector: "builtin",
 		SchemaJson: `{"type":"object","properties":{"amount":{"type":"number"}}}`, FactsSchemaJson: `{"type":"object"}`,
 		CheckUrl: checker.Server.URL, FactKeys: []string{checker.Public}, FactPairs: []*mandatev1.FactPair{{Claim: "amount", Fact: "amount_paid"}},
-		FactsValidSeconds: 600, CheckWithinSeconds: 60,
+		FactsValidSeconds: 600, CheckWithinSeconds: 60, FactsOnly: true, ClaimFields: []string{"category"}, FactsFromRecord: true,
 	})
 	s.Require().NoError(err)
 	a := defined.GetAction()
+	s.Require().True(a.GetFactsOnly())
+	s.Require().Equal([]string{"category"}, a.GetClaimFields())
+	s.Require().True(a.GetFactsFromRecord())
 	s.Require().NotEmpty(a.GetCheckAudience())
 	s.Require().Equal(checker.Signer.KeyId(), a.GetFactKeys()[0].GetKid())
 	s.Require().Equal("amount_paid", a.GetFactPairs()[0].GetFact())

@@ -1198,6 +1198,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	factKeysText := flags.String("fact-keys", "", "for action define: the checker's Ed25519 public keys, standard base64, comma separated; left out, they are kept")
 	factPairsText := flags.String("fact-pairs", "", "for action define: payload fields paired with facts, claim=fact, comma separated, such as amount=amount_paid; left out, they are kept")
 	factsValidFor := flags.Duration("facts-valid-for", 0, "for action define: how long facts hold for a mandate, 1m to 24h; left out, kept, or 15m")
+	factsOnly := flags.Bool("facts-only", false, "for action define: conditions of mandates covering it read facts, the action and -claim-fields only; left out, kept")
+	claimFieldsText := flags.String("claim-fields", "", "for action define: with -facts-only, the payload fields a condition may still read, comma separated; left out, kept")
+	factsFromRecord := flags.Bool("facts-from-record", false, "for action define: a live proposal is allowed only on facts from the system of record; left out, kept")
 	checkWithin := flags.Duration("check-within", 0, "for action define: how long a check may take, retries included, 15s to 1h and no longer than facts hold; left out, kept, or 5m")
 	dryRuns := flags.Bool("dry-runs", false, "for export: also the dry runs a mandate would have allowed or a person gave a verdict on")
 	allDryRuns := flags.Bool("all-dry-runs", false, "for export: every dry run, whatever became of it, with its verdict when it has one")
@@ -1241,6 +1244,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}}, {"all-dry-runs", []string{"export"}}, {"with-account", []string{"export"}},
 		{"facts-schema", []string{"action define"}}, {"facts-schema-file", []string{"action define"}}, {"check-url", []string{"action define"}}, {"fact-keys", []string{"action define"}},
 		{"fact-pairs", []string{"action define"}}, {"facts-valid-for", []string{"action define"}}, {"check-within", []string{"action define"}}, {"with-signatures", []string{"export"}},
+		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
 		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}},
@@ -1406,6 +1410,24 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		}
 		input.FactsSchema, input.CheckUrl, input.FactPairs = existing.FactsSchema, existing.CheckUrl, existing.FactPairs
 		input.FactsValidFor, input.CheckWithin = existing.FactsValidFor, existing.CheckWithin
+		input.FactsOnly, input.ClaimFields, input.FactsFromRecord = existing.FactsOnly, existing.ClaimFields, existing.FactsFromRecord
+		if given["facts-only"] {
+			input.FactsOnly = *factsOnly
+			if !*factsOnly && !given["claim-fields"] {
+				input.ClaimFields = nil
+			}
+		}
+		if given["claim-fields"] {
+			input.ClaimFields = nil
+			for _, c := range strings.Split(*claimFieldsText, ",") {
+				if c = strings.TrimSpace(c); c != "" {
+					input.ClaimFields = append(input.ClaimFields, c)
+				}
+			}
+		}
+		if given["facts-from-record"] {
+			input.FactsFromRecord = *factsFromRecord
+		}
 		for _, k := range existing.FactKeys {
 			input.FactKeys = append(input.FactKeys, k.Public)
 		}
@@ -1814,6 +1836,9 @@ func printTryFacts(out io.Writer, r proposals.TryResult) {
 	if r.AsOfJudged > 0 {
 		fmt.Fprintf(out, "judged on facts as of a time the agent chose: %d, of which %d allowed\n", r.AsOfJudged, r.AsOfAllowed)
 	}
+	if r.ReplicaJudged > 0 {
+		fmt.Fprintf(out, "dry runs judged on a replica's facts where the system of record is required: %d, of which %d allowed; live, they would have waited\n", r.ReplicaJudged, r.ReplicaAllowed)
+	}
 }
 
 func plural(n int64, one, many string) string {
@@ -1914,6 +1939,16 @@ func printAction(out io.Writer, e actions.Action) {
 		for _, p := range e.FactPairs {
 			fmt.Fprintf(out, "  pairs the claim %s with the fact %s\n", p.Claim, p.Fact)
 		}
+		if e.FactsOnly {
+			claims := "no payload field"
+			if len(e.ClaimFields) > 0 {
+				claims = "the payload fields " + strings.Join(e.ClaimFields, ", ")
+			}
+			fmt.Fprintf(out, "  facts only: conditions read facts, the action and %s\n", claims)
+		}
+		if e.FactsFromRecord {
+			fmt.Fprintln(out, "  a live proposal is allowed only on facts from the system of record")
+		}
 	}
 }
 
@@ -1934,9 +1969,19 @@ func factsFlags(input *actions.Input, given map[string]bool, schemaText, schemaF
 		}
 	}
 	if len(input.FactsSchema) == 0 {
-		// No facts: no checker, no keys and no pairs either, unless they
-		// are given, when Define says why that cannot be.
+		// No facts: no checker, no keys, no pairs and no rules over facts
+		// either, unless they are given, when Define says why that cannot
+		// be.
 		input.CheckUrl, input.FactKeys, input.FactPairs = "", nil, nil
+		if !given["facts-only"] {
+			input.FactsOnly = false
+		}
+		if !given["claim-fields"] {
+			input.ClaimFields = nil
+		}
+		if !given["facts-from-record"] {
+			input.FactsFromRecord = false
+		}
 	}
 	if given["check-url"] {
 		input.CheckUrl = checkUrl

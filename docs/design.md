@@ -7,7 +7,7 @@ How pgmandate is put together. What it is and is not is in [scope.md](scope.md).
 One service and one Postgres, on your own machine, in your cloud or on-premise. Three doors:
 
 - **Agents** connect with a token and propose, through one contract, `mandate.agent.v1` (`modules/agentapi`), served over MCP and as JSON over HTTP.
-- **Systems** receive what was decided through connectors: a signed webhook per action.
+- **Systems** receive what was decided through connectors: a signed webhook per action. Where an action names a checker, the system also answers, before any decision, what its records hold: facts it signs, which a mandate can decide on ([design-facts.md](design-facts.md)).
 - **People** sign in to a web UI: the inbox, the mandates, the agents and actions, the people, and the evidence.
 
 A host that shares the database can also embed the Go library and carry actions out with its own code inside the deciding transaction. `examples/helpdesk` shows that form; the service is the main one. The shapes are described in [scope.md](scope.md#where-it-fits).
@@ -28,6 +28,7 @@ An owner defines an action in the UI or on the command line:
 | `connector` | `webhook` with a URL and an audience the database draws, `builtin` for an embedded host's code, or `none`: defined before it is connected, so only dry runs propose it and nothing of it is approved or carried out |
 | `department` | an optional label; nothing is scoped by it yet |
 | `fields` | what a reviewer is shown of a proposal's payload: a path, a label, and optionally a link with one `{value}`, which the agent's value fills as one encoded part of the path or the query. Nothing that decides reads them ([design-reviewing.md](design-reviewing.md)) |
+| facts | optional: a facts schema, a checker's address with an audience the database draws, the keys whose facts are accepted, the claims paired with facts, how long facts hold and how long a check may take, and whether conditions read facts only or need facts from the system of record ([design-facts.md](design-facts.md#what-an-owner-declares-per-action)) |
 
 An embedded host can also register actions in code. A tenant's own definition of the same key takes precedence for everything except the code.
 

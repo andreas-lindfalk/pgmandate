@@ -2,6 +2,17 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-01: conditions over facts, step 2, and 0.2.0
+
+Built as [design-facts.md](design-facts.md#step-2-conditions-over-facts) sets out (migration `0015`).
+
+- **A mandate's condition reads `facts.*`** beside the payload and the action, in the service and in the database, checked at the grant against the facts schemas of the actions it covers. With step 1, a mandate decides on what the system holds, not on what the agent wrote: an action that carries only ids, the narrow shape a receiver should take, gets something for a rule to read.
+- **Facts only, and facts from the system of record,** per action. Facts only is checked at the grant and again at every execution, since it may be set after a mandate was granted; such a mandate is passed over, with `condition_reads_claims`. A live proposal on a replica's facts waits with `facts_not_from_record`; dry runs may use them, and the try judges each proposal as its execution would.
+- **The database reads the facts from the check the basis cites,** with `basis_holds` keeping its signature, and refuses a basis that cites facts for an action that declares none, so a condition is never evaluated over another proposal's facts.
+- **What the agent is told** of a term over facts that does not hold is the term, never the value the system holds.
+- **Two points from the pre-pilot's review of the design,** both guidance: a count across proposals ("earlier refunds for this customer") is not a fact, since a checker does not see allowances still on their way, nor dry runs; it belongs in limits per key (roadmap item 7). And a bound relative to a recorded value is the checker's to answer as a fact over the payload, read with a literal; conditions compare a field with a literal only.
+- **0.2.0** is cut with this: the decision not to act, the try, the server that refuses a schema older than itself, and facts' first two steps.
+
 ## 2026-12-01: facts a system attests, step 1
 
 Built as [design-facts.md](design-facts.md#step-1-the-check-the-facts-and-the-pairs) sets out, on one branch with three small fixes from the pre-pilot's upgrade.

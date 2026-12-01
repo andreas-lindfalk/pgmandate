@@ -9,6 +9,7 @@ A decided proposal is carried out in one of two ways, and the examples show both
 |---|---|---|---|
 | [webhook](webhook) | Over HTTP | A reference receiver of delivery contract v2: it verifies the signature, checks it is the audience and tenant, claims the delivery id, keeps to `notAfter`, and answers with an explicit outcome | `pgmandate receiver`, and the demo's stand-in helpdesk |
 | [refunds](refunds) | Over HTTP | A receiver for an action that moves money: every fact the agent claims is checked against the shop's own records first, and each refund is paid once | Its own tests |
+| [checker](checker) | Over HTTP | A reference checker for facts a system attests: it verifies pgmandate's check, reads the facts with a function you write, and signs them, for one or more actions | The test suite, and its own tests |
 | [helpdesk](helpdesk) | Embedded | What a host provides: its own tables, guarded so only a decided proposal writes them, and actions with a schema, a risk and the code that applies them | The test suite, as its host |
 
 Each is short, and its Go doc comment says what it does and why. The README in each folder says where to start reading and what is only there for a demonstration.

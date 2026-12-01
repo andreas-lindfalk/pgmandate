@@ -46,6 +46,8 @@ func TestEveryRecordedReasonHasWords(t *testing.T) {
 		mandates.SkipNoMandate, mandates.SkipRiskAbove, mandates.SkipBudgetSpent, mandates.SkipConditionUnmet,
 		proposals.SkipFlagged, proposals.SkipNotExecutable, proposals.SkipActionFailed, proposals.SkipExecutionFailed,
 		proposals.SkipAgentRevoked, proposals.SkipActionChanged, proposals.SkipPayloadInvalid, proposals.SkipActionRemoved,
+		proposals.SkipNotConnected, proposals.SkipFactsMissing, proposals.SkipFactsStale, proposals.SkipFactsKeyRemoved,
+		proposals.SkipFactsMismatch, proposals.SkipFactsNotFromRecord, proposals.SkipConditionReadsClaims,
 	}
 	require.Len(t, reasons, len(recorded))
 	s := &Service{}

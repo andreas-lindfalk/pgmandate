@@ -456,6 +456,9 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const [factPairs, setFactPairs] = React.useState("");
   const [factsMinutes, setFactsMinutes] = React.useState("15");
   const [checkSeconds, setCheckSeconds] = React.useState("300");
+  const [factsOnly, setFactsOnly] = React.useState(false);
+  const [claimFields, setClaimFields] = React.useState("");
+  const [factsFromRecord, setFactsFromRecord] = React.useState(false);
   // The schema's error shows once the field has been left or a save tried,
   // not on a dialog that has only just opened.
   const [schemaTouched, setSchemaTouched] = React.useState(false);
@@ -479,6 +482,9 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
     setFactPairs((existing?.factPairs ?? []).map((p) => `${p.claim}=${p.fact}`).join("\n"));
     setFactsMinutes(String(existing?.factsValidSeconds ? Number(existing.factsValidSeconds) / 60 : 15));
     setCheckSeconds(String(existing?.checkWithinSeconds ? Number(existing.checkWithinSeconds) : 300));
+    setFactsOnly(existing?.factsOnly ?? false);
+    setClaimFields((existing?.claimFields ?? []).join("\n"));
+    setFactsFromRecord(existing?.factsFromRecord ?? false);
     setSchemaTouched(false);
   };
   const onOpenChange = (next: boolean) => {
@@ -557,6 +563,9 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
         // whole positive number; without facts, 0 is "not given".
         factsValidSeconds: factsSchema.trim() ? BigInt(factsValidSeconds) : 0n,
         checkWithinSeconds: factsSchema.trim() ? BigInt(checkWithinSeconds) : 0n,
+        factsOnly: !!factsSchema.trim() && factsOnly,
+        claimFields: factsSchema.trim() && factsOnly ? lines(claimFields) : [],
+        factsFromRecord: !!factsSchema.trim() && factsFromRecord,
       }),
     onSuccess: (response) => {
       toast.success(existing ? "Action updated" : "Action defined");
@@ -733,6 +742,27 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
                   </Field>
                 </div>
               </div>
+            </div>
+            <div className="mt-3 flex flex-col gap-2 text-[13.5px]">
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={factsOnly} onChange={(e) => setFactsOnly(e.target.checked)} />
+                <span>
+                  <span className="font-medium">Decide on facts only.</span> Conditions of mandates covering it read facts and the action, and of the
+                  payload only the fields below.
+                </span>
+              </label>
+              {factsOnly ? (
+                <Field label="Payload fields a condition may still read" htmlFor="action-claim-fields" hint="One a line, such as category. Empty: none.">
+                  <Textarea id="action-claim-fields" value={claimFields} onChange={(e) => setClaimFields(e.target.value)} className="font-mono text-[12px]" rows={2} />
+                </Field>
+              ) : null}
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={factsFromRecord} onChange={(e) => setFactsFromRecord(e.target.checked)} />
+                <span>
+                  <span className="font-medium">Facts from the system of record.</span> A live proposal is allowed without a person only on facts read
+                  from the system of record, not from a copy. Dry runs may use a copy.
+                </span>
+              </label>
             </div>
             {existing?.checkAudience ? (
               <p className="mt-3 text-[12.5px] text-muted">

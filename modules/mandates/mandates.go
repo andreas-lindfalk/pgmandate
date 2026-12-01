@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -238,11 +239,25 @@ func (s *Service) checkDraftIn(ctx context.Context, q *repo.Queries, d Draft, pl
 	if d.Condition == "" {
 		return nil
 	}
-	schemas, err := s.coveredSchemas(ctx, q, d.Actions)
+	covered, err := s.coveredSchemas(ctx, q, d.Actions)
 	if err != nil {
 		return err
 	}
-	return plan.CheckAgainstSchemas(d.Actions, schemas)
+	if err := plan.CheckAgainstSchemasWithFacts(d.Actions, covered.payload, covered.facts); err != nil {
+		return err
+	}
+	// An action held to facts only takes no condition that reads a claim
+	// outside its claim fields.
+	for _, key := range slices.Sorted(maps.Keys(covered.claimFields)) {
+		if claims := covered.claimFields[key]; !plan.ReadsOnly(claims) {
+			allowed := "none"
+			if len(claims) > 0 {
+				allowed = strings.Join(claims, ", ")
+			}
+			return conditionError("the action %s is held to facts only: a condition may read facts.*, the action and the payload fields %s, and this one reads others", key, allowed)
+		}
+	}
+	return nil
 }
 
 // CheckDraft checks a draft as Grant checks a grant, and returns its
@@ -280,27 +295,46 @@ func (s *Service) CheckDraftIn(ctx context.Context, tx pgx.Tx, d Draft) (json.Ra
 // coveredSchemas returns the payload schema of every action the patterns
 // cover now, defined or builtin, with nil for one that has none. A tenant's
 // definition takes precedence over the code, and a removed one hides it.
-func (s *Service) coveredSchemas(ctx context.Context, q *repo.Queries, patterns []string) ([]json.RawMessage, error) {
+// covered is what a grant checks a condition against: the payload schemas
+// and the facts schemas of the actions it covers, and the claim fields of
+// those held to facts only.
+type covered struct {
+	payload, facts []json.RawMessage
+	claimFields    map[string][]string
+}
+
+func (s *Service) coveredSchemas(ctx context.Context, q *repo.Queries, patterns []string) (covered, error) {
 	rows, err := q.CoveredActions(ctx, patterns)
 	if err != nil {
-		return nil, err
+		return covered{}, err
 	}
 	defined := map[string]bool{}
-	var schemas []json.RawMessage
+	out := covered{claimFields: map[string][]string{}}
 	for _, row := range rows {
 		defined[row.Key] = true
-		if !row.Removed {
-			schemas = append(schemas, row.Schema)
+		if row.Removed {
+			continue
+		}
+		out.payload = append(out.payload, row.Schema)
+		if len(row.FactsSchema) > 0 {
+			out.facts = append(out.facts, row.FactsSchema)
+		}
+		if row.FactsOnly {
+			claims := []string{}
+			if err := json.Unmarshal(row.ClaimFields, &claims); err != nil {
+				return covered{}, err
+			}
+			out.claimFields[row.Key] = claims
 		}
 	}
 	if s.builtin != nil {
 		for key, schema := range s.builtin() {
 			if !defined[key] && Covers(patterns, key) {
-				schemas = append(schemas, schema)
+				out.payload = append(out.payload, schema)
 			}
 		}
 	}
-	return schemas, nil
+	return out, nil
 }
 
 // Revoke ends a mandate for good. Only an owner may; a mandate revoked
@@ -365,6 +399,25 @@ func (m Mandate) Covers(action string) bool {
 // does not hold.
 func (m Mandate) ConditionHolds(action string, payload json.RawMessage) bool {
 	return m.Condition == "" || m.plan.Holds(action, payload)
+}
+
+// Subject is what a proposal offers a mandate (docs/design-facts.md): its
+// action, risk and payload, the facts a checker attested for it (nil for
+// none), and, for an action held to facts only, the payload fields a
+// condition may still read.
+type Subject struct {
+	Action      string
+	Risk        string
+	Payload     json.RawMessage
+	Facts       json.RawMessage
+	FactsOnly   bool
+	ClaimFields []string
+}
+
+// readsClaims says whether the mandate's condition reads a payload field
+// the subject's action does not let a condition read.
+func (m Mandate) readsClaims(subject Subject) bool {
+	return subject.FactsOnly && m.Condition != "" && !m.plan.ReadsOnly(subject.ClaimFields)
 }
 
 // Allows says whether the mandate admits the risk.
@@ -443,6 +496,11 @@ const (
 	// SkipConditionUnmet: mandates cover the action at the risk, but the
 	// condition of each is false or cannot be evaluated for the payload.
 	SkipConditionUnmet = "condition_not_met"
+	// SkipConditionReadsClaims: the action is held to facts only, and the
+	// mandates that would allow it read a payload field outside its claim
+	// fields: granted before the action was held to facts, they are passed
+	// over.
+	SkipConditionReadsClaims = "condition_reads_claims"
 )
 
 // Resolve finds, inside the caller's transaction, a live mandate for the
@@ -453,6 +511,14 @@ const (
 // room is chosen. The spend is what the database counts, so the basis
 // recorded here is exactly what the execution trigger will check.
 func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, action, risk string, payload json.RawMessage) (Resolution, error) {
+	return s.ResolveFor(ctx, tx, agentId, Subject{Action: action, Risk: risk, Payload: payload})
+}
+
+// ResolveFor is Resolve over a subject: each condition is evaluated over
+// the payload and the facts, and under facts only a mandate whose condition
+// reads a claim outside the claim fields is passed over.
+func (s *Service) ResolveFor(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, subject Subject) (Resolution, error) {
+	action, risk := subject.Action, subject.Risk
 	// Only the mandates that cover the action are read, and so locked: an
 	// execution of another action, by this agent or another, never waits.
 	rows, err := repo.New(tx).ListLiveForAgent(ctx, repo.ListLiveForAgentParams{AgentId: agentId, Action: action})
@@ -460,6 +526,7 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, act
 		return Resolution{}, err
 	}
 	var covering, atRisk, allowing []Mandate
+	passedOver := false
 	for _, row := range rows {
 		m := toMandate(row)
 		if !m.Covers(action) {
@@ -470,7 +537,11 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, act
 			continue
 		}
 		atRisk = append(atRisk, m)
-		if m.ConditionHolds(action, payload) {
+		if m.readsClaims(subject) {
+			passedOver = true
+			continue
+		}
+		if m.Condition == "" || m.plan.HoldsWith(action, subject.Payload, subject.Facts) {
 			allowing = append(allowing, m)
 		}
 	}
@@ -479,6 +550,8 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, act
 		return Resolution{Reason: SkipNoMandate}, nil
 	case len(atRisk) == 0:
 		return Resolution{Reason: SkipRiskAbove}, nil
+	case len(allowing) == 0 && passedOver:
+		return Resolution{Reason: SkipConditionReadsClaims}, nil
 	case len(allowing) == 0:
 		return Resolution{Reason: SkipConditionUnmet}, nil
 	}
@@ -558,14 +631,31 @@ func (s *Service) LiveForAgents(ctx context.Context, agentIds []uuid.UUID) (map[
 	return out, nil
 }
 
+// Explained says whether a skip reason is one Unmet explains: a condition
+// that did not hold, or one passed over for reading claims.
+func Explained(reason string) bool {
+	return reason == SkipConditionUnmet || reason == SkipConditionReadsClaims
+}
+
 // UnmetIn is Unmet over mandates already read.
 func UnmetIn(live []Mandate, action, risk string, payload json.RawMessage) []string {
+	return UnmetFor(live, Subject{Action: action, Risk: risk, Payload: payload}, true)
+}
+
+// UnmetFor is Unmet over a subject, its facts included. With showFacts
+// false, as for an agent, a term over facts never shows the value the
+// system holds.
+func UnmetFor(live []Mandate, subject Subject, showFacts bool) []string {
 	var out []string
 	for _, m := range live {
-		if m.Condition == "" || !m.Covers(action) || !m.Allows(risk) {
+		if m.Condition == "" || !m.Covers(subject.Action) || !m.Allows(subject.Risk) {
 			continue
 		}
-		for _, line := range m.plan.Unmet(action, payload) {
+		if m.readsClaims(subject) {
+			out = append(out, "mandate "+m.Id.String()[:8]+": reads a payload field the action no longer lets a condition read: it is held to facts only")
+			continue
+		}
+		for _, line := range m.plan.UnmetWith(subject.Action, subject.Payload, subject.Facts, showFacts) {
 			out = append(out, "mandate "+m.Id.String()[:8]+": "+line)
 		}
 	}

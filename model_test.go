@@ -177,7 +177,7 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	refund, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
 		Key: refundAction, Description: "Refund a ticket", Risk: mandates.RiskLow, MayExecute: true,
 		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
-		Connector: actions.ConnectorWebhook, Url: w.url, FactsSchema: json.RawMessage(`{"type":"object"}`), CheckUrl: w.checker.Server.URL,
+		Connector: actions.ConnectorWebhook, Url: w.url, FactsSchema: json.RawMessage(`{"type":"object","properties":{"priority":{"type":"integer"}}}`), CheckUrl: w.checker.Server.URL,
 		FactKeys: []string{w.checker.Public}, FactPairs: []mandates.Pair{{Claim: "priority", Fact: "priority"}},
 	})
 	s.Require().NoError(err)
@@ -185,7 +185,9 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	w.checker.Trust(s.T(), refund.CheckAudience, w.t.Id)
 	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, mandates.Input{
 		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
-		Condition: `payload.priority <= 3`,
+		// A refund is decided on the priority its checker attests as well:
+		// when the facts agree with the claim, the same rule.
+		Condition: `payload.priority <= 3 && (action == "tickets.create" || facts.priority <= 3)`,
 	})
 	s.Require().NoError(err)
 	w.mandateId = m.Id

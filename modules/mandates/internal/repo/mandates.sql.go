@@ -25,14 +25,17 @@ func (q *Queries) AgentState(ctx context.Context, id uuid.UUID) (bool, error) {
 }
 
 const coveredActions = `-- name: CoveredActions :many
-SELECT key, schema, (removed_at IS NOT NULL)::boolean AS removed FROM mandate.actions
+SELECT key, schema, (removed_at IS NOT NULL)::boolean AS removed, facts_schema, facts_only, claim_fields FROM mandate.actions
 WHERE mandate.covers($1::text[], key)
 `
 
 type CoveredActionsRow struct {
-	Key     string
-	Schema  []byte
-	Removed bool
+	Key         string
+	Schema      []byte
+	Removed     bool
+	FactsSchema []byte
+	FactsOnly   bool
+	ClaimFields []byte
 }
 
 // The defined actions that patterns cover, removed ones included (a
@@ -47,7 +50,14 @@ func (q *Queries) CoveredActions(ctx context.Context, patterns []string) ([]Cove
 	var items []CoveredActionsRow
 	for rows.Next() {
 		var i CoveredActionsRow
-		if err := rows.Scan(&i.Key, &i.Schema, &i.Removed); err != nil {
+		if err := rows.Scan(
+			&i.Key,
+			&i.Schema,
+			&i.Removed,
+			&i.FactsSchema,
+			&i.FactsOnly,
+			&i.ClaimFields,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

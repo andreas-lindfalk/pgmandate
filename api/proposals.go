@@ -242,8 +242,8 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		if found {
 			resp.Proposal.ApprovalRisk = proposals.RiskAtApproval(action, p)
 		}
-		if resp.Proposal.SkipReason == mandates.SkipConditionUnmet {
-			if resp.Proposal.UnmetConditions, err = h.kernel.Mandates.Unmet(ctx, p.AgentId, p.Action, p.Risk, p.Payload); err != nil {
+		if mandates.Explained(resp.Proposal.SkipReason) {
+			if resp.Proposal.UnmetConditions, err = h.kernel.UnmetOf(ctx, p, true); err != nil {
 				return nil, fault.ToConnect(err)
 			}
 		}

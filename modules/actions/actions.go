@@ -105,10 +105,16 @@ type Action struct {
 	FactPairs     []mandates.Pair
 	FactsValidFor time.Duration
 	CheckWithin   time.Duration
-	CreatedBy     *uuid.UUID
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	RemovedAt     *time.Time
+	// FactsOnly holds the conditions of mandates covering it to facts, the
+	// action and the payload fields in ClaimFields; FactsFromRecord allows
+	// a live proposal only on facts from the system of record.
+	FactsOnly       bool
+	ClaimFields     []string
+	FactsFromRecord bool
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	RemovedAt       *time.Time
 }
 
 type Input struct {
@@ -139,6 +145,11 @@ type Input struct {
 	FactPairs     []mandates.Pair
 	FactsValidFor time.Duration
 	CheckWithin   time.Duration
+	// FactsOnly, ClaimFields and FactsFromRecord, each only with a facts
+	// schema; ClaimFields only with FactsOnly.
+	FactsOnly       bool
+	ClaimFields     []string
+	FactsFromRecord bool
 }
 
 type Service struct {
@@ -238,6 +249,14 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	if pairs == nil {
 		pairs = []mandates.Pair{}
 	}
+	claims := input.ClaimFields
+	if claims == nil {
+		claims = []string{}
+	}
+	claimFieldsJson, err := json.Marshal(claims)
+	if err != nil {
+		return Action{}, err
+	}
 	factPairsJson, err := json.Marshal(pairs)
 	if err != nil {
 		return Action{}, err
@@ -289,6 +308,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				MayExecute: input.MayExecute, Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department,
 				Fields: fieldsJson, FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
 				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
+				FactsOnly: input.FactsOnly, ClaimFields: claimFieldsJson, FactsFromRecord: input.FactsFromRecord,
 			}); err != nil {
 				return err
 			}
@@ -301,6 +321,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department, Fields: fieldsJson,
 				FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
 				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
+				FactsOnly: input.FactsOnly, ClaimFields: claimFieldsJson, FactsFromRecord: input.FactsFromRecord,
 			}); err != nil {
 				return err
 			}
@@ -346,6 +367,12 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				return err
 			}
 			payload["factsValidSeconds"], payload["checkWithinSeconds"] = factsValid, checkWithin
+			payload["factsOnly"], payload["factsFromRecord"] = input.FactsOnly, input.FactsFromRecord
+			if len(claims) > 0 {
+				if payload["claimFieldsSha256"], err = events.Digest(json.RawMessage(claimFieldsJson)); err != nil {
+					return err
+				}
+			}
 		}
 		if input.CheckUrl != "" {
 			payload["checkUrlSha256"] = events.UrlDigest(input.CheckUrl)
@@ -516,6 +543,9 @@ func toAction(row repo.GetActionByKeyRow) Action {
 	_ = json.Unmarshal(row.FactPairs, &e.FactPairs)
 	e.FactsValidFor = time.Duration(row.FactsValidSeconds) * time.Second
 	e.CheckWithin = time.Duration(row.CheckWithinSeconds) * time.Second
+	e.FactsOnly, e.FactsFromRecord = row.FactsOnly, row.FactsFromRecord
+	e.ClaimFields = []string{}
+	_ = json.Unmarshal(row.ClaimFields, &e.ClaimFields)
 	return e
 }
 
@@ -546,6 +576,12 @@ func checkFacts(input Input) ([]FactKey, error) {
 		return nil, fault.New(fault.InvalidArgument, "a checker's facts are accepted only under a key you set: give its public key")
 	case len(input.FactPairs) > 0 && len(input.FactsSchema) == 0:
 		return nil, fault.New(fault.InvalidArgument, "a claim is paired with a fact: declare a facts schema first")
+	case (input.FactsOnly || input.FactsFromRecord) && len(input.FactsSchema) == 0:
+		return nil, fault.New(fault.InvalidArgument, "facts only and facts from the system of record need a facts schema")
+	case len(input.ClaimFields) > 0 && !input.FactsOnly:
+		return nil, fault.New(fault.InvalidArgument, "claim fields are the payload fields a condition may still read when the action is held to facts only")
+	case len(input.ClaimFields) > MaxFields:
+		return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("at most %d claim fields", MaxFields))
 	case len(input.FactKeys) > MaxFactKeys:
 		return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("at most %d keys", MaxFactKeys))
 	case len(input.FactPairs) > MaxFactPairs:
@@ -571,6 +607,16 @@ func checkFacts(input Input) ([]FactKey, error) {
 		}
 		seen[kid] = true
 		keys = append(keys, FactKey{Kid: kid, Public: base64.StdEncoding.EncodeToString(public)})
+	}
+	seenClaim := map[string]bool{}
+	for i, c := range input.ClaimFields {
+		switch {
+		case !ValidPath(c):
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("claim field %d: dotted keys into the payload, such as order.id", i+1))
+		case seenClaim[c]:
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("claim field %s is given twice", c))
+		}
+		seenClaim[c] = true
 	}
 	claims := map[string]bool{}
 	for i, p := range input.FactPairs {

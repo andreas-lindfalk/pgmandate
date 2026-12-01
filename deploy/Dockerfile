@@ -15,7 +15,7 @@ RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 # The release the image is built from, as `pgmandate version` reports it:
-#   docker build --build-arg VERSION=v0.1.0 ...
+#   docker build --build-arg VERSION=v0.2.0 ...
 # the release's tag, the same string a go build of that tag reports. Without
 # it the binary says "dev": .git is not in the build context. It must be a
 # label the log keeps as provenance: letters, digits and . _ : / @ + ( ) -.

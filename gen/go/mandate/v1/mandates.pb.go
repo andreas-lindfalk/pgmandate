@@ -884,10 +884,15 @@ type TryMandateResponse struct {
 	FactsKeyRemoved int64 `protobuf:"varint,14,opt,name=facts_key_removed,json=factsKeyRemoved,proto3" json:"facts_key_removed,omitempty"`
 	// Proposals judged on facts as of a time the agent chose, for a replay,
 	// and how many of them it would have allowed.
-	AsOfJudged    int64 `protobuf:"varint,15,opt,name=as_of_judged,json=asOfJudged,proto3" json:"as_of_judged,omitempty"`
-	AsOfAllowed   int64 `protobuf:"varint,16,opt,name=as_of_allowed,json=asOfAllowed,proto3" json:"as_of_allowed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AsOfJudged  int64 `protobuf:"varint,15,opt,name=as_of_judged,json=asOfJudged,proto3" json:"as_of_judged,omitempty"`
+	AsOfAllowed int64 `protobuf:"varint,16,opt,name=as_of_allowed,json=asOfAllowed,proto3" json:"as_of_allowed,omitempty"`
+	// Dry runs of actions that require facts from the system of record,
+	// judged on a replica's facts, and how many of them it would have
+	// allowed: live, they would have waited.
+	ReplicaJudged  int64 `protobuf:"varint,17,opt,name=replica_judged,json=replicaJudged,proto3" json:"replica_judged,omitempty"`
+	ReplicaAllowed int64 `protobuf:"varint,18,opt,name=replica_allowed,json=replicaAllowed,proto3" json:"replica_allowed,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TryMandateResponse) Reset() {
@@ -1032,6 +1037,20 @@ func (x *TryMandateResponse) GetAsOfAllowed() int64 {
 	return 0
 }
 
+func (x *TryMandateResponse) GetReplicaJudged() int64 {
+	if x != nil {
+		return x.ReplicaJudged
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetReplicaAllowed() int64 {
+	if x != nil {
+		return x.ReplicaAllowed
+	}
+	return 0
+}
+
 var File_mandate_v1_mandates_proto protoreflect.FileDescriptor
 
 const file_mandate_v1_mandates_proto_rawDesc = "" +
@@ -1116,7 +1135,7 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\averdict\x18\v \x01(\tR\averdict\x12%\n" +
 	"\x0everdict_reason\x18\f \x01(\tR\rverdictReason\x12&\n" +
 	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01B\x0f\n" +
-	"\r_edit_allowed\"\xbf\x05\n" +
+	"\r_edit_allowed\"\x8f\x06\n" +
 	"\x12TryMandateResponse\x12\x16\n" +
 	"\x06judged\x18\x01 \x01(\x03R\x06judged\x12\x18\n" +
 	"\aallowed\x18\x02 \x01(\x03R\aallowed\x12\x12\n" +
@@ -1135,7 +1154,9 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\x11facts_key_removed\x18\x0e \x01(\x03R\x0ffactsKeyRemoved\x12 \n" +
 	"\fas_of_judged\x18\x0f \x01(\x03R\n" +
 	"asOfJudged\x12\"\n" +
-	"\ras_of_allowed\x18\x10 \x01(\x03R\vasOfAllowed2\xd9\x02\n" +
+	"\ras_of_allowed\x18\x10 \x01(\x03R\vasOfAllowed\x12%\n" +
+	"\x0ereplica_judged\x18\x11 \x01(\x03R\rreplicaJudged\x12'\n" +
+	"\x0freplica_allowed\x18\x12 \x01(\x03R\x0ereplicaAllowed2\xd9\x02\n" +
 	"\x0eMandateService\x12Q\n" +
 	"\fListMandates\x12\x1f.mandate.v1.ListMandatesRequest\x1a .mandate.v1.ListMandatesResponse\x12Q\n" +
 	"\fGrantMandate\x12\x1f.mandate.v1.GrantMandateRequest\x1a .mandate.v1.GrantMandateResponse\x12T\n" +
