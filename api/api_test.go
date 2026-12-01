@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/andreas-lindfalk/pgmandate/api"
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
@@ -1250,6 +1251,14 @@ func (s *ApiSuite) Test_RecordsOfNoAction() {
 	s.Require().Equal("already_done", got.GetNoActionReason())
 	s.Require().Equal("test.low", got.GetAction())
 	s.Require().Nil(got.GetExpiresAt(), "it never expires, so no deadline is shown")
+	s.Require().Equal("low", got.GetRisk(), "the considered action's risk")
+	none, _, err := s.W.Kernel.Proposals.RecordNoAction(dry.Agent, proposals.NoActionInput{
+		IdempotencyKey: "run-1:case-3", Action: proposals.NoneFits, Reason: "no_action_fits", Title: "Nothing fits", Rationale: "Why.",
+	})
+	s.Require().NoError(err)
+	shown, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: none.Id.String()})
+	s.Require().NoError(err)
+	s.Require().Empty(shown.GetProposal().GetRisk(), "none has no action to assess")
 
 	// The actions say which an agent may propose, so a person picks an
 	// expected action the server takes.
@@ -1289,4 +1298,76 @@ func (s *ApiSuite) Test_RecordsOfNoAction() {
 	s.Require().Equal("already_done", e.NoActionReason)
 	s.Require().Equal("test.medium", e.ExpectedAction)
 	s.Require().Equal("reject", e.Verdict)
+}
+
+// A reviewer tries a draft mandate over the API: the figures, the lists
+// and the window, with the draft checked as a grant is.
+func (s *ApiSuite) Test_ADraftMandateIsTried() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	propose := func(payload string) proposals.Proposal {
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "test.low", Title: "Refund", Payload: json.RawMessage(payload)})
+		s.Require().NoError(err)
+		return p
+	}
+	rejected := propose(`{"amount":5}`)
+	_, err := s.W.Kernel.Proposals.RejectWith(t.Reviewer, rejected.Id, "", "wrong_amount")
+	s.Require().NoError(err)
+	edited := propose(`{"amount":6}`)
+	_, err = s.W.Kernel.Proposals.Approve(t.Reviewer, edited.Id, proposals.Decision{Payload: json.RawMessage(`{"amount":60}`), Reason: "wrong_amount"})
+	s.Require().NoError(err)
+	held := propose(`{"amount":50}`)
+	_, err = s.W.Kernel.Proposals.Approve(t.Reviewer, held.Id, proposals.Decision{})
+	s.Require().NoError(err)
+	propose(`{"amount":70}`)
+
+	request := &mandatev1.TryMandateRequest{AgentId: t.AgentId.String(), Actions: []string{"test.*"}, MaxRisk: "low", BudgetCount: 10, Condition: "payload.amount <= 10"}
+	got, err := s.mandates.TryMandate(reviewer, request)
+	s.Require().NoError(err)
+	s.Require().EqualValues(4, got.GetJudged())
+	s.Require().EqualValues(2, got.GetAllowed())
+	s.Require().EqualValues(2, got.GetLeft())
+	s.Require().Len(got.GetLeftByReason(), 1)
+	s.Require().Equal(mandates.SkipConditionUnmet, got.GetLeftByReason()[0].GetReason())
+	s.Require().EqualValues(2, got.GetLeftByReason()[0].GetCount())
+	s.Require().EqualValues(1, got.GetAllowedByVerdict().GetEdit())
+	s.Require().EqualValues(1, got.GetAllowedByVerdict().GetReject())
+	s.Require().EqualValues(1, got.GetLeftByVerdict().GetApprove())
+	s.Require().EqualValues(1, got.GetLeftByVerdict().GetNone())
+	s.Require().EqualValues(2, got.GetObjectedCount())
+	s.Require().Len(got.GetObjected(), 2)
+	first := got.GetObjected()[0]
+	s.Require().Equal(edited.Id.String(), first.GetId(), "newest first")
+	s.Require().Equal("edit", first.GetVerdict())
+	s.Require().Equal("wrong_amount", first.GetVerdictReason())
+	s.Require().True(first.GetAllowed())
+	s.Require().NotNil(first.EditAllowed)
+	s.Require().False(first.GetEditAllowed(), "60 is beyond the condition")
+	s.Require().Nil(got.GetObjected()[1].EditAllowed, "a rejection has no payload approved")
+	s.Require().Equal(t.AgentId.String(), first.GetAgentId())
+	s.Require().NotNil(first.GetProposedAt())
+	s.Require().EqualValues(1, got.GetPassedCount())
+	s.Require().Equal(held.Id.String(), got.GetPassed()[0].GetId())
+	s.Require().Equal(mandates.SkipConditionUnmet, got.GetPassed()[0].GetReason())
+	s.Require().Equal(mandates.SkipConditionUnmet, got.GetPassedByReason()[0].GetReason())
+	s.Require().Zero(got.GetMissed())
+
+	// The window: nothing was made after now.
+	request.Since = timestamppb.New(time.Now().Add(time.Hour))
+	got, err = s.mandates.TryMandate(reviewer, request)
+	s.Require().NoError(err)
+	s.Require().Zero(got.GetJudged())
+	request.Until = timestamppb.New(time.Now())
+	_, err = s.mandates.TryMandate(reviewer, request)
+	s.code(err, connect.CodeInvalidArgument)
+
+	_, err = s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{Actions: []string{"test.*"}, MaxRisk: "high", BudgetCount: 1})
+	s.code(err, connect.CodeInvalidArgument)
+	// A time past what a timestamp holds is the caller's mistake, not the
+	// server's.
+	_, err = s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{Actions: []string{"test.*"}, MaxRisk: "low", BudgetCount: 1,
+		Since: &timestamppb.Timestamp{Seconds: 253402300800}})
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.mandates.TryMandate(reviewer, &mandatev1.TryMandateRequest{AgentId: "not an id", Actions: []string{"test.*"}, MaxRisk: "low", BudgetCount: 1})
+	s.code(err, connect.CodeInvalidArgument)
 }

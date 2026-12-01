@@ -9,7 +9,7 @@ import { Badge, Card, EmptyState, ErrorState, Field, Input, Skeleton, StaleNote 
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { Link } from "react-router";
-import { actorLabel, eventLabel, formatDateTime, prettyJson, proposalEvents } from "@/lib/format";
+import { actorLabel, countOf, eventLabel, formatDateTime, prettyJson, proposalEvents } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 function download(name: string, text: string) {
@@ -86,7 +86,7 @@ export function EvidencePage() {
               "Could not check the audit trail right now."
             ) : chain.data.ok ? (
               <>
-                <span className="font-medium">Audit trail verified.</span> {Number(chain.data.events)} events, each linked to the one before it by a
+                <span className="font-medium">Audit trail verified.</span> {countOf(chain.data.events, "event", "events")}, each linked to the one before it by a
                 hash, so an edit or a removal would show. "Export the chain" gives every event with its hashes; it verifies without this server:{" "}
                 <code className="font-mono text-[12px]">pgmandate verify-export -tenant {session.tenant?.tenantId} -file {chainFile}</code>. "Export
                 decisions" gives each decided proposal with its outcome.

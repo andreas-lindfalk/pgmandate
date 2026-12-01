@@ -77,6 +77,14 @@ func (s *MandatesSuite) Test_GrantValidation() {
 	}
 	_, err := s.W.Kernel.Mandates.Grant(context.Background(), ok)
 	s.code(err, fault.InvalidArgument)
+
+	// Wrong in two ways, a grant is told of its department first, as it
+	// always was.
+	both := ok
+	both.Department = strings.Repeat("d", 101)
+	both.Actions = nil
+	_, err = s.W.Kernel.Mandates.Grant(t.Owner, both)
+	s.Require().ErrorContains(err, "the department can be at most 100 characters")
 }
 
 // A policy reference that is too long is refused with the rule, not with

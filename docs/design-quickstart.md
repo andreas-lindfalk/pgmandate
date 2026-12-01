@@ -1,6 +1,6 @@
 # Design note: one image and a ten-minute quickstart
 
-Status: built, 2026-11-25. Roadmap item 1. When the code differs from this note, one of them is wrong.
+Status: built, 2026-11-25. Item 1 of the roadmap's 0.1.0 list. When the code differs from this note, one of them is wrong.
 
 ## The goal
 

@@ -178,7 +178,7 @@ pgmandate means something only when these hold. The software cannot make them ho
 
 ## Piloting it
 
-**Pilot on 0.1.5 or later.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. 0.1.3 to 0.1.5 bring what a pilot needs:
+**Pilot on 0.1.5 or later, or on `main`.** 0.1.0 is the first version a database is upgraded from rather than reset; before it nothing was kept compatible. Work goes to `main` as it is ready, and a migration that has reached it is never changed, so a pilot can run from a commit on `main` (`make image`). 0.1.3 to 0.1.5 bring what a pilot needs:
 - a Docker-only quickstart
 - setup on managed Postgres without a superuser
 - proposal expiry
@@ -190,9 +190,9 @@ pgmandate means something only when these hold. The software cannot make them ho
 **What a team does:**
 - **Run** one container and a Postgres, with sign-in through your OpenID Connect provider. Locally, the README's demo shows the whole loop.
 - **Define** the actions an agent may propose: a key, a payload schema, a risk and the receiver's address.
-- **Write** a receiver for each system. It verifies the signature, does nothing twice for the same delivery id, checks the facts, and writes. `examples/refunds` does this in about a hundred lines of Go today, comments aside. The delivery contract is specified for any language, and a Go receiver kit and a conformance test any receiver can run come next in the [roadmap](roadmap.md#next-for-a-first-pilot).
+- **Write** a receiver for each system. It verifies the signature, does nothing twice for the same delivery id, checks the facts, and writes. `examples/refunds` does this in about a hundred lines of Go today, comments aside. The delivery contract is specified for any language, and a Go receiver kit and a conformance test any receiver can run come before an agent goes live, in the [roadmap](roadmap.md#before-an-agent-goes-live) (item 6).
 - **Change** the agent so that it proposes instead of calling the system.
-- **Grant** mandates for what may run without a person. Decide the rest in the inbox, with a Slack or Discord notice when something waits.
+- **Grant** mandates for what may run without a person, each of which can be tried first against the proposals already made. Decide the rest in the inbox, with a Slack or Discord notice when something waits.
 
 **From Python today.** There is no Python client yet; it is in the [roadmap](roadmap.md#expected-by-adopters).
 - A LangGraph agent reaches pgmandate over MCP through `langchain-mcp-adapters`.
@@ -240,11 +240,11 @@ This is the service above, for a team whose systems run on another database and 
    - answers done, refused or unknown
 
    [receivers.md](receivers.md) is the contract step by step, and [delivery-v2.schema.json](delivery-v2.schema.json) describes the body for generating types.
-5. **Start** in a dry run, let people decide everything for a while, then grant mandates.
+5. **Start** in a dry run, let people decide everything for a while, then try mandates against that record and grant them.
 
 What the team does not get: pgmandate's database cannot guard its MySQL tables, and a decision cannot commit in one transaction with its write. The receiver is the guard on that side, as it is for every system pgmandate delivers to.
 
-*What is missing to make this easy:* receiver templates in Java, Python and TypeScript, and a conformance test that checks a receiver against the contract. The conformance test comes next in the [roadmap](roadmap.md#next-for-a-first-pilot). Templates in Python and TypeScript follow it, and one in Java when a team needs it.
+*What is missing to make this easy:* receiver templates in Java, Python and TypeScript, and a conformance test that checks a receiver against the contract. The conformance test comes before an agent goes live, in the [roadmap](roadmap.md#before-an-agent-goes-live) (item 6). Templates in Python and TypeScript follow it, and one in Java when a team needs it.
 
 A library for another language's own process is not planned. Without Postgres underneath, it would lose the second gate; with it, it is the service with extra steps.
 

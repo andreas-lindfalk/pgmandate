@@ -245,17 +245,25 @@ func blockedAddr(ip netip.Addr) bool {
 }
 
 var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),      // "this network"
-	netip.MustParsePrefix("100.64.0.0/10"),  // carrier-grade NAT
-	netip.MustParsePrefix("192.0.0.0/24"),   // protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),    // reserved
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64: an IPv4 address inside
-	netip.MustParsePrefix("2002::/16"),      // 6to4: an IPv4 address inside
-	netip.MustParsePrefix("2001:db8::/32"),  // documentation
-	netip.MustParsePrefix("fec0::/10"),      // site-local, deprecated but still routed in places
-	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64: an IPv4 address inside
-	netip.MustParsePrefix("2001::/32"),      // Teredo: an IPv4 address inside
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"),   // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),    // protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64: an IPv4 address inside
+	netip.MustParsePrefix("2002::/16"),       // 6to4: an IPv4 address inside
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("fec0::/10"),       // site-local, deprecated but still routed in places
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // local-use NAT64: an IPv4 address inside
+	netip.MustParsePrefix("2001::/32"),       // Teredo: an IPv4 address inside
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible, deprecated: an IPv4 address inside
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT: an IPv4 address inside
+	netip.MustParsePrefix("100::/64"),        // discard only
+	netip.MustParsePrefix("192.88.99.0/24"),  // 6to4 relays, deprecated
+	netip.MustParsePrefix("192.0.2.0/24"),    // documentation, used inside some private networks
+	netip.MustParsePrefix("198.51.100.0/24"), // documentation
+	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
+	netip.MustParsePrefix("3fff::/20"),       // documentation
 }
 
 // New wires the service and, with a queue, its worker.

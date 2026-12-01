@@ -609,6 +609,147 @@ func (q *Queries) PayloadAsProposed(ctx context.Context, arg PayloadAsProposedPa
 	return column_1, err
 }
 
+const tryMissed = `-- name: TryMissed :one
+SELECT count(*)::bigint FROM mandate.proposals p
+JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+WHERE p.kind = 'no_action' AND v.verdict = 'reject' AND v.expected_action IS NOT NULL
+    AND ($1::uuid IS NULL OR p.agent_id = $1::uuid)
+    AND mandate.covers($2::text[], v.expected_action)
+    AND ($3::timestamptz IS NULL OR p.created_at >= $3::timestamptz)
+    AND ($4::timestamptz IS NULL OR p.created_at < $4::timestamptz)
+`
+
+type TryMissedParams struct {
+	AgentId *uuid.UUID
+	Actions []string
+	Since   *time.Time
+	Until   *time.Time
+}
+
+// Records of no action, by the agent the draft names (or any), in the
+// window, that a person rejected naming an expected action the draft covers.
+func (q *Queries) TryMissed(ctx context.Context, arg TryMissedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, tryMissed,
+		arg.AgentId,
+		arg.Actions,
+		arg.Since,
+		arg.Until,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const tryPage = `-- name: TryPage :many
+SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at,
+    v.verdict, v.reason AS verdict_reason,
+    (mandate.risk_rank(p.risk) <= mandate.risk_rank($1::text))::boolean AS risk_allowed,
+    ($2::jsonb IS NULL
+        OR mandate.condition_holds($2::jsonb, p.action, p.proposed_payload) IS TRUE)::boolean AS condition_holds,
+    (CASE WHEN v.verdict = 'edit' THEN CASE WHEN p.dry_run THEN v.payload ELSE p.payload END END)::jsonb AS approved_payload,
+    CASE WHEN v.verdict = 'edit' AND (NOT p.dry_run OR v.payload IS NOT NULL) THEN
+        ($2::jsonb IS NULL OR mandate.condition_holds($2::jsonb, p.action,
+            CASE WHEN p.dry_run THEN v.payload ELSE p.payload END) IS TRUE)
+    END AS edit_condition_holds
+FROM mandate.proposals p
+LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+WHERE p.kind = 'action'
+    AND ($3::uuid IS NULL OR p.agent_id = $3::uuid)
+    AND mandate.covers($4::text[], p.action)
+    AND ($5::timestamptz IS NULL OR p.created_at >= $5::timestamptz)
+    AND ($6::timestamptz IS NULL OR p.created_at < $6::timestamptz)
+    AND (p.created_at, p.id) > ($7::timestamptz, $8::uuid)
+ORDER BY p.created_at, p.id
+LIMIT $9
+`
+
+type TryPageParams struct {
+	MaxRisk  string
+	Plan     []byte
+	AgentId  *uuid.UUID
+	Actions  []string
+	Since    *time.Time
+	Until    *time.Time
+	AfterAt  time.Time
+	AfterId  uuid.UUID
+	PageSize int32
+}
+
+type TryPageRow struct {
+	Id                 uuid.UUID
+	AgentId            uuid.UUID
+	Action             string
+	Risk               string
+	Title              string
+	Flags              []string
+	ProposedPayload    []byte
+	DryRun             bool
+	Status             string
+	Kind               string
+	CreatedAt          time.Time
+	Verdict            *string
+	VerdictReason      *string
+	RiskAllowed        bool
+	ConditionHolds     bool
+	ApprovedPayload    []byte
+	EditConditionHolds interface{}
+}
+
+// One page of the record a draft mandate is tried against, in the order
+// proposed: proposals of the kind action, by the agent the draft names (or
+// any), of an action it covers, in the window. The database answers the
+// draft's risk limit and condition with the functions an execution uses.
+// The payload a person approved with an edit (decided on a live proposal,
+// kept on a dry run's verdict) comes with whether the condition holds for
+// it, both NULL when there is none.
+func (q *Queries) TryPage(ctx context.Context, arg TryPageParams) ([]TryPageRow, error) {
+	rows, err := q.db.Query(ctx, tryPage,
+		arg.MaxRisk,
+		arg.Plan,
+		arg.AgentId,
+		arg.Actions,
+		arg.Since,
+		arg.Until,
+		arg.AfterAt,
+		arg.AfterId,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TryPageRow
+	for rows.Next() {
+		var i TryPageRow
+		if err := rows.Scan(
+			&i.Id,
+			&i.AgentId,
+			&i.Action,
+			&i.Risk,
+			&i.Title,
+			&i.Flags,
+			&i.ProposedPayload,
+			&i.DryRun,
+			&i.Status,
+			&i.Kind,
+			&i.CreatedAt,
+			&i.Verdict,
+			&i.VerdictReason,
+			&i.RiskAllowed,
+			&i.ConditionHolds,
+			&i.ApprovedPayload,
+			&i.EditConditionHolds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const verdictsByProposals = `-- name: VerdictsByProposals :many
 SELECT proposal_id, verdict, reason, note, payload, expected_action, decided_by, decided_at
 FROM mandate.verdicts

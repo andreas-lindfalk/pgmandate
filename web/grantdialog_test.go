@@ -38,7 +38,7 @@ func TestGrantDialogWaitsForItsLists(t *testing.T) {
 
 	cardAt := strings.Index(dialog, `<Card className="bg-warning-soft`)
 	require.Positive(t, cardAt)
-	require.Contains(t, dialog, "{agentId && patterns.length > 0 && loaded ? (\n            <Card", "the preview and its tick wait for both lists")
+	require.Contains(t, dialog, "{!tryOnly && agentId && patterns.length > 0 && loaded ? (\n            <Card", "the preview and its tick wait for both lists")
 	require.Equal(t, 1, strings.Count(dialog, "I am accountable for this delegation"), "the tick appears only in the guarded preview")
 	require.Less(t, strings.Index(dialog, "&& loaded ? ("), cardAt)
 	require.Greater(t, strings.Index(dialog, "I am accountable for this delegation"), cardAt)

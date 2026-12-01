@@ -119,59 +119,35 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 	input.PolicyRef = strings.TrimSpace(input.PolicyRef)
 	input.Department = strings.TrimSpace(input.Department)
 	input.Condition = strings.TrimSpace(input.Condition)
-	switch {
-	case utf8.RuneCountInString(input.Department) > 100:
+	draft := Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition}
+	// In the order Grant has always checked: the department, the terms, the
+	// policy and the days, so a grant wrong in two ways is told the same.
+	if utf8.RuneCountInString(input.Department) > 100 {
 		return Mandate{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
-	case len(input.Actions) == 0 || len(input.Actions) > 50:
-		return Mandate{}, fault.New(fault.InvalidArgument, "a mandate names 1 to 50 actions")
-	case !ValidPatterns(input.Actions):
-		return Mandate{}, fault.New(fault.InvalidArgument, "actions are keys like tickets.create, prefixes like tickets.*, or *")
-	case input.MaxRisk != RiskLow && input.MaxRisk != RiskMedium:
-		return Mandate{}, fault.New(fault.InvalidArgument, "the risk limit is low or medium; high is never delegated")
-	case input.BudgetCount < 1 || input.BudgetCount > maxBudgetCount:
-		return Mandate{}, fault.New(fault.InvalidArgument, "the budget is 1 to 1,000,000,000 executions a month")
+	}
+	if err := draft.checkTerms(); err != nil {
+		return Mandate{}, err
+	}
+	switch {
 	case input.PolicyRef == "" || utf8.RuneCountInString(input.PolicyRef) > 200:
 		return Mandate{}, fault.New(fault.InvalidArgument, "a mandate rests on a policy document: give its reference, 1 to 200 characters")
 	case input.Days < 1 || input.Days > maxDays:
 		return Mandate{}, fault.New(fault.InvalidArgument, "a mandate holds for 1 to 366 days")
 	}
+	plan, planJson, err := draft.compile()
+	if err != nil {
+		return Mandate{}, err
+	}
 	var condition *string
-	var planJson []byte
-	var plan Plan
 	if input.Condition != "" {
-		var err error
-		if plan, err = CompileCondition(input.Condition); err != nil {
-			return Mandate{}, err
-		}
-		if planJson, err = json.Marshal(plan); err != nil {
-			return Mandate{}, err
-		}
 		condition = &input.Condition
 	}
 	id := uuid.New()
 	var result Mandate
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
-		if input.AgentId != nil {
-			live, err := q.AgentState(ctx, *input.AgentId)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return fault.New(fault.NotFound, "no such agent in this tenant")
-			}
-			if err != nil {
-				return err
-			}
-			if !live {
-				return fault.New(fault.InvalidArgument, "the agent is revoked")
-			}
-		}
-		if condition != nil {
-			schemas, err := s.coveredSchemas(ctx, q, input.Actions)
-			if err != nil {
-				return err
-			}
-			if err := plan.CheckAgainstSchemas(input.Actions, schemas); err != nil {
-				return err
-			}
+		if err := s.checkDraftIn(ctx, q, draft, plan); err != nil {
+			return err
 		}
 		var department *string
 		if input.Department != "" {
@@ -203,6 +179,102 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 		return err
 	})
 	return result, fault.FromDb(err)
+}
+
+// Draft is the terms of a grant that decide something, as tried against
+// the record before a grant (docs/design-trying.md).
+type Draft struct {
+	// AgentId nil means every agent of the tenant.
+	AgentId     *uuid.UUID
+	Actions     []string
+	MaxRisk     string
+	BudgetCount int64
+	Condition   string
+}
+
+func (d Draft) checkTerms() error {
+	switch {
+	case len(d.Actions) == 0 || len(d.Actions) > 50:
+		return fault.New(fault.InvalidArgument, "a mandate names 1 to 50 actions")
+	case !ValidPatterns(d.Actions):
+		return fault.New(fault.InvalidArgument, "actions are keys like tickets.create, prefixes like tickets.*, or *")
+	case d.MaxRisk != RiskLow && d.MaxRisk != RiskMedium:
+		return fault.New(fault.InvalidArgument, "the risk limit is low or medium; high is never delegated")
+	case d.BudgetCount < 1 || d.BudgetCount > maxBudgetCount:
+		return fault.New(fault.InvalidArgument, "the budget is 1 to 1,000,000,000 executions a month")
+	}
+	return nil
+}
+
+// compile compiles the condition, with its plan as stored; nil for none.
+func (d Draft) compile() (Plan, []byte, error) {
+	if d.Condition == "" {
+		return Plan{}, nil, nil
+	}
+	plan, err := CompileCondition(d.Condition)
+	if err != nil {
+		return Plan{}, nil, err
+	}
+	planJson, err := json.Marshal(plan)
+	return plan, planJson, err
+}
+
+// checkDraftIn checks, inside the caller's transaction, what a grant checks
+// against the tables: the agent is the tenant's and live, and the condition
+// fits the schemas of the actions it covers.
+func (s *Service) checkDraftIn(ctx context.Context, q *repo.Queries, d Draft, plan Plan) error {
+	if d.AgentId != nil {
+		live, err := q.AgentState(ctx, *d.AgentId)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fault.New(fault.NotFound, "no such agent in this tenant")
+		}
+		if err != nil {
+			return err
+		}
+		if !live {
+			return fault.New(fault.InvalidArgument, "the agent is revoked")
+		}
+	}
+	if d.Condition == "" {
+		return nil
+	}
+	schemas, err := s.coveredSchemas(ctx, q, d.Actions)
+	if err != nil {
+		return err
+	}
+	return plan.CheckAgainstSchemas(d.Actions, schemas)
+}
+
+// CheckDraft checks a draft as Grant checks a grant, and returns its
+// condition compiled, nil when it has none. It writes nothing.
+func (s *Service) CheckDraft(ctx context.Context, d Draft) (json.RawMessage, error) {
+	var planJson json.RawMessage
+	err := db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		planJson, err = s.CheckDraftIn(ctx, tx, d)
+		return err
+	})
+	if err != nil {
+		return nil, fault.FromDb(err)
+	}
+	return planJson, nil
+}
+
+// CheckDraftIn is CheckDraft inside the caller's transaction, so that a try
+// checks the draft against the snapshot it reads the record from.
+func (s *Service) CheckDraftIn(ctx context.Context, tx pgx.Tx, d Draft) (json.RawMessage, error) {
+	d.Condition = strings.TrimSpace(d.Condition)
+	if err := d.checkTerms(); err != nil {
+		return nil, err
+	}
+	plan, planJson, err := d.compile()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDraftIn(ctx, repo.New(tx), d, plan); err != nil {
+		return nil, err
+	}
+	return planJson, nil
 }
 
 // coveredSchemas returns the payload schema of every action the patterns

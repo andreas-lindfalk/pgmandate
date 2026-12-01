@@ -14,6 +14,11 @@ service MandateService {
   rpc ListMandates(ListMandatesRequest) returns (ListMandatesResponse);
   rpc GrantMandate(GrantMandateRequest) returns (GrantMandateResponse);
   rpc RevokeMandate(RevokeMandateRequest) returns (RevokeMandateResponse);
+  // TryMandate tries a draft mandate against the proposals already made:
+  // what it would have allowed, what it would have left to a person, and
+  // how that compares with what people decided. Any person of the tenant
+  // may; nothing is granted and nothing is written (docs/design-trying.md).
+  rpc TryMandate(TryMandateRequest) returns (TryMandateResponse);
 }
 
 message Mandate {
@@ -69,3 +74,75 @@ message RevokeMandateRequest {
 }
 
 message RevokeMandateResponse {}
+
+message TryMandateRequest {
+  // Empty means every agent of the tenant.
+  string agent_id = 1;
+  repeated string actions = 2;
+  string max_risk = 3;
+  // How many executions it may allow per UTC calendar month.
+  int64 budget_count = 4;
+  // Optional CEL condition, as for a grant.
+  string condition = 5;
+  // Optional window on when the proposals were made: from since, before
+  // until. Without them, the whole record.
+  google.protobuf.Timestamp since = 6;
+  google.protobuf.Timestamp until = 7;
+}
+
+// How many proposals had each verdict; none when nobody gave one.
+message TryCounts {
+  int64 approve = 1;
+  int64 edit = 2;
+  int64 reject = 3;
+  int64 none = 4;
+}
+
+// How many proposals the draft left to a person for one reason, a skip
+// reason as an execution writes it.
+message TryReason {
+  string reason = 1;
+  int64 count = 2;
+}
+
+message TriedProposal {
+  string id = 1;
+  string agent_id = 2;
+  string action = 3;
+  string title = 4;
+  string risk = 5;
+  string status = 6;
+  bool dry_run = 7;
+  google.protobuf.Timestamp proposed_at = 8;
+  // Whether the draft would have allowed it; when not, why.
+  bool allowed = 9;
+  string reason = 10;
+  // The person's verdict and its reason, empty when nobody gave one.
+  string verdict = 11;
+  string verdict_reason = 12;
+  // For an edit: whether the draft would have allowed the payload the
+  // person approved. Unset when no such payload is kept.
+  optional bool edit_allowed = 13;
+}
+
+message TryMandateResponse {
+  // Proposals judged, allowed and left to a person.
+  int64 judged = 1;
+  int64 allowed = 2;
+  int64 left = 3;
+  repeated TryReason left_by_reason = 4;
+  TryCounts allowed_by_verdict = 5;
+  TryCounts left_by_verdict = 6;
+  // Allowed, and a person rejected or edited: how many, and at most 200
+  // of them, newest first.
+  int64 objected_count = 7;
+  repeated TriedProposal objected = 8;
+  // Left to a person, and a person approved unedited: how many, by
+  // reason, and at most 200 of them, newest first.
+  int64 passed_count = 9;
+  repeated TryReason passed_by_reason = 10;
+  repeated TriedProposal passed = 11;
+  // Records of no action a person rejected naming an action the draft
+  // covers: proposals the agent should have made, which no rule can allow.
+  int64 missed = 12;
+}

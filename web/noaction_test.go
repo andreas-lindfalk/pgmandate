@@ -1,6 +1,7 @@
 package web
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -55,4 +56,15 @@ func TestTheInboxKeepsRecordsOfNoActionApart(t *testing.T) {
 	require.Contains(t, inbox, `{pending && !noAction ? `+"` · waits until ${formatDateTime(p.expiresAt)}`"+` : ""}`, "it never expires, so no deadline is shown")
 	// Nothing goes anywhere and there is no payload to read or edit.
 	require.Contains(t, inbox, "{noAction ? null : (\n        <>\n          <div>\n            <p className=\"label-mono mb-2 text-[12px] text-muted\">Where it goes</p>")
+}
+
+// A record of no action that names none has no risk to show, so the risk
+// badge shows nothing rather than " risk".
+func TestNoRiskShowsNoBadge(t *testing.T) {
+	data, err := os.ReadFile("src/pages/InboxPage.tsx")
+	require.NoError(t, err)
+	src := string(data)
+	badge := src[strings.Index(src, "function RiskBadge("):]
+	badge = badge[:strings.Index(badge, "\n}\n")]
+	require.Contains(t, badge, "if (!risk) return null;")
 }

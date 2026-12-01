@@ -3,6 +3,7 @@ package authlimit
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +147,27 @@ func TestTheAddressHeaderOnlyWhenConfigured(t *testing.T) {
 	require.Equal(t, "192.0.2.1", proxied.ClientAddress(req), "without the header, the connection's")
 	req.RemoteAddr = "[2001:db8:1:2:3:4:5:6]:443"
 	require.Equal(t, "2001:db8:1:2::/64", proxied.ClientAddress(req), "an IPv6 client counts by its /64")
+	req.RemoteAddr = "192.0.2.1:1234"
+
+	// Behind a cloud load balancer, which adds the client's address and then
+	// its own, the client's is the second from the right. Counted by the
+	// last entry instead, every client would share the balancer's one limit.
+	balanced := New(Options{Header: "X-Forwarded-For", Hops: 2})
+	req.Header.Set("X-Forwarded-For", "203.0.113.9, 198.51.100.7, 35.191.0.1")
+	require.Equal(t, "198.51.100.7", balanced.ClientAddress(req), "what the balancer saw, not what the client wrote")
+	require.Equal(t, "35.191.0.1", proxied.ClientAddress(req), "one hop reads the balancer's own address")
+	req.Header.Set("X-Forwarded-For", "198.51.100.7")
+	req.Header.Add("X-Forwarded-For", "35.191.0.1")
+	require.Equal(t, "198.51.100.7", balanced.ClientAddress(req), "entries across lines count in order")
+	req.Header.Set("X-Forwarded-For", "35.191.0.1")
+	require.Equal(t, "192.0.2.1", balanced.ClientAddress(req), "fewer entries than proxies: the connection's address")
+	// What a client wrote there counts only if it is an address: a made-up
+	// key of any length per request would fill the limiter's memory.
+	req.Header.Set("X-Forwarded-For", strings.Repeat("x", 4096)+", 35.191.0.1")
+	require.Equal(t, "192.0.2.1", balanced.ClientAddress(req), "not an address: the connection's")
+	req.Header.Set("X-Forwarded-For", "198.051.100.7, 35.191.0.1")
+	require.Equal(t, "192.0.2.1", balanced.ClientAddress(req), "an address spelled two ways is not one")
+	req.Header.Del("X-Forwarded-For")
 
 	// Behind a proxy, each client is counted apart.
 	h := behind(proxied)

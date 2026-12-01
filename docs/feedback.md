@@ -1,0 +1,143 @@
+# Feedback from use
+
+What people running pgmandate reported, and what became of each point. Every point gets a line here, whatever the answer, so none is lost between rounds. The order of work is the [roadmap](roadmap.md); the reasons are in [decisions.md](decisions.md).
+
+The status of each point is one of:
+- **Built:** in the code, with where.
+- **Roadmap:** placed in the roadmap, with where.
+- **Decided:** answered without building, with why.
+- **Open:** not yet placed.
+
+## 1 December 2026: five more, and a shorter roadmap
+
+The pre-pilot's last points, beyond the facts review, checked against the roadmap and this file first, and a general suggestion.
+
+| Point | Status |
+|---|---|
+| People as proposers, with budgets: the one real demand a demand check found was a person with production rights and a monthly limit kept by hand, not an agent. Proposals made in the web app under a person's own sign-in, mandates for a person or a group, and refusing approval of one's own proposal | Decided: not in scope. pgmandate governs an agent's writes; a person's access and limits are what admin tools and approval workflows serve, and making people proposers would make pgmandate one of those, at the cost of new identity rules for every proposal. The case is served inside the scope: the team's own admin tool registers as an agent and proposes for its users, and "requested by" (point 28) names the person and keeps them from approving their own request. Under [deliberately not](roadmap.md#deliberately-not) |
+| A second person to grant a mandate, above a risk or budget the owner sets; and re-certification: a mandate due for review shows its figures since the grant, and lapses unless renewed | Roadmap: with suspending and lifting a mandate, item 3, from the menu |
+| Tests a mandate carries: examples that must be allowed and examples that must wait, run at the grant and whenever the action's schema or the mandate changes | Roadmap: [now](roadmap.md#now), with the try, item 3 |
+| Send back instead of reject: a verdict that returns a proposal to the agent with a note, and a `supersedes` link on the agent's next proposal | Roadmap: item 5, with the case reference, from the menu |
+| One switch that stops everything: every mandate of a tenant suspended and every waiting delivery held, with one button to resume | Roadmap: with suspending and lifting a mandate, item 3, from the menu |
+| The roadmap is long for one maintainer: the items that decide whether pgmandate is the right layer are attested facts (with `asOf`), the receiver kit and limits per key; most of the rest can wait for a user who needs it | Roadmap: reshaped. A [now](roadmap.md#now) list of four (those three, and tests a mandate carries); everything else is a menu. Items keep their numbers |
+
+## 1 December 2026: a review of the try and the privilege fixes
+
+The pre-pilot reviewed the branch with the try, the privilege fixes and [design-facts.md](design-facts.md), read only. Its verdict: ready to merge; the try shares the gate with execution and matches its design, and the privilege fixes are sound. One gap to settle before facts are built, and four smaller points.
+
+| Point | Status |
+|---|---|
+| No "as of" in a check: a dry run that replays past cases needs the facts as they were at each case's cutoff, not as they are now | Roadmap: item 4, settled in [design-facts.md](design-facts.md): an optional `asOf` on a dry run's proposal, carried in the check, signed into the facts; a checker that cannot answer for the past refuses; as-of facts never stale, and never the basis of an execution |
+| Where facts come from: a checker may read a replica, partly derived, rather than the system of record | Roadmap: item 4, settled in the design: a signed `source`, `system_of_record` or `replica`, shown and exported; an owner may require the system of record for live allowances (`facts_from_record`) |
+| Reaching the checker: it inherits the private-network trouble receivers have | Roadmap: item 4, settled in the design: when deliveries get an ID token, an auth header or a private-host allowlist (roadmap item 11), checks get the same |
+| Accuracy needs pairs: only claims paired with a fact are compared | Roadmap: item 4, settled in the design: said in the export section, with the advice to pair every field the agent claims |
+| `MANDATE_LOG_FORMAT=json` logs at info while text logs at warn | Built: the premise was half right. `serve` logs from info up in both formats; only the demo logs at warn, and it ignored the JSON setting, which it now follows |
+
+## 1 December 2026: mandates should decide on attested facts
+
+A paper from the pre-pilot asking to reconsider point 7. A condition reads the payload, and the agent writes it, so a mandate decides on claims. Re-checking at the receiver makes the effect safe, not the decision sound. And once actions carry only ids, the narrow pattern of point 14, a condition has nothing to read but what the agent typed beside them. In the evaluation, every field the candidate mandates decided on was the agent's own claim.
+
+The status of point 7 is changed: attested facts come first, roadmap item 4, ahead of the receivers, with a design note, [design-facts.md](design-facts.md). A check is read-only, so a checker can stand beside the system before any receiver writes, and a dry run gets facts now. One nuance: a mandate on an ids-only action is not empty without them, since the agent, the risk limit, the budget and limits per key still bound it. What it cannot bound is how much, unless the bound sits in receiver code rather than in a granted, logged mandate.
+
+| Point | Status |
+|---|---|
+| The decision rests on claims, so an audit cannot tell a sound allowance from a lucky one | Roadmap: item 4, [for the dry run](roadmap.md#for-the-dry-run); the basis and its log event carry the facts' digest and the key that signed them |
+| A dry run's coverage is measured on claimed facts, the figure a team decides on | Roadmap: item 4; dry runs and the try decide on the checked facts. An action may have a checker before it is connected, so the dry run has facts too. Proposals without facts (made before checks, or whose check failed) are counted apart by the try. Until then, [design-trying.md](design-trying.md#what-it-is-not) says the try's figures rest on what the agent wrote |
+| Budgets and limits count proposals allowed on false facts | Roadmap: item 4; where an action pairs a payload field with a fact, a claim that disagrees holds the proposal for a person, so it never reaches a mandate's count. A budget in money reads only an attested amount ([expected by adopters](roadmap.md#expected-by-adopters)). A mandate that reads an unpaired payload field, on an action not held to facts only, still counts claims |
+| Narrow, ids-only actions leave a mandate nothing to decide on | Roadmap: item 4, before the receivers' narrow pattern (item 6), so mandates on narrow actions have facts to read |
+| The flow: a read-only, signed check before the mandate; facts in a declared schema, signed by the receiver; conditions over `facts.*`; an owner may require facts only; a failed check goes to a person, never to the claims; checked again at delivery, with `facts_changed` | Roadmap: item 4, settled in [design-facts.md](design-facts.md); checking again at delivery and `facts_changed` are the receiver's side, item 6 |
+| Dry runs run the check too | Roadmap: item 4; a checker may stand before any receiver does |
+| Claims and attested facts side by side for the reviewer, mismatches marked | Roadmap: item 4 |
+| The rate of mismatches between claims and facts as a measure of the agent's accuracy, without an answer key | Roadmap: item 4, exported per action, agent and model |
+| It completes "paths the agent could not verify" | Roadmap: that item stays [not yet common](roadmap.md#not-yet-common), and now points to attested facts as the half that lets a proposal through |
+| Costs: a check endpoint per receiver, a state while checking, a key set per receiver, a `facts.` namespace in both evaluators, freshness, mixed actions | Roadmap: item 4, each settled in [design-facts.md](design-facts.md): a checker per action, with keys the owner registers; no new status, a check job beside it; `facts.*` in both evaluators and their tests; facts valid for a set time for a mandate, offered for a new check when a person decides later, and checked again at delivery; claim-only fields read, under facts only, where the owner names them. Every proposal of an action that declares facts is checked; an action that declares none is not. The check handler and the conformance test are item 6 |
+
+## 1 December 2026: fitting into an existing agent setup
+
+A second round, after the evaluation below. Four reviewers looked at how pgmandate would fit an organisation's existing setup: agent runtimes (background jobs, an advisor service, coding-agent platforms, people's own sessions), a connectors gateway that exposes tools under a person's identity, receivers in a Go backend on Kubernetes, and a platform on Google Cloud with Cloud SQL signed into by IAM only and an OpenID Connect provider. Numbers continue from the first round.
+
+It fits background agents proposing writes to a system agents cannot write to today: the agent's own code proposes over HTTP, and the model never sees the token. It fits poorly, for now, as a governor of writes agents can already make, or of people's own sessions: agents are static tokens bound to no person, and there is no identity to carry out a write with hours later. Standing it up takes an estimated three to five days.
+
+| # | Point | Status |
+|---|---|---|
+| 19 | IAM database sign-in for the application role; Cloud SQL's memberships for IAM users against the role check; migrations by a separate owner identity | Roadmap: [before an agent goes live](roadmap.md#before-an-agent-goes-live), item 11. [running.md](running.md#on-cloud-run) says what works today |
+| 20 | Behind a load balancer the limit on failed tokens counted the balancer's address, so twenty bad tokens a minute from anyone locked out everyone | Built: `MANDATE_CLIENT_IP_HOPS`, the client's address that many entries from the right (`pkg/authlimit`); entries across header lines count in order, and fewer entries than proxies falls back to the connection's address. It trusts the path, so [running.md](running.md#on-cloud-run) says to close the service's own address |
+| 21 | Logs nothing cloud error reporting reads; no metrics; `/healthz` only pings the database | Built: `MANDATE_LOG_FORMAT=json`, with `severity`, `message`, and on an error the type Error Reporting takes an entry by (not yet checked against a live project). Roadmap: metrics, and a health check that covers the job queue, item 11 |
+| 22 | Retention: drop payloads and justifications after N days, keeping digests | Roadmap: with erasure, [before an agent goes live](roadmap.md#before-an-agent-goes-live), item 9 |
+| 23 | The signing key is a raw seed anyone with access to its secret can forge deliveries with; the owner can rebuild the log | Built: [running.md](running.md#on-cloud-run) says how to keep it from everyone but the server, with a deny policy. Roadmap: a KMS signer under [expected by adopters](roadmap.md#expected-by-adopters). The owner's power over the log is admitted in the threat model, and a head kept elsewhere is the check |
+| 24 | Receivers behind cloud IAM: an ID token or an auth header per connector, and an allowlist of private hosts; the delivery transport ignores proxies | Roadmap: item 11, both. Ignoring proxies is on purpose, since the receiver's address is checked at the connection made; an egress proxy the operator sets is in item 11 with that check kept |
+| 25 | Upgrades without an outage when revisions overlap; the server cannot scale to zero | Built: [running.md](running.md#on-cloud-run) gives the upgrade with a short stop, and the minimum of one instance with CPU always on. Roadmap: migrations a server one version older survives, item 11 |
+| 26 | Cloud Run: read `PORT`; the first tenant from a job; a recipe; the image mirrored and pinned by digest | Built: `PORT` is read on Cloud Run, and [running.md](running.md#on-cloud-run) covers the first tenant, the image, ingress, secrets and upgrading. Roadmap: the end-to-end recipe for Cloud Run and Cloud SQL, item 11, once IAM sign-in is tested |
+| — | Points 7, 11 and 16 of the first round come before a first live write | Roadmap: 7 is attested facts first, item 4, and the receiver, item 6; 16's role for delivering is [before an agent goes live](roadmap.md#before-an-agent-goes-live), item 10; 11 is item 5 |
+| — | An outside security review (point 16) before a first live write | Decided: wanted before a live write that matters, and kept under [Evidence](roadmap.md#evidence-alongside); it is not the author's to schedule. Until one happens, the author's own attack is written up ([privilege-attack.md](privilege-attack.md)) |
+| — | Point 6, conditions with the time of the decision, before a first live write | Decided: after the pilot until a pilot's action needs it. The receiver's narrow pattern, which works out dates itself, covers the case meanwhile, and the change touches both evaluators, so it gets a design note of its own |
+| 27 | Agent identity from the organisation's identity provider, not static tokens | Roadmap: [expected by adopters](roadmap.md#expected-by-adopters) |
+| 28 | Who an agent acts for: "requested by", set by a trusted caller, carried in the delivery, and refused as approver | Roadmap: expected by adopters |
+| 29 | A groups claim mapped to tenant roles | Roadmap: expected by adopters |
+| 30 | Sessions that end with the identity provider: a default of ten hours or less, and back-channel logout | Roadmap: item 8, [before an agent goes live](roadmap.md#before-an-agent-goes-live) |
+| 31 | A connectors gateway as a trusted proposer that carries writes out on signed deliveries | Roadmap: [when a team has the need](roadmap.md#when-a-team-has-the-need), with a design note first; it is not the decision endpoint under "Deliberately not", since nothing runs without a signed delivery |
+| 32 | The generated Go client as a module of its own | Roadmap: expected by adopters, with the other clients |
+| 33 | Callbacks or MCP Tasks instead of polling | Roadmap: already there, "waiting without polling", [expected by adopters](roadmap.md#expected-by-adopters) |
+| 34 | Limits per hour or per day beside the month | Roadmap: with limits per key, item 7 |
+| 35 | Proposals that bundle several actions, or guidance on one per item | Built: [agents.md](agents.md#one-proposal-per-change) asks for one proposal per change. Roadmap: bundles [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |
+| 36 | A before-and-after view for configuration changes | Roadmap: with the reviewer's experience, [expected by adopters](roadmap.md#expected-by-adopters) |
+| 37 | Environments as a field of their own | Roadmap: [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |
+| — | Fits well: new, consequential actions on a system agents cannot write today, carrying ids a receiver re-checks; an advisor's proposals as typed actions, one per admin call, not one generic "call any method" | Built: [agents.md](agents.md#one-proposal-per-change) says an action is one typed operation, not a way to call anything |
+| — | Fits well, later: a few unattended high-risk writes by machine identities | Decided: high risk is never delegated to a mandate ([scope](scope.md)), so these wait for a person today; two approvers for high risk are on the roadmap, and agent identity from the provider (27) comes first |
+| — | Fits poorly: high-volume self-scoped writes, large bodies, interactive writes a person already watches, writes already governed downstream | Decided: agreed, and within the [scope](scope.md): pgmandate is for consequential changes, where a decision is worth a row. Payloads kept for good are retention, point 22 |
+| — | The estimate: three to five days to stand up, about $120 a month on Cloud Run with Cloud SQL | Decided: nothing to change; kept for the case study's figures |
+
+## 1 December 2026: an evaluation of 14 past cases
+
+An adopter replayed 14 past cases through `main` at `90afc3c`. A read-only agent ran in a dry run, only proposing, against actions not yet connected and two candidate mandates. Five reviewers then went through it: security and control, platform cost, reviewer workflow and evaluation, the market, and the adopter's own assessment.
+
+The loop worked unaided: dry runs, records of no action, verdicts, and the export of every dry run. All five reviews found it not ready for production writes, for maturity, for the cost of hosting a new Postgres system, and because the real control is a receiver the adopter writes. The design was not the reason.
+
+| # | Point | Status |
+|---|---|---|
+| — | Release `main` as it stands, with point 4 first, and the try in a release of its own | Decided: no releases on a schedule while the author is the only user; work goes to `main` and the pilot runs from a commit ([decisions.md](decisions.md#2026-12-01-the-pre-pilots-second-round-placed)). Point 4 is built |
+| — | Nothing live was tested: every field a mandate decided on was the agent's own claim | Roadmap: facts a system attests, item 4, which make the decision rest on what the system holds, and the receiver's narrow pattern, item 6, which makes the effect safe (points 7 and 14, and the paper on attested facts above) |
+| — | Against an in-house build (a proposals table, an approval page, typed receivers), pgmandate wins only on standing grants with budgets and the audit chain; at low volume, a plain admin API with a person clicking is enough | Decided: agreed, and said where pgmandate is described (point 18); it pays off when review of each case is the bottleneck |
+| 1 | Review effort can't be measured: record when a person first opens a proposal, per person, and export it | Roadmap: [what an evaluation reads](roadmap.md#for-the-dry-run), item 5 |
+| 2 | A case reference across attempts, on `propose` and `record_no_action`, shown with the case's earlier items and exported | Roadmap: item 5 |
+| 3 | Narrow the export by the agent's version and a window | Roadmap: item 5 |
+| 4 | A record of no action for `none` exported risk `low`, which reads as assessed | Built: it is shown, exported and logged with no risk; `low` stays in the table as its floor (`Proposal.ShownRisk`). Log events written before keep `low`, since the log only grows |
+| 5 | Count refused proposals per agent, action and code, without the payload, and export them | Roadmap: item 5 |
+| 6 | Conditions that compare a timestamp in the payload with the time of the decision | Roadmap: [after the pilot](roadmap.md#expected-by-adopters), needs a design note of its own, since both evaluators and their tests change |
+| 7 | Claims a receiver re-checks, with a result per claim in the delivery answer, before going live; of "facts a receiver has attested" and "paths the agent could not verify", the first a precondition for a live pilot | Roadmap: attested facts first, item 4 ([design-facts.md](design-facts.md)); re-checked claims with the receiver, [before an agent goes live](roadmap.md#before-an-agent-goes-live), item 6; paths the agent could not verify stay [not yet common](roadmap.md#not-yet-common). Changed on 1 December, after the paper on attested facts (above): it first kept attested facts after the pilot, reasoning that a receiver that re-checks makes the effect safe. That holds for the effect, not for the decision, and with ids-only actions a mandate has nothing else to read. Attested facts now come first, item 4, ahead of the receivers (item 6), and the receiver still checks again when it writes, answering with a result per fact |
+| 8 | Labels from a known outcome, kept apart from a person's verdict | Decided: scoring stays outside pgmandate, as the report leaned; it took about 150 lines, and pgmandate stays smaller |
+| 9 | Building the image from a checkout isn't documented | Built: `make image`, in [running.md](running.md#building-the-image-yourself) |
+| 10 | `-json` output, and an `apply -f` that sets up a tenant from one file | Roadmap: [after the pilot](roadmap.md#expected-by-adopters) |
+| 11 | Live mode loses the evaluation: an audit verdict on what a mandate allowed, with a sampled queue; records of no action kept in live mode | Roadmap: item 5 |
+| 12 | Cloud SQL and AlloyDB with IAM sign-in: a tested, documented setup | Roadmap: moved to [before an agent goes live](roadmap.md#before-an-agent-goes-live), item 11, with point 19 of the next round; needs a real instance, and probably a new dependency |
+| 13 | Erasure of personal data from payloads before a live pilot about end users | Roadmap: moved to [before an agent goes live](roadmap.md#before-an-agent-goes-live) |
+| 14 | Receivers: lead with the narrow pattern, a receiver that takes ids and works out every fact itself | Roadmap: the first pattern of the receiver kit, [before an agent goes live](roadmap.md#before-an-agent-goes-live) |
+| 15a | Edit per field, using the owner's fields, not raw JSON | Roadmap: [after the pilot](roadmap.md#expected-by-adopters), with a reviewer who is not an engineer |
+| 15b | Evidence references a reviewer can follow, from link patterns an owner sets per source | Roadmap: after the pilot; it reuses the fields' link rule |
+| 15c | The chat notice may carry the owner's field values, never the agent's text | Roadmap: after the pilot |
+| 15d | Verdict reasons an owner can label | Roadmap: after the pilot |
+| 16 | An outside review, a stability promise, a runbook for high availability, a second maintainer; a separate role for delivering and sessions tied to the provider; a pilot run by someone else counts for more | Roadmap: the role for delivering moved to [before an agent goes live](roadmap.md#before-an-agent-goes-live), where sessions tied to the provider already were; the outside review stays under [Evidence](roadmap.md#evidence-alongside); a stability promise, a runbook, a second maintainer and a pilot run by someone else are under [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |
+| 17 | `landscape.md` is incomplete for late 2026 | Roadmap: [being found](roadmap.md#being-found); each source is checked before it is written in, since the scan was not verified |
+| 18 | Lead with "standing, bounded grants for agent writes, tried against the record before granting"; for the dry run, export to an evaluation platform's format, or say plainly that *would allow* is its own value | Roadmap: [being found](roadmap.md#being-found), both halves: the lead, and that a dry run's own value is *would allow*; the export in an evaluation dataset's format is under [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |
+| — | Already on the roadmap, and confirmed: the try, limits per key, routing by case | The try is built ([design-trying.md](design-trying.md)); limits per key stay [before an agent goes live](roadmap.md#before-an-agent-goes-live); routing follows the case reference (2) |
+
+The privilege attack ([privilege-attack.md](privilege-attack.md)) ran in the same days, and was not part of this feedback.
+
+## 30 November 2026: what the evaluation's first plan and first run asked for
+
+The first plan for the evaluation, and its first run against 0.1.4, asked for these. Each is in [decisions.md](decisions.md), in the entries of that date.
+
+| Point | Status |
+|---|---|
+| An agent that only proposes, and is told to do nothing itself | Built (`-only-proposes`) |
+| An action defined before it is connected | Built (connector `none`) |
+| Times in the export: proposed, and judged | Built (`proposedAt`, `verdictAt`) |
+| Every dry run in the export, whatever became of it | Built (`-all-dry-runs`) |
+| Who wrote each proposal: client, model, agent version | Built |
+| Why a waiting proposal waits, and what stood in each condition's way | Built (`skipped`, `waited`, `unmet`) |
+| The agent's account in the export, when asked | Built (`-with-account`) |
+| The payload a person would have approved on a dry run's edit | Built |
+| Whether the agent is in a dry run, and only proposes, before its first proposal | Built (`list_actions`) |
+| A record that the agent looked at a case and proposed nothing | Built (`record_no_action`) |
+| Paths the agent could not verify | Roadmap: [not yet common](roadmap.md#not-yet-common) |
+| Conditions that compare with now | Roadmap: after the pilot (1 December, point 6) |

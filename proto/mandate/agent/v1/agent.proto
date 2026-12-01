@@ -264,6 +264,8 @@ message Proposal {
   string title = 3;
   // As decided: a person may have edited it.
   string payload_json = 4;
+  // low, medium or high; empty for a record of no action that names none,
+  // which has no action to assess.
   string risk = 5;
   repeated string flags = 6;
   // pending, approved, rejected, executed, withdrawn or expired; for a dry

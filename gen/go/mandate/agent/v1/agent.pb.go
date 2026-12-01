@@ -1304,9 +1304,11 @@ type Proposal struct {
 	Action     string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
 	Title      string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// As decided: a person may have edited it.
-	PayloadJson string   `protobuf:"bytes,4,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
-	Risk        string   `protobuf:"bytes,5,opt,name=risk,proto3" json:"risk,omitempty"`
-	Flags       []string `protobuf:"bytes,6,rep,name=flags,proto3" json:"flags,omitempty"`
+	PayloadJson string `protobuf:"bytes,4,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	// low, medium or high; empty for a record of no action that names none,
+	// which has no action to assess.
+	Risk  string   `protobuf:"bytes,5,opt,name=risk,proto3" json:"risk,omitempty"`
+	Flags []string `protobuf:"bytes,6,rep,name=flags,proto3" json:"flags,omitempty"`
 	// pending, approved, rejected, executed, withdrawn or expired; for a dry
 	// run pending, would_allow, dismissed, withdrawn or expired.
 	Status    string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"`

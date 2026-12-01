@@ -28,6 +28,7 @@ import {
   shortId,
   skipText,
   statusLabel,
+  countOf,
   executions,
   toDate,
   verdictLabel,
@@ -60,7 +61,9 @@ const isNoAction = (p: Proposal) => p.kind === "no_action";
 const noActionState = (p: Proposal) =>
   p.status === "pending" ? "Waiting" : p.verdict ? (noActionVerdictLabel[p.verdict.verdict] ?? p.verdict.verdict) : "Set aside";
 
+/** No badge for no risk: a record of no action that names none has no action to assess. */
 function RiskBadge({ risk }: { risk: string }) {
+  if (!risk) return null;
   return <Badge tone={riskTone[risk] ?? "neutral"}>{riskLabel[risk] ?? risk} risk</Badge>;
 }
 
@@ -427,7 +430,7 @@ function Account({ proposal }: { proposal: Proposal }) {
           ) : null}
           {long ? (
             <Button variant="ghost" size="sm" className="mt-2 -ml-2" aria-expanded={open} aria-controls="account-text" onClick={() => setOpen(!open)}>
-              {open ? "Show less" : proposal.evidence.length > 0 ? `Read it all, with ${proposal.evidence.length} references` : "Read it all"}
+              {open ? "Show less" : proposal.evidence.length > 0 ? `Read it all, with ${countOf(proposal.evidence.length, "reference", "references")}` : "Read it all"}
             </Button>
           ) : null}
           <p className="mt-3 text-[12px] text-muted">

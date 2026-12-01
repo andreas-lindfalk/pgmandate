@@ -94,6 +94,11 @@ type MandateEvent struct {
 	CreatedAt time.Time
 }
 
+type MandateLock struct {
+	TenantId uuid.UUID
+	Name     string
+}
+
 type MandateMandate struct {
 	Id            uuid.UUID
 	TenantId      uuid.UUID

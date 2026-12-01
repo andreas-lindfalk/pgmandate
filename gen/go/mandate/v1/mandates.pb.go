@@ -490,6 +490,509 @@ func (*RevokeMandateResponse) Descriptor() ([]byte, []int) {
 	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{6}
 }
 
+type TryMandateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty means every agent of the tenant.
+	AgentId string   `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Actions []string `protobuf:"bytes,2,rep,name=actions,proto3" json:"actions,omitempty"`
+	MaxRisk string   `protobuf:"bytes,3,opt,name=max_risk,json=maxRisk,proto3" json:"max_risk,omitempty"`
+	// How many executions it may allow per UTC calendar month.
+	BudgetCount int64 `protobuf:"varint,4,opt,name=budget_count,json=budgetCount,proto3" json:"budget_count,omitempty"`
+	// Optional CEL condition, as for a grant.
+	Condition string `protobuf:"bytes,5,opt,name=condition,proto3" json:"condition,omitempty"`
+	// Optional window on when the proposals were made: from since, before
+	// until. Without them, the whole record.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=since,proto3" json:"since,omitempty"`
+	Until         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=until,proto3" json:"until,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryMandateRequest) Reset() {
+	*x = TryMandateRequest{}
+	mi := &file_mandate_v1_mandates_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryMandateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryMandateRequest) ProtoMessage() {}
+
+func (x *TryMandateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_mandates_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryMandateRequest.ProtoReflect.Descriptor instead.
+func (*TryMandateRequest) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TryMandateRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *TryMandateRequest) GetActions() []string {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+func (x *TryMandateRequest) GetMaxRisk() string {
+	if x != nil {
+		return x.MaxRisk
+	}
+	return ""
+}
+
+func (x *TryMandateRequest) GetBudgetCount() int64 {
+	if x != nil {
+		return x.BudgetCount
+	}
+	return 0
+}
+
+func (x *TryMandateRequest) GetCondition() string {
+	if x != nil {
+		return x.Condition
+	}
+	return ""
+}
+
+func (x *TryMandateRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *TryMandateRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
+// How many proposals had each verdict; none when nobody gave one.
+type TryCounts struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Approve       int64                  `protobuf:"varint,1,opt,name=approve,proto3" json:"approve,omitempty"`
+	Edit          int64                  `protobuf:"varint,2,opt,name=edit,proto3" json:"edit,omitempty"`
+	Reject        int64                  `protobuf:"varint,3,opt,name=reject,proto3" json:"reject,omitempty"`
+	None          int64                  `protobuf:"varint,4,opt,name=none,proto3" json:"none,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryCounts) Reset() {
+	*x = TryCounts{}
+	mi := &file_mandate_v1_mandates_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryCounts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryCounts) ProtoMessage() {}
+
+func (x *TryCounts) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_mandates_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryCounts.ProtoReflect.Descriptor instead.
+func (*TryCounts) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *TryCounts) GetApprove() int64 {
+	if x != nil {
+		return x.Approve
+	}
+	return 0
+}
+
+func (x *TryCounts) GetEdit() int64 {
+	if x != nil {
+		return x.Edit
+	}
+	return 0
+}
+
+func (x *TryCounts) GetReject() int64 {
+	if x != nil {
+		return x.Reject
+	}
+	return 0
+}
+
+func (x *TryCounts) GetNone() int64 {
+	if x != nil {
+		return x.None
+	}
+	return 0
+}
+
+// How many proposals the draft left to a person for one reason, a skip
+// reason as an execution writes it.
+type TryReason struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Reason        string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	Count         int64                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryReason) Reset() {
+	*x = TryReason{}
+	mi := &file_mandate_v1_mandates_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryReason) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryReason) ProtoMessage() {}
+
+func (x *TryReason) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_mandates_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryReason.ProtoReflect.Descriptor instead.
+func (*TryReason) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TryReason) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *TryReason) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+type TriedProposal struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	AgentId    string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Action     string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	Title      string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Risk       string                 `protobuf:"bytes,5,opt,name=risk,proto3" json:"risk,omitempty"`
+	Status     string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
+	DryRun     bool                   `protobuf:"varint,7,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	ProposedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=proposed_at,json=proposedAt,proto3" json:"proposed_at,omitempty"`
+	// Whether the draft would have allowed it; when not, why.
+	Allowed bool   `protobuf:"varint,9,opt,name=allowed,proto3" json:"allowed,omitempty"`
+	Reason  string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The person's verdict and its reason, empty when nobody gave one.
+	Verdict       string `protobuf:"bytes,11,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	VerdictReason string `protobuf:"bytes,12,opt,name=verdict_reason,json=verdictReason,proto3" json:"verdict_reason,omitempty"`
+	// For an edit: whether the draft would have allowed the payload the
+	// person approved. Unset when no such payload is kept.
+	EditAllowed   *bool `protobuf:"varint,13,opt,name=edit_allowed,json=editAllowed,proto3,oneof" json:"edit_allowed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriedProposal) Reset() {
+	*x = TriedProposal{}
+	mi := &file_mandate_v1_mandates_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriedProposal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriedProposal) ProtoMessage() {}
+
+func (x *TriedProposal) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_mandates_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriedProposal.ProtoReflect.Descriptor instead.
+func (*TriedProposal) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *TriedProposal) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetRisk() string {
+	if x != nil {
+		return x.Risk
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+func (x *TriedProposal) GetProposedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ProposedAt
+	}
+	return nil
+}
+
+func (x *TriedProposal) GetAllowed() bool {
+	if x != nil {
+		return x.Allowed
+	}
+	return false
+}
+
+func (x *TriedProposal) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetVerdictReason() string {
+	if x != nil {
+		return x.VerdictReason
+	}
+	return ""
+}
+
+func (x *TriedProposal) GetEditAllowed() bool {
+	if x != nil && x.EditAllowed != nil {
+		return *x.EditAllowed
+	}
+	return false
+}
+
+type TryMandateResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Proposals judged, allowed and left to a person.
+	Judged           int64        `protobuf:"varint,1,opt,name=judged,proto3" json:"judged,omitempty"`
+	Allowed          int64        `protobuf:"varint,2,opt,name=allowed,proto3" json:"allowed,omitempty"`
+	Left             int64        `protobuf:"varint,3,opt,name=left,proto3" json:"left,omitempty"`
+	LeftByReason     []*TryReason `protobuf:"bytes,4,rep,name=left_by_reason,json=leftByReason,proto3" json:"left_by_reason,omitempty"`
+	AllowedByVerdict *TryCounts   `protobuf:"bytes,5,opt,name=allowed_by_verdict,json=allowedByVerdict,proto3" json:"allowed_by_verdict,omitempty"`
+	LeftByVerdict    *TryCounts   `protobuf:"bytes,6,opt,name=left_by_verdict,json=leftByVerdict,proto3" json:"left_by_verdict,omitempty"`
+	// Allowed, and a person rejected or edited: how many, and at most 200
+	// of them, newest first.
+	ObjectedCount int64            `protobuf:"varint,7,opt,name=objected_count,json=objectedCount,proto3" json:"objected_count,omitempty"`
+	Objected      []*TriedProposal `protobuf:"bytes,8,rep,name=objected,proto3" json:"objected,omitempty"`
+	// Left to a person, and a person approved unedited: how many, by
+	// reason, and at most 200 of them, newest first.
+	PassedCount    int64            `protobuf:"varint,9,opt,name=passed_count,json=passedCount,proto3" json:"passed_count,omitempty"`
+	PassedByReason []*TryReason     `protobuf:"bytes,10,rep,name=passed_by_reason,json=passedByReason,proto3" json:"passed_by_reason,omitempty"`
+	Passed         []*TriedProposal `protobuf:"bytes,11,rep,name=passed,proto3" json:"passed,omitempty"`
+	// Records of no action a person rejected naming an action the draft
+	// covers: proposals the agent should have made, which no rule can allow.
+	Missed        int64 `protobuf:"varint,12,opt,name=missed,proto3" json:"missed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryMandateResponse) Reset() {
+	*x = TryMandateResponse{}
+	mi := &file_mandate_v1_mandates_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryMandateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryMandateResponse) ProtoMessage() {}
+
+func (x *TryMandateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_mandates_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryMandateResponse.ProtoReflect.Descriptor instead.
+func (*TryMandateResponse) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_mandates_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TryMandateResponse) GetJudged() int64 {
+	if x != nil {
+		return x.Judged
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetAllowed() int64 {
+	if x != nil {
+		return x.Allowed
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetLeft() int64 {
+	if x != nil {
+		return x.Left
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetLeftByReason() []*TryReason {
+	if x != nil {
+		return x.LeftByReason
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetAllowedByVerdict() *TryCounts {
+	if x != nil {
+		return x.AllowedByVerdict
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetLeftByVerdict() *TryCounts {
+	if x != nil {
+		return x.LeftByVerdict
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetObjectedCount() int64 {
+	if x != nil {
+		return x.ObjectedCount
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetObjected() []*TriedProposal {
+	if x != nil {
+		return x.Objected
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetPassedCount() int64 {
+	if x != nil {
+		return x.PassedCount
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetPassedByReason() []*TryReason {
+	if x != nil {
+		return x.PassedByReason
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetPassed() []*TriedProposal {
+	if x != nil {
+		return x.Passed
+	}
+	return nil
+}
+
+func (x *TryMandateResponse) GetMissed() int64 {
+	if x != nil {
+		return x.Missed
+	}
+	return 0
+}
+
 var File_mandate_v1_mandates_proto protoreflect.FileDescriptor
 
 const file_mandate_v1_mandates_proto_rawDesc = "" +
@@ -541,11 +1044,60 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\amandate\x18\x01 \x01(\v2\x13.mandate.v1.MandateR\amandate\"&\n" +
 	"\x14RevokeMandateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15RevokeMandateResponse2\x8c\x02\n" +
+	"\x15RevokeMandateResponse\"\x88\x02\n" +
+	"\x11TryMandateRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
+	"\aactions\x18\x02 \x03(\tR\aactions\x12\x19\n" +
+	"\bmax_risk\x18\x03 \x01(\tR\amaxRisk\x12!\n" +
+	"\fbudget_count\x18\x04 \x01(\x03R\vbudgetCount\x12\x1c\n" +
+	"\tcondition\x18\x05 \x01(\tR\tcondition\x120\n" +
+	"\x05since\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
+	"\x05until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"e\n" +
+	"\tTryCounts\x12\x18\n" +
+	"\aapprove\x18\x01 \x01(\x03R\aapprove\x12\x12\n" +
+	"\x04edit\x18\x02 \x01(\x03R\x04edit\x12\x16\n" +
+	"\x06reject\x18\x03 \x01(\x03R\x06reject\x12\x12\n" +
+	"\x04none\x18\x04 \x01(\x03R\x04none\"9\n" +
+	"\tTryReason\x12\x16\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x03R\x05count\"\x96\x03\n" +
+	"\rTriedProposal\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x12\n" +
+	"\x04risk\x18\x05 \x01(\tR\x04risk\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\x17\n" +
+	"\adry_run\x18\a \x01(\bR\x06dryRun\x12;\n" +
+	"\vproposed_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"proposedAt\x12\x18\n" +
+	"\aallowed\x18\t \x01(\bR\aallowed\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\x12\x18\n" +
+	"\averdict\x18\v \x01(\tR\averdict\x12%\n" +
+	"\x0everdict_reason\x18\f \x01(\tR\rverdictReason\x12&\n" +
+	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01B\x0f\n" +
+	"\r_edit_allowed\"\xa8\x04\n" +
+	"\x12TryMandateResponse\x12\x16\n" +
+	"\x06judged\x18\x01 \x01(\x03R\x06judged\x12\x18\n" +
+	"\aallowed\x18\x02 \x01(\x03R\aallowed\x12\x12\n" +
+	"\x04left\x18\x03 \x01(\x03R\x04left\x12;\n" +
+	"\x0eleft_by_reason\x18\x04 \x03(\v2\x15.mandate.v1.TryReasonR\fleftByReason\x12C\n" +
+	"\x12allowed_by_verdict\x18\x05 \x01(\v2\x15.mandate.v1.TryCountsR\x10allowedByVerdict\x12=\n" +
+	"\x0fleft_by_verdict\x18\x06 \x01(\v2\x15.mandate.v1.TryCountsR\rleftByVerdict\x12%\n" +
+	"\x0eobjected_count\x18\a \x01(\x03R\robjectedCount\x125\n" +
+	"\bobjected\x18\b \x03(\v2\x19.mandate.v1.TriedProposalR\bobjected\x12!\n" +
+	"\fpassed_count\x18\t \x01(\x03R\vpassedCount\x12?\n" +
+	"\x10passed_by_reason\x18\n" +
+	" \x03(\v2\x15.mandate.v1.TryReasonR\x0epassedByReason\x121\n" +
+	"\x06passed\x18\v \x03(\v2\x19.mandate.v1.TriedProposalR\x06passed\x12\x16\n" +
+	"\x06missed\x18\f \x01(\x03R\x06missed2\xd9\x02\n" +
 	"\x0eMandateService\x12Q\n" +
 	"\fListMandates\x12\x1f.mandate.v1.ListMandatesRequest\x1a .mandate.v1.ListMandatesResponse\x12Q\n" +
 	"\fGrantMandate\x12\x1f.mandate.v1.GrantMandateRequest\x1a .mandate.v1.GrantMandateResponse\x12T\n" +
-	"\rRevokeMandate\x12 .mandate.v1.RevokeMandateRequest\x1a!.mandate.v1.RevokeMandateResponseBCZAgithub.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1b\x06proto3"
+	"\rRevokeMandate\x12 .mandate.v1.RevokeMandateRequest\x1a!.mandate.v1.RevokeMandateResponse\x12K\n" +
+	"\n" +
+	"TryMandate\x12\x1d.mandate.v1.TryMandateRequest\x1a\x1e.mandate.v1.TryMandateResponseBCZAgithub.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1b\x06proto3"
 
 var (
 	file_mandate_v1_mandates_proto_rawDescOnce sync.Once
@@ -559,7 +1111,7 @@ func file_mandate_v1_mandates_proto_rawDescGZIP() []byte {
 	return file_mandate_v1_mandates_proto_rawDescData
 }
 
-var file_mandate_v1_mandates_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_mandate_v1_mandates_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_mandate_v1_mandates_proto_goTypes = []any{
 	(*Mandate)(nil),               // 0: mandate.v1.Mandate
 	(*ListMandatesRequest)(nil),   // 1: mandate.v1.ListMandatesRequest
@@ -568,25 +1120,41 @@ var file_mandate_v1_mandates_proto_goTypes = []any{
 	(*GrantMandateResponse)(nil),  // 4: mandate.v1.GrantMandateResponse
 	(*RevokeMandateRequest)(nil),  // 5: mandate.v1.RevokeMandateRequest
 	(*RevokeMandateResponse)(nil), // 6: mandate.v1.RevokeMandateResponse
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*TryMandateRequest)(nil),     // 7: mandate.v1.TryMandateRequest
+	(*TryCounts)(nil),             // 8: mandate.v1.TryCounts
+	(*TryReason)(nil),             // 9: mandate.v1.TryReason
+	(*TriedProposal)(nil),         // 10: mandate.v1.TriedProposal
+	(*TryMandateResponse)(nil),    // 11: mandate.v1.TryMandateResponse
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_mandate_v1_mandates_proto_depIdxs = []int32{
-	7, // 0: mandate.v1.Mandate.valid_from:type_name -> google.protobuf.Timestamp
-	7, // 1: mandate.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
-	7, // 2: mandate.v1.Mandate.revoked_at:type_name -> google.protobuf.Timestamp
-	0, // 3: mandate.v1.ListMandatesResponse.mandates:type_name -> mandate.v1.Mandate
-	0, // 4: mandate.v1.GrantMandateResponse.mandate:type_name -> mandate.v1.Mandate
-	1, // 5: mandate.v1.MandateService.ListMandates:input_type -> mandate.v1.ListMandatesRequest
-	3, // 6: mandate.v1.MandateService.GrantMandate:input_type -> mandate.v1.GrantMandateRequest
-	5, // 7: mandate.v1.MandateService.RevokeMandate:input_type -> mandate.v1.RevokeMandateRequest
-	2, // 8: mandate.v1.MandateService.ListMandates:output_type -> mandate.v1.ListMandatesResponse
-	4, // 9: mandate.v1.MandateService.GrantMandate:output_type -> mandate.v1.GrantMandateResponse
-	6, // 10: mandate.v1.MandateService.RevokeMandate:output_type -> mandate.v1.RevokeMandateResponse
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	12, // 0: mandate.v1.Mandate.valid_from:type_name -> google.protobuf.Timestamp
+	12, // 1: mandate.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
+	12, // 2: mandate.v1.Mandate.revoked_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: mandate.v1.ListMandatesResponse.mandates:type_name -> mandate.v1.Mandate
+	0,  // 4: mandate.v1.GrantMandateResponse.mandate:type_name -> mandate.v1.Mandate
+	12, // 5: mandate.v1.TryMandateRequest.since:type_name -> google.protobuf.Timestamp
+	12, // 6: mandate.v1.TryMandateRequest.until:type_name -> google.protobuf.Timestamp
+	12, // 7: mandate.v1.TriedProposal.proposed_at:type_name -> google.protobuf.Timestamp
+	9,  // 8: mandate.v1.TryMandateResponse.left_by_reason:type_name -> mandate.v1.TryReason
+	8,  // 9: mandate.v1.TryMandateResponse.allowed_by_verdict:type_name -> mandate.v1.TryCounts
+	8,  // 10: mandate.v1.TryMandateResponse.left_by_verdict:type_name -> mandate.v1.TryCounts
+	10, // 11: mandate.v1.TryMandateResponse.objected:type_name -> mandate.v1.TriedProposal
+	9,  // 12: mandate.v1.TryMandateResponse.passed_by_reason:type_name -> mandate.v1.TryReason
+	10, // 13: mandate.v1.TryMandateResponse.passed:type_name -> mandate.v1.TriedProposal
+	1,  // 14: mandate.v1.MandateService.ListMandates:input_type -> mandate.v1.ListMandatesRequest
+	3,  // 15: mandate.v1.MandateService.GrantMandate:input_type -> mandate.v1.GrantMandateRequest
+	5,  // 16: mandate.v1.MandateService.RevokeMandate:input_type -> mandate.v1.RevokeMandateRequest
+	7,  // 17: mandate.v1.MandateService.TryMandate:input_type -> mandate.v1.TryMandateRequest
+	2,  // 18: mandate.v1.MandateService.ListMandates:output_type -> mandate.v1.ListMandatesResponse
+	4,  // 19: mandate.v1.MandateService.GrantMandate:output_type -> mandate.v1.GrantMandateResponse
+	6,  // 20: mandate.v1.MandateService.RevokeMandate:output_type -> mandate.v1.RevokeMandateResponse
+	11, // 21: mandate.v1.MandateService.TryMandate:output_type -> mandate.v1.TryMandateResponse
+	18, // [18:22] is the sub-list for method output_type
+	14, // [14:18] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_mandates_proto_init() }
@@ -594,13 +1162,14 @@ func file_mandate_v1_mandates_proto_init() {
 	if File_mandate_v1_mandates_proto != nil {
 		return
 	}
+	file_mandate_v1_mandates_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_v1_mandates_proto_rawDesc), len(file_mandate_v1_mandates_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

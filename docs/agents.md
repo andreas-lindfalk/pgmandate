@@ -77,6 +77,12 @@ A new agent starts in a **dry run**, unless it is created live (*Live from the s
 - The inbox keeps waiting dry runs in a tab of their own, out of the queue a person works, and the log tags each of their events with `dryRun: true`. The decisions export leaves them out unless asked for: `export -dry-runs` holds those a mandate would have allowed or a person gave a verdict on, and `-all-dry-runs` every dry run, whatever became of it, each marked `dryRun`, with the verdict, the payload a person would have approved on an edit, and who wrote it. `-with-account` adds the agent's rationale and evidence, and `-no-actions` the records of no action among those dry runs, with an empty `action` and the one considered in `consideredAction`. [design-reviewing.md](design-reviewing.md#in-the-log-and-to-the-agent) lists every field.
 - An owner makes the agent live (`pgmandate agent mode -mode live`, or *Make live* in the UI) once the record shows what the mandates would do. Proposals made before keep what they were.
 
+## One proposal per change
+
+A proposal is one action with one payload, decided as a whole. An agent with several changes in mind, such as a set of configuration changes, proposes each as its own proposal, each with its own key. A person then approves one and rejects another, a mandate allows the low-risk ones and leaves the rest, and each receiver call can be refused or repeated on its own. A change that only makes sense with another belongs in one action whose receiver carries out both, not in two proposals that must both be approved.
+
+An action is one typed operation, with a schema of its own, such as one per admin call. A generic action that calls any method gives a person, a mandate and a receiver nothing to judge but a method name in a payload.
+
 ## Doing it once
 
 Agents repeat themselves: a tool call times out and is sent again, or a model is not sure a step went through. Each hop has one name for the work, so a repeat is recognised and nothing is done twice.

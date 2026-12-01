@@ -27,6 +27,7 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 curl -sf "$url/healthz" >/dev/null || fail "the server did not come up"
+curl -sf "$url/health" >/dev/null || fail "the health check is not at /health too, for platforms that reserve /healthz"
 
 echo "smoke: the setup link, from the log"
 link="$("${compose[@]}" logs pgmandate 2>&1 | grep -o "$url/setup#[A-Za-z0-9_-]*" | tail -1)"

@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -104,6 +105,10 @@ The commands below act on the database directly, as the person named with -as. R
                   -budget is how many executions it may allow per month. Without -agent the mandate
                   covers every agent of the tenant. -condition narrows it by the
                   payload: fields compared with literals (== != < <= > >= in), combined with && || !.
+  pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
+                [-condition CEL] [-since 2006-01-02] [-until 2006-01-02] [-limit 50]
+                  What the mandate would have done to the proposals already made, against what
+                  people decided. Nothing is granted or written. -limit caps each list shown.
   pgmandate agent limits -tenant ID -as EMAIL -agent ID -per-minute 30 -per-hour 300
                   How many proposals the agent may make; the database refuses the rest.
   pgmandate notify set -tenant ID -as EMAIL -kind slack|discord < address-file   (or -url https://hooks.slack.com/...)
@@ -148,13 +153,17 @@ Environment:
   MANDATE_CREATE_APP_ROLE    default true: migrate creates mandate_app when it is missing; false: a DBA
                                created it, and migrate only checks it
   MANDATE_REVOKE_PUBLIC_CREATE  true revokes CREATE on the schema public from everyone (default false)
-  MANDATE_HTTP_ADDR          default 127.0.0.1:8585
-  MANDATE_PUBLIC_URL         default http://<addr>
+  MANDATE_HTTP_ADDR          default 127.0.0.1:8585; on Cloud Run (K_SERVICE set), :$PORT
+  MANDATE_PUBLIC_URL         default http://<addr>; on Cloud Run required, and https
+  MANDATE_LOG_FORMAT         text (default) or json, one object a line with severity and message,
+                               as cloud logging reads them
   MANDATE_DEV_LOGIN          true lets anyone sign in with an email; only on a loopback address
   MANDATE_SESSION_TTL        default 168h
   MANDATE_CLIENT_IP_HEADER   the header a trusted reverse proxy writes the client's address in, such as
-                               X-Forwarded-For (its last entry is used); set it only when the proxy
-                               overwrites the header
+                               X-Forwarded-For; set it only behind a proxy that writes it
+  MANDATE_CLIENT_IP_HOPS     where the client's address is in that header, counted from the right,
+                               default 1: how many entries trusted proxies append. A Google Cloud load
+                               balancer appends two, the client's address and then its own
   MANDATE_OIDC_ISSUER, MANDATE_OIDC_CLIENT_ID, MANDATE_OIDC_CLIENT_SECRET, MANDATE_OIDC_REDIRECT_URL
   MANDATE_ALLOW_PRIVATE_CONNECTORS   true lets webhook connectors live on local and private addresses
   MANDATE_RECEIVER_ADDR      where receiver and the demo's receiver listen, default 127.0.0.1:8586
@@ -181,7 +190,13 @@ type config struct {
 	// clientIpHeader names the header a trusted reverse proxy writes the
 	// client's address in; empty uses the connection's.
 	clientIpHeader string
-	httpAddr       string
+	// clientIpHops is how many entries trusted proxies append to that header.
+	clientIpHops int
+	// logJson writes the logs as JSON, one object a line.
+	logJson bool
+	// onCloudRun says the server runs on Cloud Run (K_SERVICE is set).
+	onCloudRun bool
+	httpAddr   string
 	// appUrl, when set, is how the server connects as the app role; the
 	// owner connection is then not needed to serve.
 	appUrl     string
@@ -210,6 +225,28 @@ func loadConfig() (config, error) {
 		clientIpHeader:   os.Getenv("MANDATE_CLIENT_IP_HEADER"),
 	}
 	var err error
+	cfg.onCloudRun = os.Getenv("K_SERVICE") != ""
+	// Cloud Run names the port and expects the server on it on every
+	// interface; MANDATE_HTTP_ADDR still decides. Only there (K_SERVICE is
+	// set): a PORT left in a developer's shell never moves a local server
+	// off loopback.
+	if port := os.Getenv("PORT"); port != "" && os.Getenv("K_SERVICE") != "" && os.Getenv("MANDATE_HTTP_ADDR") == "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return cfg, errors.New("PORT is a port number, 1 to 65535")
+		}
+		cfg.httpAddr = ":" + strconv.Itoa(n)
+	}
+	if cfg.clientIpHops, err = strconv.Atoi(env("MANDATE_CLIENT_IP_HOPS", "1")); err != nil || cfg.clientIpHops < 1 || cfg.clientIpHops > 10 {
+		return cfg, errors.New("MANDATE_CLIENT_IP_HOPS is how many entries trusted proxies append to the header, 1 to 10")
+	}
+	switch format := env("MANDATE_LOG_FORMAT", "text"); format {
+	case "text":
+	case "json":
+		cfg.logJson = true
+	default:
+		return cfg, errors.New("MANDATE_LOG_FORMAT is text or json")
+	}
 	if cfg.createAppRole, err = strconv.ParseBool(env("MANDATE_CREATE_APP_ROLE", "true")); err != nil {
 		return cfg, errors.New("MANDATE_CREATE_APP_ROLE is true or false")
 	}
@@ -217,6 +254,12 @@ func loadConfig() (config, error) {
 		return cfg, errors.New("MANDATE_REVOKE_PUBLIC_CREATE is true or false")
 	}
 	cfg.publicUrl = env("MANDATE_PUBLIC_URL", "http://"+cfg.httpAddr)
+	// On Cloud Run the server is reached over https at an address it cannot
+	// work out; left to the default, links would say http://:PORT and
+	// cookies would not be marked secure.
+	if os.Getenv("K_SERVICE") != "" && !strings.HasPrefix(cfg.publicUrl, "https://") {
+		return cfg, errors.New("on Cloud Run, set MANDATE_PUBLIC_URL to the https address people reach the server at")
+	}
 	ttl, err := time.ParseDuration(env("MANDATE_SESSION_TTL", "168h"))
 	if err != nil {
 		return cfg, fmt.Errorf("MANDATE_SESSION_TTL: %w", err)
@@ -249,6 +292,30 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+// shutdownWaits is how long a stopping server lets requests run before
+// ending them, waits for them, and waits for the job queue. Cloud Run kills
+// a container ten seconds after asking it to stop, so there the whole stop
+// fits in about eight; a webhook call cut off then ends *unknown*, for a
+// person to settle, as any attempt that may have been sent does.
+func shutdownWaits(cfg config) (requests, httpServer, queue time.Duration) {
+	if cfg.onCloudRun {
+		return 2 * time.Second, 4 * time.Second, 4 * time.Second
+	}
+	return 3 * time.Second, 15 * time.Second, 30 * time.Second
+}
+
+// reportFatal says why the command stopped: a line of text, or with JSON
+// logs one JSON line at ERROR, so a server that stops at start, on a wrong
+// secret or a refused role, reaches cloud logging as one entry with its
+// severity rather than as lines of plain text.
+func reportFatal(w io.Writer, asJson bool, err error) {
+	if !asJson {
+		fmt.Fprintln(w, "error:", err)
+		return
+	}
+	slog.New(jsonLogs(w, slog.LevelInfo)).Error("pgmandate stopped: " + err.Error())
+}
+
 // stdin is where commands read a secret from, so tests can give one.
 var stdin io.Reader = os.Stdin
 
@@ -258,7 +325,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err := run(context.Background(), os.Args[1], os.Args[2:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		reportFatal(os.Stderr, os.Getenv("MANDATE_LOG_FORMAT") == "json", err)
 		os.Exit(1)
 	}
 }
@@ -278,13 +345,16 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 	if err != nil {
 		return err
 	}
+	if cfg.logJson {
+		slog.SetDefault(slog.New(jsonLogs(os.Stderr, slog.LevelInfo)))
+	}
 	switch command {
 	case "migrate":
 		return migrate(ctx, cfg)
 	case "serve":
 		return serve(ctx, cfg)
 	case "demo":
-		quietLogs()
+		quietLogs(cfg.logJson)
 		if err := migrate(ctx, cfg); err != nil {
 			return err
 		}
@@ -306,7 +376,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 			return fmt.Errorf("%s needs a subcommand", command)
 		}
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
-	case "grant", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions":
+	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions":
 		return admin(ctx, cfg, command, args, out)
 	case "verify-export":
 		return verifyExport(args, out)
@@ -315,6 +385,9 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 }
 
 func migrate(ctx context.Context, cfg config) error {
+	if err := refuseDefaultPasswordBeyondLoopback(ctx, cfg); err != nil {
+		return err
+	}
 	// A role setup creates gets the password, the local default included;
 	// one that is already there keeps its own unless one is given.
 	setup := db.Setup{CreateRole: cfg.createAppRole, NewRolePassword: cfg.appPassword, RevokePublicCreate: cfg.revokePublicCreate, Schemas: appSchemas}
@@ -345,6 +418,44 @@ var appSchemas = []string{db.Schema, jobs.Schema}
 
 // usesDefaultAppPassword says whether the app role would connect with the
 // password everyone can read in this repository.
+// refuseDefaultPasswordBeyondLoopback refuses to create the app role with
+// the repository's default password on a database that is not on this
+// machine, where anything that can reach it could sign in with it. A role
+// that is already there keeps its own password and is not refused here;
+// serve refuses the default beyond loopback on its own.
+func refuseDefaultPasswordBeyondLoopback(ctx context.Context, cfg config) error {
+	if !cfg.createAppRole || cfg.appPasswordGiven {
+		return nil
+	}
+	local, err := ownerOnThisMachine(cfg.ownerUrl)
+	if err != nil || local {
+		return err
+	}
+	pool, err := db.Open(ctx, cfg.ownerUrl)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, db.AppRole).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return errors.New("migrate would create the app role with the repository's default password on a database beyond this machine; set MANDATE_APP_PASSWORD, and give the same password to the server")
+	}
+	return nil
+}
+
+// ownerOnThisMachine says whether the owner connection reaches a database
+// on this machine: a loopback address, or a Unix socket.
+func ownerOnThisMachine(ownerUrl string) (bool, error) {
+	parsed, err := pgx.ParseConfig(ownerUrl)
+	if err != nil {
+		return false, fmt.Errorf("read MANDATE_DATABASE_URL: %w", err)
+	}
+	return strings.HasPrefix(parsed.Host, "/") || loopbackHost(parsed.Host), nil
+}
+
 func usesDefaultAppPassword(cfg config) bool {
 	if cfg.appUrl == "" {
 		return cfg.appPassword == "app"
@@ -370,6 +481,17 @@ func openServingApp(ctx context.Context, cfg config) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
+	// A server on a schema older than itself would answer health checks and
+	// fail every write, so it does not start. On a newer one it does: a
+	// server one version older keeps working while the next one rolls out.
+	level, err := schema.CheckLevel(ctx, pool)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if level > schema.Level() {
+		slog.WarnContext(ctx, "the database's schema is newer than this server; upgrade it", "schema", level, "server", schema.Level())
+	}
 	return pool, nil
 }
 
@@ -384,9 +506,59 @@ func openApp(ctx context.Context, cfg config) (*pgxpool.Pool, error) {
 	return db.Open(ctx, appUrl)
 }
 
+// jsonLogs writes one JSON object a line with the keys Cloud Logging reads:
+// severity (DEBUG, INFO, WARNING, ERROR), message and time. An error also
+// carries the type Error Reporting picks up a log entry by.
+func jsonLogs(w io.Writer, level slog.Level) slog.Handler {
+	return errorReporting{slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level, ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) > 0 {
+			return a
+		}
+		switch a.Key {
+		case slog.LevelKey:
+			severity := a.Value.String()
+			if severity == slog.LevelWarn.String() {
+				severity = "WARNING"
+			}
+			return slog.String("severity", severity)
+		case slog.MessageKey:
+			return slog.String("message", a.Value.String())
+		}
+		return a
+	}})}
+}
+
+// reportedErrorEvent is the type that makes Error Reporting take a log entry
+// that carries no stack trace.
+const reportedErrorEvent = "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent"
+
+// errorReporting marks each error for Error Reporting.
+type errorReporting struct{ slog.Handler }
+
+func (h errorReporting) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelError {
+		r = r.Clone()
+		r.AddAttrs(slog.String("@type", reportedErrorEvent))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h errorReporting) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return errorReporting{h.Handler.WithAttrs(attrs)}
+}
+
+func (h errorReporting) WithGroup(name string) slog.Handler {
+	return errorReporting{h.Handler.WithGroup(name)}
+}
+
 // quietLogs keeps the demo's output its story: the server and the queue it
-// runs log only warnings and errors beside it.
-func quietLogs() {
+// runs log only warnings and errors beside it, in the format asked for.
+// Every other command logs from info up, in either format.
+func quietLogs(asJson bool) {
+	if asJson {
+		slog.SetDefault(slog.New(jsonLogs(os.Stderr, slog.LevelWarn)))
+		return
+	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 }
 
@@ -540,7 +712,7 @@ func serve(ctx context.Context, cfg config) error {
 	}
 	defer listener.Close() //nolint:errcheck // Serve closes it; this is for the returns before
 	authService := auth.NewService(pool, auth.Config{DevLogin: cfg.devLogin, SessionTtl: cfg.sessionTtl, PublicUrl: cfg.publicUrl, Oidc: cfg.oidc})
-	if err := announceSetup(ctx, authService, cfg.publicUrl, os.Stderr); err != nil {
+	if err := announceSetup(ctx, authService, cfg.publicUrl, os.Stderr, cfg.logJson); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -563,7 +735,8 @@ func serve(ctx context.Context, cfg config) error {
 	mux.Handle("/", web.Handler())
 	// Healthy means the database answers: without it nothing is decided,
 	// so a load balancer should send no one here.
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	// Also at /health: Cloud Run reserves some paths that end in z.
+	health := func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := pool.Ping(ctx); err != nil {
@@ -571,7 +744,9 @@ func serve(ctx context.Context, cfg config) error {
 			return
 		}
 		_, _ = w.Write([]byte("ok"))
-	})
+	}
+	mux.HandleFunc("/healthz", health)
+	mux.HandleFunc("/health", health)
 	server := &http.Server{
 		Addr: cfg.httpAddr, Handler: frontDoor(mux, cfg),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 2 * time.Minute,
@@ -586,11 +761,12 @@ func serve(ctx context.Context, cfg config) error {
 	go func() {
 		defer close(done)
 		<-ctx.Done()
-		time.AfterFunc(3*time.Second, endRequests)
-		httpCtx, cancelHttp := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		requestsWait, httpWait, queueWait := shutdownWaits(cfg)
+		time.AfterFunc(requestsWait, endRequests)
+		httpCtx, cancelHttp := context.WithTimeout(context.WithoutCancel(ctx), httpWait)
 		defer cancelHttp()
 		_ = server.Shutdown(httpCtx)
-		queueCtx, cancelQueue := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		queueCtx, cancelQueue := context.WithTimeout(context.WithoutCancel(ctx), queueWait)
 		defer cancelQueue()
 		if err := queue.Stop(queueCtx); err != nil {
 			slog.Error("the job queue did not stop cleanly", "error", err)
@@ -616,14 +792,22 @@ const maxMcpBytes = 1 << 20
 // announceSetup writes the setup link, while nobody has set pgmandate up:
 // the way in for the first owner when there is no sign-in provider. Each
 // start makes a new one and voids the last.
-func announceSetup(ctx context.Context, authService *auth.Service, publicUrl string, out io.Writer) error {
+func announceSetup(ctx context.Context, authService *auth.Service, publicUrl string, out io.Writer, asJson bool) error {
 	token, made, err := authService.NewSetupLink(ctx)
 	if err != nil || !made {
 		return err
 	}
 	link := strings.TrimSuffix(publicUrl, "/") + auth.PathSetup + "#" + token
-	slog.Info("pgmandate is not set up yet; open the setup link to make the first tenant and its owner", "validMinutes", int(auth.SetupLinkLifetime/time.Minute))
-	fmt.Fprintf(out, "\n  Set up pgmandate, within %d minutes:\n  %s\n\n", int(auth.SetupLinkLifetime/time.Minute), link)
+	minutes := int(auth.SetupLinkLifetime / time.Minute)
+	if asJson {
+		// One entry, as cloud logging reads it, with the link in it: the
+		// banner's lines would arrive as separate entries with no severity.
+		slog.New(jsonLogs(out, slog.LevelInfo)).Warn("pgmandate is not set up yet; open the setup link to make the first tenant and its owner",
+			"validMinutes", minutes, "link", link)
+		return nil
+	}
+	slog.Info("pgmandate is not set up yet; open the setup link to make the first tenant and its owner", "validMinutes", minutes)
+	fmt.Fprintf(out, "\n  Set up pgmandate, within %d minutes:\n  %s\n\n", minutes, link)
 	return nil
 }
 
@@ -631,7 +815,7 @@ func announceSetup(ctx context.Context, authService *auth.Service, publicUrl str
 // and the limit on failed sign-ins and token checks per client address, in
 // this instance's memory.
 func frontDoor(mux http.Handler, cfg config) http.Handler {
-	limiter := authlimit.New(authlimit.Options{Header: cfg.clientIpHeader, SessionCookie: auth.CookieName, FlowCookie: auth.FlowCookieName})
+	limiter := authlimit.New(authlimit.Options{Header: cfg.clientIpHeader, Hops: cfg.clientIpHops, SessionCookie: auth.CookieName, FlowCookie: auth.FlowCookieName})
 	return harden(limiter.Handler(mux), cfg)
 }
 
@@ -987,6 +1171,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	noActions := flags.Bool("no-actions", false, "for proposals: the records of no action instead; for export: the records of no action among the dry runs")
 	expectedAction := flags.String("expected-action", "", "for verdict: with -verdict reject of a record of no action, the action that should have been proposed")
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
+	sinceText := flags.String("since", "", "for try: only proposals made from this day (2006-01-02, UTC) or time (RFC 3339)")
+	untilText := flags.String("until", "", "for try: only proposals made before this day or time")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -1020,6 +1206,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}}, {"all-dry-runs", []string{"export"}}, {"with-account", []string{"export"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
+		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
 			return fmt.Errorf("%s: -%s is for %s", command, only.flag, strings.Join(only.commands, " and "))
@@ -1262,6 +1449,33 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return err
 		}
 		printMandate(out, m, 0)
+	case "try":
+		if given["days"] || given["department"] {
+			return errors.New("try: a draft has no -days or -department; they decide nothing")
+		}
+		if *limit < 0 {
+			return errors.New("try: -limit is how many of each list to print, 0 or more")
+		}
+		draft := mandates.Draft{Actions: splitList(*actionList), MaxRisk: *maxRisk, BudgetCount: *budget, Condition: *condition}
+		if *agentId != "" {
+			id, err := uuid.Parse(*agentId)
+			if err != nil {
+				return errors.New("-agent must be an agent id")
+			}
+			draft.AgentId = &id
+		}
+		var window pgmandate.TryWindow
+		if window.Since, err = parseWhen(*sinceText, "-since"); err != nil {
+			return err
+		}
+		if window.Until, err = parseWhen(*untilText, "-until"); err != nil {
+			return err
+		}
+		result, err := kernel.TryMandate(scoped, draft, window)
+		if err != nil {
+			return err
+		}
+		printTry(out, result, *limit)
 	case "revoke":
 		id, err := uuid.Parse(*mandateId)
 		if err != nil {
@@ -1497,6 +1711,98 @@ func splitList(value string) []string {
 	return out
 }
 
+// parseWhen reads a day (UTC) or an RFC 3339 time; empty is nil.
+func parseWhen(text, flag string) (*time.Time, error) {
+	if text == "" {
+		return nil, nil
+	}
+	if day, err := time.Parse(time.DateOnly, text); err == nil {
+		return &day, nil
+	}
+	at, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be a day, 2006-01-02, or a time, 2006-01-02T15:04:05Z", flag)
+	}
+	return &at, nil
+}
+
+func printTry(out io.Writer, r proposals.TryResult, limit int) {
+	fmt.Fprintf(out, "%d %s judged: %d allowed, %d left to a person\n", r.Judged, plural(r.Judged, "proposal", "proposals"), r.Allowed, r.Left)
+	if r.Left > 0 {
+		fmt.Fprintf(out, "  left: %s\n", reasonCounts(r.LeftByReason))
+	}
+	if r.Judged > 0 {
+		fmt.Fprintf(out, "  %-8s %8s %8s %8s %8s\n", "", "approve", "edit", "reject", "none")
+		for _, row := range []struct {
+			name string
+			c    proposals.TryCounts
+		}{{"allowed", r.AllowedByVerdict}, {"left", r.LeftByVerdict}} {
+			fmt.Fprintf(out, "  %-8s %8d %8d %8d %8d\n", row.name, row.c.Approve, row.c.Edit, row.c.Reject, row.c.None)
+		}
+	}
+	fmt.Fprintf(out, "allowed, and a person rejected or edited: %d\n", r.Objected.Total)
+	printTried(out, r.Objected, limit)
+	fmt.Fprintf(out, "left to a person, and a person approved unedited: %d", r.Passed.Total)
+	if r.Passed.Total > 0 {
+		fmt.Fprintf(out, " (%s)", reasonCounts(r.PassedByReason))
+	}
+	fmt.Fprintln(out)
+	printTried(out, r.Passed, limit)
+	fmt.Fprintf(out, "proposals the agent should have made: %d (records of no action a person rejected naming an action this covers)\n", r.Missed)
+}
+
+func plural(n int64, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// reasonCounts lists counts by size, then by reason.
+func reasonCounts(counts map[string]int64) string {
+	reasons := make([]string, 0, len(counts))
+	for reason := range counts {
+		reasons = append(reasons, reason)
+	}
+	slices.SortFunc(reasons, func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+	})
+	parts := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		parts = append(parts, fmt.Sprintf("%d %s", counts[reason], reason))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func printTried(out io.Writer, list proposals.TryList, limit int) {
+	for i, p := range list.Proposals {
+		if i == limit {
+			break
+		}
+		line := fmt.Sprintf("  %s %s %s %q: %s", p.ProposedAt.UTC().Format(time.DateOnly), p.Id, p.Action, p.Title, p.Verdict)
+		if p.VerdictReason != "" {
+			line += " (" + p.VerdictReason + ")"
+		}
+		if !p.Allowed {
+			line += ", left for " + p.Reason
+		}
+		if p.EditAllowed != nil {
+			if *p.EditAllowed {
+				line += ", the payload approved would be allowed too"
+			} else {
+				line += ", the payload approved would not be allowed"
+			}
+		}
+		if p.DryRun {
+			line += ", dry run"
+		}
+		fmt.Fprintln(out, line)
+	}
+	if shown := min(len(list.Proposals), limit); int64(shown) < list.Total {
+		fmt.Fprintf(out, "  and %d more\n", list.Total-int64(shown))
+	}
+}
+
 func printMandate(out io.Writer, m mandates.Mandate, spent int64) {
 	agent := "any agent"
 	if m.AgentId != nil {
@@ -1579,7 +1885,11 @@ func printProposal(out io.Writer, p proposals.Proposal) {
 	case p.DryRun:
 		extra += " (dry run: never carried out)"
 	}
-	fmt.Fprintf(out, "%s %-9s %-7s %-16s %q%s\n", p.Id, p.ShownStatus(), p.Risk, action, p.Title, extra)
+	risk := p.ShownRisk()
+	if risk == "" {
+		risk = "-"
+	}
+	fmt.Fprintf(out, "%s %-9s %-7s %-16s %q%s\n", p.Id, p.ShownStatus(), risk, action, p.Title, extra)
 }
 
 func printEvent(out io.Writer, e events.Stored) {

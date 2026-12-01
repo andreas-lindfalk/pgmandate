@@ -57,7 +57,8 @@ examples/refunds/       A receiver that checks each claim in the payload against
 cmd/pgmandate/          The service binary and the operator's command line, with the demo
 deploy/                 Compose and Dockerfile; quickstart/ is the Docker-only quickstart and its smoke test
 docs/                   agents.md (connecting an agent), receivers.md (writing a receiver), running.md (running it, the settings, releasing),
-                        scope.md (canonical), landscape.md, design.md, design-0.1.md, design-sign-in.md, design-quickstart.md, design-reviewing.md, threat-model.md, roadmap.md, decisions.md,
+                        scope.md (canonical), landscape.md, design.md, design-0.1.md, design-sign-in.md, design-quickstart.md, design-reviewing.md, design-trying.md, design-facts.md,
+                        threat-model.md, privilege-attack.md, roadmap.md, decisions.md, feedback.md (feedback from use, point by point),
                         delivery-v2.schema.json (the delivery contract)
 ```
 
@@ -71,7 +72,7 @@ docs/                   agents.md (connecting an agent), receivers.md (writing a
 - **Scope:** `actor` carries tenant, actor and run id. Everything that touches the database reads them from the context; `db.InTx` sets the session variables per transaction. A tenant id is never passed around as a loose parameter.
 - **Errors:** `fault` codes. Return a code only when it is not Internal. `fault.FromDb` reads a refusal by a trigger or a policy as a coded error.
 - **Transactions:** `db.InTx`. Keep them short. Never make outgoing calls inside one. Events are appended in the same transaction as the change; follow-up work is a River job inserted in the same transaction.
-- **SQL:** when a table is added, the same migration decides `tenant_id` and its RLS policy, append-only triggers where rows must not change, `ON DELETE CASCADE` from tenants, and a test that another tenant cannot see the row. Queries inside triggers and functions filter by tenant themselves rather than relying on row level security. From 0.1.0 on, a migration that has reached `main` is never changed. Before 0.1.0 nothing is kept compatible: migrations may be rewritten or folded together, and a local database is reset (`docs/decisions.md`).
+- **SQL:** when a table is added, the same migration decides `tenant_id` and its RLS policy, append-only triggers where rows must not change, `ON DELETE CASCADE` from tenants, and a test that another tenant cannot see the row. Queries inside triggers and functions filter by tenant themselves rather than relying on row level security. Every trigger function says `SET search_path = pg_catalog, mandate, pg_temp`, and every function that runs with its owner's rights sets a path that ends with `pg_temp`, so neither reads names through the session's path; `privilege_test.go` fails on one that does not. Every migration also sets `mandate.schema_level()` to its own number, which a server checks at start (`schema.CheckLevel`); `schema/level_test.go` fails on one that does not. From 0.1.0 on, a migration that has reached `main` is never changed. Before 0.1.0 nothing is kept compatible: migrations may be rewritten or folded together, and a local database is reset (`docs/decisions.md`).
 - **Names:** Go uses strict CamelCase (`TenantId`, `HttpClient`). Environment variables are `MANDATE_*`.
 - **Logs:** `log/slog` with fields. Never log payloads, tokens or secrets. The one exception is the setup link, which the server prints while there is no tenant: single-use, 30 minutes, and for whoever runs the server.
 - **Generation:** `make gen` (buf and sqlc). Generated code (`gen/`, `web/src/gen/`, and everything in `modules/*/internal/repo/` except `queries/`) is checked in; never edit it by hand.
@@ -95,3 +96,4 @@ docs/                   agents.md (connecting an agent), receivers.md (writing a
 - Conventional Commits with the package as scope: `feat(mandates): budget per agent`, `fix(proposals): lock the mandate while counting spend`.
 - Security critical changes (schema, RLS, triggers, auth, MCP tools) are marked in the pull request.
 - Decisions and changed requirements go into `docs/decisions.md` with a date, and into this file when they change the rules.
+- Feedback from use goes into `docs/feedback.md`, every point with a status (built, roadmap, decided or open) and where, so none is lost between rounds. Feedback files a pilot writes stay outside the repository; what is copied in keeps to the point and names no organisation or person.

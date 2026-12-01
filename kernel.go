@@ -673,3 +673,35 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	}
 	return out, nil
 }
+
+// TryWindow bounds the record a draft is tried against by when the
+// proposals were made: from Since, before Until. Nil leaves an end open.
+type TryWindow struct {
+	Since, Until *time.Time
+}
+
+// TryMandate tries a draft mandate against the proposals already made, as
+// docs/design-trying.md sets out: what it would have allowed, what it would
+// have left to a person and why, and how that compares with what people
+// decided. The draft is checked as a grant is. Any person of the tenant
+// may; nothing is granted and nothing is written.
+func (k *Kernel) TryMandate(ctx context.Context, draft mandates.Draft, window TryWindow) (proposals.TryResult, error) {
+	if a, ok := actor.From(ctx); !ok || a.Kind != actor.Person {
+		return proposals.TryResult{}, fault.New(fault.PermissionDenied, "only a person tries a mandate")
+	}
+	if _, ok := actor.TenantFrom(ctx); !ok {
+		return proposals.TryResult{}, fault.New(fault.InvalidArgument, "no tenant in scope")
+	}
+	if window.Since != nil && window.Until != nil && !window.Until.After(*window.Since) {
+		return proposals.TryResult{}, fault.New(fault.InvalidArgument, "the window must end after it starts")
+	}
+	// The draft is checked in the try's own snapshot: an agent revoked or a
+	// schema changed meanwhile is either seen by both or by neither.
+	return k.Proposals.Try(ctx, proposals.TryInput{
+		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount,
+		Since: window.Since, Until: window.Until,
+		Check: func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error) {
+			return k.Mandates.CheckDraftIn(ctx, tx, draft)
+		},
+	})
+}

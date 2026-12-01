@@ -21,7 +21,7 @@ const pendingNext = "A person may take minutes or days. Do not propose it again 
 // kept apart: a decision is not yet the action having happened.
 func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.Delivery, verdict *proposals.Verdict) *agentv1.Proposal {
 	view := &agentv1.Proposal{
-		ProposalId: p.Id.String(), Action: p.Action, Title: p.Title, PayloadJson: string(p.Payload), Risk: p.Risk, Flags: p.Flags,
+		ProposalId: p.Id.String(), Action: p.Action, Title: p.Title, PayloadJson: string(p.Payload), Risk: p.ShownRisk(), Flags: p.Flags,
 		Status: p.ShownStatus(), ExpiresAt: timestamppb.New(p.ExpiresAt), RunId: p.RunId, DecisionNote: p.DecisionNote, DryRun: proto.Bool(p.DryRun),
 		Kind: p.Kind, NoActionReason: p.NoActionReason,
 	}
