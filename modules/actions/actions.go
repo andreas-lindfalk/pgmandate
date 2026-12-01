@@ -6,8 +6,10 @@ package actions
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,6 +25,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
 const (
@@ -46,6 +49,30 @@ const (
 	MaxDeliverWithin     = 7 * 24 * time.Hour
 )
 
+// How long facts hold for a mandate's decision, and how long a check may
+// take, retries included (docs/design-facts.md): the defaults and the
+// bounds, which the database holds too. A check never takes longer than
+// its facts hold, so a retry's facts are fresh when the execution that
+// follows reads them.
+const (
+	DefaultFactsValidFor = 15 * time.Minute
+	MinFactsValidFor     = time.Minute
+	MaxFactsValidFor     = 24 * time.Hour
+	DefaultCheckWithin   = 5 * time.Minute
+	MinCheckWithin       = 15 * time.Second
+	MaxCheckWithin       = time.Hour
+	MaxFactKeys          = 10
+	MaxFactPairs         = 50
+)
+
+// FactKey is a key whose signature on facts an action accepts: its id, the
+// first 16 hex digits of its SHA-256, and the Ed25519 public key in
+// standard base64.
+type FactKey struct {
+	Kid    string `json:"kid"`
+	Public string `json:"public"`
+}
+
 type Action struct {
 	Id          uuid.UUID
 	Key         string
@@ -65,11 +92,23 @@ type Action struct {
 	ConnectorAudience string
 	Department        string
 	// Fields are what a reviewer is shown of a proposal's payload.
-	Fields    []Field
-	CreatedBy *uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	RemovedAt *time.Time
+	Fields []Field
+	// Facts (docs/design-facts.md): the schema of the facts a check answers
+	// with, the checker's address and its audience, drawn by the database,
+	// the keys whose facts are accepted, the claims paired with facts, how
+	// long facts hold and how long a check may take. No facts schema, no
+	// check.
+	FactsSchema   json.RawMessage
+	CheckUrl      string
+	CheckAudience string
+	FactKeys      []FactKey
+	FactPairs     []mandates.Pair
+	FactsValidFor time.Duration
+	CheckWithin   time.Duration
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	RemovedAt     *time.Time
 }
 
 type Input struct {
@@ -89,6 +128,17 @@ type Input struct {
 	Department string
 	// Fields replace the action's fields; none clears them.
 	Fields []Field
+	// FactsSchema declares facts; CheckUrl is the checker that answers
+	// with them, independent of the connector. FactKeys are the checker's
+	// public keys in standard base64. FactPairs pair payload fields with
+	// facts. FactsValidFor defaults to DefaultFactsValidFor, and
+	// CheckWithin to DefaultCheckWithin or FactsValidFor if shorter.
+	FactsSchema   json.RawMessage
+	CheckUrl      string
+	FactKeys      []string
+	FactPairs     []mandates.Pair
+	FactsValidFor time.Duration
+	CheckWithin   time.Duration
 }
 
 type Service struct {
@@ -125,6 +175,12 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	if input.DeliverWithin == 0 {
 		input.DeliverWithin = DefaultDeliverWithin
 	}
+	if input.FactsValidFor == 0 {
+		input.FactsValidFor = DefaultFactsValidFor
+	}
+	if input.CheckWithin == 0 {
+		input.CheckWithin = min(DefaultCheckWithin, input.FactsValidFor)
+	}
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
 		return Action{}, fault.New(fault.InvalidArgument, "no tenant in scope")
@@ -132,6 +188,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	input.Description = strings.TrimSpace(input.Description)
 	input.Url = strings.TrimSpace(input.Url)
 	input.Department = strings.TrimSpace(input.Department)
+	input.CheckUrl = strings.TrimSpace(input.CheckUrl)
 	switch {
 	case !mandates.ValidKey(input.Key):
 		return Action{}, fault.New(fault.InvalidArgument, "the key is dotted lower case, such as tickets.create")
@@ -169,6 +226,22 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	if err != nil {
 		return Action{}, err
 	}
+	factKeys, err := checkFacts(input)
+	if err != nil {
+		return Action{}, err
+	}
+	factKeysJson, err := json.Marshal(factKeys)
+	if err != nil {
+		return Action{}, err
+	}
+	pairs := input.FactPairs
+	if pairs == nil {
+		pairs = []mandates.Pair{}
+	}
+	factPairsJson, err := json.Marshal(pairs)
+	if err != nil {
+		return Action{}, err
+	}
 	fieldsJson, err := json.Marshal(fields)
 	if err != nil {
 		return Action{}, err
@@ -195,10 +268,18 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 		if input.Department != "" {
 			department = &input.Department
 		}
-		var schema []byte
+		var schema, factsSchema []byte
 		if len(input.Schema) > 0 {
 			schema = input.Schema
 		}
+		if len(input.FactsSchema) > 0 {
+			factsSchema = input.FactsSchema
+		}
+		var checkUrl *string
+		if input.CheckUrl != "" {
+			checkUrl = &input.CheckUrl
+		}
+		factsValid, checkWithin := int64(input.FactsValidFor/time.Second), int64(input.CheckWithin/time.Second)
 		id := uuid.New()
 		eventType := "action.defined"
 		if created {
@@ -206,7 +287,8 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				Id: id, TenantId: tenantId, Key: input.Key, Description: input.Description, Risk: input.Risk,
 				WaitSeconds: int64(input.WaitLimit / time.Second), DeliverSeconds: int64(input.DeliverWithin / time.Second),
 				MayExecute: input.MayExecute, Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department,
-				Fields: fieldsJson,
+				Fields: fieldsJson, FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
+				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
 			}); err != nil {
 				return err
 			}
@@ -217,6 +299,8 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				Id: id, Description: input.Description, Risk: input.Risk, MayExecute: input.MayExecute,
 				WaitSeconds: int64(input.WaitLimit / time.Second), DeliverSeconds: int64(input.DeliverWithin / time.Second),
 				Schema: schema, ConnectorKind: input.Connector, ConnectorUrl: url, Department: department, Fields: fieldsJson,
+				FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
+				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
 			}); err != nil {
 				return err
 			}
@@ -252,6 +336,28 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 		// What a reviewer is shown, links included, by digest.
 		if len(fields) > 0 {
 			if payload["fieldsSha256"], err = events.Digest(json.RawMessage(fieldsJson)); err != nil {
+				return err
+			}
+		}
+		// Whose facts are believed, and what they are compared with, by
+		// digest; the checker's address too, and its audience.
+		if len(input.FactsSchema) > 0 {
+			if payload["factsSchemaSha256"], err = events.Digest(input.FactsSchema); err != nil {
+				return err
+			}
+			payload["factsValidSeconds"], payload["checkWithinSeconds"] = factsValid, checkWithin
+		}
+		if input.CheckUrl != "" {
+			payload["checkUrlSha256"] = events.UrlDigest(input.CheckUrl)
+			payload["checkAudience"] = result.CheckAudience
+		}
+		if len(factKeys) > 0 {
+			if payload["factKeysSha256"], err = events.Digest(json.RawMessage(factKeysJson)); err != nil {
+				return err
+			}
+		}
+		if len(pairs) > 0 {
+			if payload["factPairsSha256"], err = events.Digest(json.RawMessage(factPairsJson)); err != nil {
 				return err
 			}
 		}
@@ -397,5 +503,84 @@ func toAction(row repo.GetActionByKeyRow) Action {
 	}
 	// The database holds the shape; a row it holds always reads.
 	_ = json.Unmarshal(row.Fields, &e.Fields)
+	if len(row.FactsSchema) > 0 {
+		e.FactsSchema = json.RawMessage(row.FactsSchema)
+	}
+	if row.CheckUrl != nil {
+		e.CheckUrl = *row.CheckUrl
+	}
+	if row.CheckAudience != nil {
+		e.CheckAudience = *row.CheckAudience
+	}
+	_ = json.Unmarshal(row.FactKeys, &e.FactKeys)
+	_ = json.Unmarshal(row.FactPairs, &e.FactPairs)
+	e.FactsValidFor = time.Duration(row.FactsValidSeconds) * time.Second
+	e.CheckWithin = time.Duration(row.CheckWithinSeconds) * time.Second
 	return e
+}
+
+// KeyIds lists the ids of the keys whose facts the action accepts.
+func (a Action) KeyIds() []string {
+	ids := make([]string, 0, len(a.FactKeys))
+	for _, k := range a.FactKeys {
+		ids = append(ids, k.Kid)
+	}
+	return ids
+}
+
+// checkFacts checks what an action declares about facts and returns its
+// keys with their ids. The database holds the same shapes and bounds.
+func checkFacts(input Input) ([]FactKey, error) {
+	switch {
+	case input.FactsValidFor < MinFactsValidFor || input.FactsValidFor > MaxFactsValidFor || input.FactsValidFor%time.Second != 0:
+		return nil, fault.New(fault.InvalidArgument, "facts may hold between 1 minute and 24 hours, in whole seconds")
+	case input.CheckWithin < MinCheckWithin || input.CheckWithin > MaxCheckWithin || input.CheckWithin%time.Second != 0:
+		return nil, fault.New(fault.InvalidArgument, "a check may take between 15 seconds and 1 hour, in whole seconds")
+	case input.CheckWithin > input.FactsValidFor:
+		return nil, fault.New(fault.InvalidArgument, "a check may not take longer than its facts hold, or the facts a retry brings would be stale when they are read")
+	case input.CheckUrl != "" && !validUrl(input.CheckUrl):
+		return nil, fault.New(fault.InvalidArgument, "a checker needs an http(s) URL of at most 2000 characters")
+	case input.CheckUrl != "" && len(input.FactsSchema) == 0:
+		return nil, fault.New(fault.InvalidArgument, "a checker answers with facts of a declared shape: give a facts schema")
+	case input.CheckUrl != "" && len(input.FactKeys) == 0:
+		return nil, fault.New(fault.InvalidArgument, "a checker's facts are accepted only under a key you set: give its public key")
+	case len(input.FactPairs) > 0 && len(input.FactsSchema) == 0:
+		return nil, fault.New(fault.InvalidArgument, "a claim is paired with a fact: declare a facts schema first")
+	case len(input.FactKeys) > MaxFactKeys:
+		return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("at most %d keys", MaxFactKeys))
+	case len(input.FactPairs) > MaxFactPairs:
+		return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("at most %d pairs", MaxFactPairs))
+	}
+	if len(input.FactsSchema) > 0 {
+		if _, err := Compile(input.FactsSchema); errors.Is(err, ErrExternalRef) {
+			return nil, fault.New(fault.InvalidArgument, "the facts schema is not valid: "+ErrExternalRef.Error())
+		} else if err != nil {
+			return nil, fault.Wrap(fault.InvalidArgument, "the facts schema is not valid: "+err.Error(), err)
+		}
+	}
+	keys := make([]FactKey, 0, len(input.FactKeys))
+	seen := map[string]bool{}
+	for i, text := range input.FactKeys {
+		public, err := sign.ParsePublicKey(text)
+		if err != nil {
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("key %d: an Ed25519 public key is 32 bytes in standard base64", i+1))
+		}
+		kid := sign.KeyId(public)
+		if seen[kid] {
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("key %d is given twice", i+1))
+		}
+		seen[kid] = true
+		keys = append(keys, FactKey{Kid: kid, Public: base64.StdEncoding.EncodeToString(public)})
+	}
+	claims := map[string]bool{}
+	for i, p := range input.FactPairs {
+		switch {
+		case !ValidPath(p.Claim) || !ValidPath(p.Fact):
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("pair %d: a claim and a fact are dotted keys, such as amount and amount_paid", i+1))
+		case claims[p.Claim]:
+			return nil, fault.New(fault.InvalidArgument, fmt.Sprintf("pair %d: the claim %s is paired twice", i+1, p.Claim))
+		}
+		claims[p.Claim] = true
+	}
+	return keys, nil
 }

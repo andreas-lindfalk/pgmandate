@@ -114,7 +114,8 @@ func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryManda
 		LeftByVerdict:    toTryCounts(result.LeftByVerdict),
 		ObjectedCount:    result.Objected.Total, Objected: toTried(result.Objected.Proposals),
 		PassedCount: result.Passed.Total, PassedByReason: toTryReasons(result.PassedByReason), Passed: toTried(result.Passed.Proposals),
-		Missed: result.Missed,
+		Missed: result.Missed, WithoutFacts: result.WithoutFacts, FactsKeyRemoved: result.FactsKeyRemoved,
+		AsOfJudged: result.AsOfJudged, AsOfAllowed: result.AsOfAllowed,
 	}, nil
 }
 

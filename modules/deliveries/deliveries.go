@@ -26,11 +26,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/netip"
 	"strconv"
-	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +39,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
+	"github.com/andreas-lindfalk/pgmandate/pkg/egress"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jobs"
@@ -194,76 +192,16 @@ type Options struct {
 	Signer *sign.Signer
 }
 
-// errBlocked is returned by the dialer for an address a receiver may not have.
-var errBlocked = errors.New("the receiver's address is private or local")
+// errBlocked and errPlain are the egress client's refusals, under the
+// names this package has always used.
+var (
+	errBlocked = egress.ErrBlocked
+	errPlain   = egress.ErrPlain
+)
 
-// errPlain is a receiver on a public address without TLS: the decision
-// and its signature would cross the internet in the clear.
-var errPlain = errors.New("the receiver is plain http on a public address; use https")
-
-// newClient makes the client deliveries are sent with. It never follows a
-// redirect, and it checks every address it connects to after DNS
-// resolution, so a public name that points inward is refused too.
+// newClient makes the client deliveries are sent with (pkg/egress).
 func newClient(allowPrivate bool) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	if !allowPrivate {
-		dialer.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return errBlocked
-			}
-			ip, err := netip.ParseAddr(host)
-			if err != nil {
-				return errBlocked
-			}
-			if blockedAddr(ip) {
-				return errBlocked
-			}
-			return nil
-		}
-	}
-	return &http.Client{
-		Transport:     &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: RequestTimeout},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
-
-// blockedAddr says whether a receiver may not live at an address: this
-// machine, a private or link-local network, and the ranges that are not
-// public addresses or that wrap an IPv4 address inside an IPv6 one.
-func blockedAddr(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	for _, prefix := range blockedPrefixes {
-		if prefix.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
-var blockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
-	netip.MustParsePrefix("100.64.0.0/10"),   // carrier-grade NAT
-	netip.MustParsePrefix("192.0.0.0/24"),    // protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),     // reserved
-	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64: an IPv4 address inside
-	netip.MustParsePrefix("2002::/16"),       // 6to4: an IPv4 address inside
-	netip.MustParsePrefix("2001:db8::/32"),   // documentation
-	netip.MustParsePrefix("fec0::/10"),       // site-local, deprecated but still routed in places
-	netip.MustParsePrefix("64:ff9b:1::/48"),  // local-use NAT64: an IPv4 address inside
-	netip.MustParsePrefix("2001::/32"),       // Teredo: an IPv4 address inside
-	netip.MustParsePrefix("::/96"),           // IPv4-compatible, deprecated: an IPv4 address inside
-	netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT: an IPv4 address inside
-	netip.MustParsePrefix("100::/64"),        // discard only
-	netip.MustParsePrefix("192.88.99.0/24"),  // 6to4 relays, deprecated
-	netip.MustParsePrefix("192.0.2.0/24"),    // documentation, used inside some private networks
-	netip.MustParsePrefix("198.51.100.0/24"), // documentation
-	netip.MustParsePrefix("203.0.113.0/24"),  // documentation
-	netip.MustParsePrefix("3fff::/20"),       // documentation
+	return egress.NewClient(allowPrivate, RequestTimeout)
 }
 
 // New wires the service and, with a queue, its worker.
@@ -672,8 +610,8 @@ func describe(err error, status int) string {
 func (s *Service) post(ctx context.Context, url string, deliveryId uuid.UUID, body []byte, timestamp int64, signature string, deadline time.Duration) attemptResult {
 	// Plain http is for local and private receivers, which only an
 	// operator who allows them can use.
-	if !s.allowPrivate && !strings.HasPrefix(strings.ToLower(url), "https://") {
-		return attemptResult{err: errPlain}
+	if err := egress.CheckScheme(url, s.allowPrivate); err != nil {
+		return attemptResult{err: err}
 	}
 	ctx, cancel := context.WithTimeout(ctx, max(deadline, time.Second))
 	defer cancel()

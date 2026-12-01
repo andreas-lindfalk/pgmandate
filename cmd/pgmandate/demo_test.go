@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -33,6 +34,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
 	"github.com/andreas-lindfalk/pgmandate/pkg/version"
+	"github.com/andreas-lindfalk/pgmandate/schema"
 	"github.com/andreas-lindfalk/pgmandate/sign"
 )
 
@@ -317,6 +319,40 @@ func TestDemoAndCommandLine(t *testing.T) {
 		"-fields", `[{"path":"a","label":"A","href":"x"}]`}, &out), "-fields is a JSON list")
 	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.assign", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`,
 		"-fields", `[{"path":"a","label":"A","link":"https://{value}/"}]`}, &out), "one {value}")
+
+	// A checker for facts, its keys and its pairs; each left out, kept.
+	key := "Pm8fzQ4TzE3X3a9xT1nV4Yd3JmY8l2Qp7Zr6Kc5Ws0E="
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-facts-schema", `{"type":"object"}`, "-check-url", "https://shop.example/check", "-fact-keys", key, "-fact-pairs", "amount=amount_paid, order=order_id", "-facts-valid-for", "10m"}, &out))
+	require.Contains(t, out.String(), "facts checked at https://shop.example/check, signed by ")
+	require.Contains(t, out.String(), "they hold 10m0s, a check takes at most 5m0s")
+	require.Contains(t, out.String(), "pairs the claim amount with the fact amount_paid")
+	require.Contains(t, out.String(), "pairs the claim order with the fact order_id")
+	require.Regexp(t, `check audience pgm:`+tenantId+`:orders\.refund:[0-9a-f]{16}`, out.String(), "the check audience is printed for the checker")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-risk", "medium", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-facts-valid-for", "2m"}, &out))
+	require.Contains(t, out.String(), "facts checked at https://shop.example/check", "defined again without them, the checker and its key are kept")
+	require.Contains(t, out.String(), "they hold 2m0s, a check takes at most 2m0s", "a check window kept that would outlast the facts takes the default that fits")
+	require.Contains(t, out.String(), "pairs the claim amount with the fact amount_paid")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-check-url", "", "-fact-keys", "", "-fact-pairs", ""}, &out))
+	require.Contains(t, out.String(), "facts no checker: every proposal waits for a person")
+	require.NotContains(t, out.String(), "pairs the claim")
+	require.NotContains(t, out.String(), "check audience")
+	require.ErrorContains(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-fact-pairs", "amount"}, &out), "claim=fact")
+	// With a checker and pairs again, -facts-schema '' alone takes the facts away, the checker with them.
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-check-url", "https://shop.example/check", "-fact-keys", key, "-fact-pairs", "amount=amount_paid"}, &out))
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
+		"-facts-schema", ""}, &out))
+	require.NotContains(t, out.String(), "facts")
+	require.NotContains(t, out.String(), "check audience")
+	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-check-url", "https://x"}, &out), "-check-url is for action define")
 
 	// The agent proposes from the command line, over MCP, as any agent does.
 	appPool, err := db.Open(ctx, pg.AppUrl)
@@ -798,7 +834,9 @@ func TestSetupAsAManagedAdmin(t *testing.T) {
 	t.Setenv("MANDATE_CREATE_APP_ROLE", "no")
 	require.ErrorContains(t, run(ctx, "migrate", nil, &out), "MANDATE_CREATE_APP_ROLE is true or false", "a word that is not a boolean is refused, not read as yes")
 	t.Setenv("MANDATE_CREATE_APP_ROLE", "true")
+	out.Reset()
 	require.NoError(t, run(ctx, "migrate", nil, &out))
+	require.Equal(t, fmt.Sprintf("schema created at level %d\n", schema.Level()), out.String(), "migrate says what it did")
 	require.NoError(t, run(ctx, "tenant", []string{"create", "-name", "Managed Co", "-owner", "a@managed.example", "-owner-name", "A"}, &out))
 	require.Contains(t, out.String(), "tenant ")
 	cfg, err := loadConfig()
@@ -821,7 +859,9 @@ func TestSetupAsAManagedAdmin(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("MANDATE_CREATE_APP_ROLE", "false")
 	t.Setenv("MANDATE_APP_PASSWORD", "")
+	out.Reset()
 	require.NoError(t, run(ctx, "migrate", nil, &out))
+	require.Equal(t, fmt.Sprintf("schema already at level %d\n", schema.Level()), out.String())
 	app, err := db.Open(ctx, func() string { u := *parsed; u.User = url.UserPassword("mandate_app", "app-secret"); return u.String() }())
 	require.NoError(t, err, "the password stays what it was")
 	app.Close()
@@ -963,4 +1003,16 @@ func TestAnAddressInUseIsRefusedBeforeAnyJobRuns(t *testing.T) {
 	var queues int
 	require.NoError(t, pg.Owner.QueryRow(ctx, `SELECT count(*) FROM mandate_river.river_queue`).Scan(&queues))
 	require.Zero(t, queues, "the job queue never started")
+}
+
+// The try's printout says what rests on facts, and only when there is
+// something to say.
+func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
+	var out bytes.Buffer
+	printTryFacts(&out, proposals.TryResult{})
+	require.Empty(t, out.String())
+	printTryFacts(&out, proposals.TryResult{WithoutFacts: 3, FactsKeyRemoved: 1, AsOfJudged: 4, AsOfAllowed: 2})
+	require.Equal(t, "without facts: 3, left as facts_missing and not measured: made before the action had a checker, or their check failed or was refused\n"+
+		"judged on facts signed by a key removed since: 1\n"+
+		"judged on facts as of a time the agent chose: 4, of which 2 allowed\n", out.String())
 }

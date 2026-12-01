@@ -59,6 +59,36 @@ message Action {
   // removed, with a connector this server can use or not connected yet,
   // and not named none, which means that no action fits.
   bool proposable = 18;
+  // Facts a checker attests (docs/design-facts.md): the facts schema as
+  // JSON text, empty for none; the checker's address, independent of the
+  // connector; who its checks are for, drawn as the connector's audience
+  // is and never the same; the keys whose facts are accepted; the claims
+  // paired with facts; how long facts hold, and how long a check may
+  // take, in seconds.
+  string facts_schema_json = 19;
+  string check_url = 20;
+  string check_audience = 21;
+  repeated FactKey fact_keys = 22;
+  repeated FactPair fact_pairs = 23;
+  int64 facts_valid_seconds = 24;
+  int64 check_within_seconds = 25;
+}
+
+// A key whose signature on facts an action accepts.
+message FactKey {
+  // The first 16 hex digits of the key's SHA-256.
+  string kid = 1;
+  // The Ed25519 public key, in standard base64.
+  string public = 2;
+}
+
+// A claim in the payload paired with a fact: a proposal whose claim
+// disagrees with its fact, or has only one of the two, waits for a person.
+message FactPair {
+  // Dotted keys into the payload, such as amount.
+  string claim = 1;
+  // Dotted keys into the facts, such as amount_paid.
+  string fact = 2;
 }
 
 // A value of the payload a reviewer is shown: where it is, what a person
@@ -102,6 +132,18 @@ message DefineActionRequest {
   // The fields a reviewer is shown, at most 50, paths unique. They replace
   // the action's; none clears them.
   repeated Field fields = 12;
+  // Facts a checker attests: the facts schema as JSON text, empty for
+  // none; the checker's http(s) address; its public keys in standard
+  // base64, at most 10; the claims paired with facts, at most 50; how long
+  // facts hold, 60 to 86400 seconds (0 means 15 minutes); and how long a
+  // check may take, 15 to 3600 seconds and never longer than facts hold
+  // (0 means 5 minutes, or less if facts hold less).
+  string facts_schema_json = 13;
+  string check_url = 14;
+  repeated string fact_keys = 15;
+  repeated FactPair fact_pairs = 16;
+  int64 facts_valid_seconds = 17;
+  int64 check_within_seconds = 18;
 }
 
 message DefineActionResponse {

@@ -57,14 +57,15 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 
 ### Now
 
-The roadmap had grown long for one maintainer working evenings. These four come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
+The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
 
-- **Facts a system attests,** with as-of times for replays: item 4.
+- **Facts a system attests,** with as-of times for replays: item 4. Step 1, the check, the facts and the pairs, is built ([design-facts.md](design-facts.md#step-1-the-check-the-facts-and-the-pairs)); step 2, conditions over facts, is next.
+- **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3.
 - **Tests a mandate carries:** with the try, item 3. Small, and useful from the first grant, before there is any history to try against.
 - **The receiver kit and its conformance test:** item 6.
 - **Limits per key:** item 7.
 
-The items keep their numbers, so links to them hold. A dry run needs no receiver, so items 1 to 5 serve the dry run, and the receivers are written while it runs. Until an action has a checker (item 4), its dry runs are judged on what the agent wrote. They will be marked so once item 4 is built; until then [design-trying.md](design-trying.md#what-it-is-not) says it.
+The items keep their numbers, so links to them hold. A dry run needs no receiver, so items 1 to 5 serve the dry run, and the receivers are written while it runs. Until an action has a checker (item 4), its dry runs are judged on what the agent wrote; with one, a claim paired with a fact is judged against the fact, and the try counts apart the proposals without facts ([design-trying.md](design-trying.md#what-it-is-not) says what a try's figures rest on).
 
 ### For the dry run
 
@@ -87,9 +88,10 @@ The items keep their numbers, so links to them hold. A dry run needs no receiver
      - **Re-certification:** a mandate due for review after a number of days shows its figures since the grant (allowed, objected to by people, refused by receivers), a try over that time, and lapses unless it is renewed.
    - What it is not: proof that a rule is right. An approval is not evidence that a proposal was correct; rejections and edits are the signal.
 
-4. **Facts a system attests, which mandates decide on** ([design-facts.md](design-facts.md), proposed). A condition reads the payload, which the agent writes, so today a mandate decides on claims, and an action that carries only ids, the narrow pattern a receiver should take, leaves it nothing to read ([feedback.md](feedback.md#1-december-2026-mandates-should-decide-on-attested-facts)). First, because a check is read-only: a dry run gets facts before any receiver writes.
+4. **Facts a system attests, which mandates decide on** ([design-facts.md](design-facts.md); step 1 built, steps 2 to 5 proposed). A condition reads the payload, which the agent writes, so today a mandate decides on claims, and an action that carries only ids, the narrow pattern a receiver should take, leaves it nothing to read ([feedback.md](feedback.md#1-december-2026-mandates-should-decide-on-attested-facts)). First, because a check is read-only: a dry run gets facts before any receiver writes.
    - Before any mandate is asked, pgmandate asks the action's checker, a read-only endpoint beside the system, for the facts its records hold; the checker signs them with a key the owner registered. An action not connected yet may have a checker.
-   - Conditions read `facts.*` beside `payload.*`, in both evaluators; an owner may hold an action to facts only.
+   - Built in step 1: the check, the facts kept with the signed bytes, the pairs, the gate (`facts_missing`, `facts_stale`, `facts_key_removed`, `facts_mismatch`) in an execution, a try and the database, as-of times for dry runs, the export, the inbox and the agent's state, and a reference checker.
+   - Conditions read `facts.*` beside `payload.*`, in both evaluators; an owner may hold an action to facts only (step 2).
    - A failed check, stale facts, or a claim that disagrees with the fact it is paired with leaves the proposal to a person, never to the claims.
    - The basis and the log name the facts by digest and the key that signed them. The reviewer sees claims and facts side by side; the export carries both, and the share that disagree is the agent's accuracy on facts, without an answer key.
    - Dry runs and the try decide on the facts, and the try counts apart the proposals that have none. A dry run that replays past cases asks for the facts as of each case's cutoff, and the checker says whether it read the system of record or a copy.

@@ -55,7 +55,7 @@ func TestTheEvidenceTableLinksOnlyProposalSubjects(t *testing.T) {
 
 	// What the server writes as the subject of each event it names. The
 	// expressions in proposalSubjects hold a proposal's id where they are used.
-	proposalSubjects := map[string]bool{"id": true, "ids[0]": true, "proposalId": true, "delivery.ProposalId": true}
+	proposalSubjects := map[string]bool{"id": true, "ids[0]": true, "proposalId": true, "delivery.ProposalId": true, "c.ProposalId": true}
 	written := regexp.MustCompile(`Type: +"([a-z_]+\.[a-z_]+)",\s*SubjectId: +([A-Za-z_][A-Za-z0-9_.]*(?:\[\d+\])?)`)
 	root := os.DirFS("..")
 	seen := map[string]string{}

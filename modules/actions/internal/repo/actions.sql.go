@@ -15,30 +15,39 @@ import (
 const getActionByKey = `-- name: GetActionByKey :one
 SELECT id, tenant_id, key, description, risk,
     extract(epoch FROM wait_limit)::bigint AS wait_seconds, extract(epoch FROM deliver_within)::bigint AS deliver_seconds, may_execute, schema, connector_kind, connector_url, connector_audience,
-    department, fields, created_by, created_at, updated_by, updated_at, removed_at
+    department, fields, created_by, created_at, updated_by, updated_at, removed_at,
+    facts_schema, check_url, check_audience, fact_keys, fact_pairs,
+    extract(epoch FROM facts_valid_for)::bigint AS facts_valid_seconds, extract(epoch FROM check_within)::bigint AS check_within_seconds
 FROM mandate.actions WHERE key = $1
 `
 
 type GetActionByKeyRow struct {
-	Id                uuid.UUID
-	TenantId          uuid.UUID
-	Key               string
-	Description       string
-	Risk              string
-	WaitSeconds       int64
-	DeliverSeconds    int64
-	MayExecute        bool
-	Schema            []byte
-	ConnectorKind     string
-	ConnectorUrl      *string
-	ConnectorAudience *string
-	Department        *string
-	Fields            []byte
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	UpdatedBy         *uuid.UUID
-	UpdatedAt         time.Time
-	RemovedAt         *time.Time
+	Id                 uuid.UUID
+	TenantId           uuid.UUID
+	Key                string
+	Description        string
+	Risk               string
+	WaitSeconds        int64
+	DeliverSeconds     int64
+	MayExecute         bool
+	Schema             []byte
+	ConnectorKind      string
+	ConnectorUrl       *string
+	ConnectorAudience  *string
+	Department         *string
+	Fields             []byte
+	CreatedBy          *uuid.UUID
+	CreatedAt          time.Time
+	UpdatedBy          *uuid.UUID
+	UpdatedAt          time.Time
+	RemovedAt          *time.Time
+	FactsSchema        []byte
+	CheckUrl           *string
+	CheckAudience      *string
+	FactKeys           []byte
+	FactPairs          []byte
+	FactsValidSeconds  int64
+	CheckWithinSeconds int64
 }
 
 func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKeyRow, error) {
@@ -64,35 +73,51 @@ func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKe
 		&i.UpdatedBy,
 		&i.UpdatedAt,
 		&i.RemovedAt,
+		&i.FactsSchema,
+		&i.CheckUrl,
+		&i.CheckAudience,
+		&i.FactKeys,
+		&i.FactPairs,
+		&i.FactsValidSeconds,
+		&i.CheckWithinSeconds,
 	)
 	return i, err
 }
 
 const insertAction = `-- name: InsertAction :exec
 
-INSERT INTO mandate.actions (id, tenant_id, key, description, risk, wait_limit, deliver_within, may_execute, schema, connector_kind, connector_url, department, fields)
+INSERT INTO mandate.actions (id, tenant_id, key, description, risk, wait_limit, deliver_within, may_execute, schema, connector_kind, connector_url, department, fields,
+    facts_schema, check_url, fact_keys, fact_pairs, facts_valid_for, check_within)
 VALUES ($1, $2, $3, $4, $5, make_interval(secs => $6::bigint), make_interval(secs => $7::bigint), $8, $9, $10,
-        $11, $12, $13::jsonb)
+        $11, $12, $13::jsonb,
+        $14, $15, $16::jsonb, $17::jsonb,
+        make_interval(secs => $18::bigint), make_interval(secs => $19::bigint))
 `
 
 type InsertActionParams struct {
-	Id             uuid.UUID
-	TenantId       uuid.UUID
-	Key            string
-	Description    string
-	Risk           string
-	WaitSeconds    int64
-	DeliverSeconds int64
-	MayExecute     bool
-	Schema         []byte
-	ConnectorKind  string
-	ConnectorUrl   *string
-	Department     *string
-	Fields         []byte
+	Id                 uuid.UUID
+	TenantId           uuid.UUID
+	Key                string
+	Description        string
+	Risk               string
+	WaitSeconds        int64
+	DeliverSeconds     int64
+	MayExecute         bool
+	Schema             []byte
+	ConnectorKind      string
+	ConnectorUrl       *string
+	Department         *string
+	Fields             []byte
+	FactsSchema        []byte
+	CheckUrl           *string
+	FactKeys           []byte
+	FactPairs          []byte
+	FactsValidSeconds  int64
+	CheckWithinSeconds int64
 }
 
-// The audience is the database's to draw (see actions_guard): it is never
-// written here.
+// The audiences are the database's to draw (see actions_guard): they are
+// never written here.
 func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) error {
 	_, err := q.db.Exec(ctx, insertAction,
 		arg.Id,
@@ -108,6 +133,12 @@ func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) erro
 		arg.ConnectorUrl,
 		arg.Department,
 		arg.Fields,
+		arg.FactsSchema,
+		arg.CheckUrl,
+		arg.FactKeys,
+		arg.FactPairs,
+		arg.FactsValidSeconds,
+		arg.CheckWithinSeconds,
 	)
 	return err
 }
@@ -115,32 +146,41 @@ func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) erro
 const listActions = `-- name: ListActions :many
 SELECT id, tenant_id, key, description, risk,
     extract(epoch FROM wait_limit)::bigint AS wait_seconds, extract(epoch FROM deliver_within)::bigint AS deliver_seconds, may_execute, schema, connector_kind, connector_url, connector_audience,
-    department, fields, created_by, created_at, updated_by, updated_at, removed_at
+    department, fields, created_by, created_at, updated_by, updated_at, removed_at,
+    facts_schema, check_url, check_audience, fact_keys, fact_pairs,
+    extract(epoch FROM facts_valid_for)::bigint AS facts_valid_seconds, extract(epoch FROM check_within)::bigint AS check_within_seconds
 FROM mandate.actions
 WHERE $1::boolean OR removed_at IS NULL
 ORDER BY key
 `
 
 type ListActionsRow struct {
-	Id                uuid.UUID
-	TenantId          uuid.UUID
-	Key               string
-	Description       string
-	Risk              string
-	WaitSeconds       int64
-	DeliverSeconds    int64
-	MayExecute        bool
-	Schema            []byte
-	ConnectorKind     string
-	ConnectorUrl      *string
-	ConnectorAudience *string
-	Department        *string
-	Fields            []byte
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	UpdatedBy         *uuid.UUID
-	UpdatedAt         time.Time
-	RemovedAt         *time.Time
+	Id                 uuid.UUID
+	TenantId           uuid.UUID
+	Key                string
+	Description        string
+	Risk               string
+	WaitSeconds        int64
+	DeliverSeconds     int64
+	MayExecute         bool
+	Schema             []byte
+	ConnectorKind      string
+	ConnectorUrl       *string
+	ConnectorAudience  *string
+	Department         *string
+	Fields             []byte
+	CreatedBy          *uuid.UUID
+	CreatedAt          time.Time
+	UpdatedBy          *uuid.UUID
+	UpdatedAt          time.Time
+	RemovedAt          *time.Time
+	FactsSchema        []byte
+	CheckUrl           *string
+	CheckAudience      *string
+	FactKeys           []byte
+	FactPairs          []byte
+	FactsValidSeconds  int64
+	CheckWithinSeconds int64
 }
 
 func (q *Queries) ListActions(ctx context.Context, includeRemoved bool) ([]ListActionsRow, error) {
@@ -172,6 +212,13 @@ func (q *Queries) ListActions(ctx context.Context, includeRemoved bool) ([]ListA
 			&i.UpdatedBy,
 			&i.UpdatedAt,
 			&i.RemovedAt,
+			&i.FactsSchema,
+			&i.CheckUrl,
+			&i.CheckAudience,
+			&i.FactKeys,
+			&i.FactPairs,
+			&i.FactsValidSeconds,
+			&i.CheckWithinSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -199,22 +246,31 @@ const updateAction = `-- name: UpdateAction :exec
 UPDATE mandate.actions
 SET description = $1, risk = $2, wait_limit = make_interval(secs => $3::bigint), deliver_within = make_interval(secs => $4::bigint), may_execute = $5, schema = $6,
     connector_kind = $7, connector_url = $8, department = $9,
-    fields = $10::jsonb, removed_at = NULL
-WHERE id = $11
+    fields = $10::jsonb, facts_schema = $11, check_url = $12,
+    fact_keys = $13::jsonb, fact_pairs = $14::jsonb,
+    facts_valid_for = make_interval(secs => $15::bigint), check_within = make_interval(secs => $16::bigint),
+    removed_at = NULL
+WHERE id = $17
 `
 
 type UpdateActionParams struct {
-	Description    string
-	Risk           string
-	WaitSeconds    int64
-	DeliverSeconds int64
-	MayExecute     bool
-	Schema         []byte
-	ConnectorKind  string
-	ConnectorUrl   *string
-	Department     *string
-	Fields         []byte
-	Id             uuid.UUID
+	Description        string
+	Risk               string
+	WaitSeconds        int64
+	DeliverSeconds     int64
+	MayExecute         bool
+	Schema             []byte
+	ConnectorKind      string
+	ConnectorUrl       *string
+	Department         *string
+	Fields             []byte
+	FactsSchema        []byte
+	CheckUrl           *string
+	FactKeys           []byte
+	FactPairs          []byte
+	FactsValidSeconds  int64
+	CheckWithinSeconds int64
+	Id                 uuid.UUID
 }
 
 func (q *Queries) UpdateAction(ctx context.Context, arg UpdateActionParams) error {
@@ -229,6 +285,12 @@ func (q *Queries) UpdateAction(ctx context.Context, arg UpdateActionParams) erro
 		arg.ConnectorUrl,
 		arg.Department,
 		arg.Fields,
+		arg.FactsSchema,
+		arg.CheckUrl,
+		arg.FactKeys,
+		arg.FactPairs,
+		arg.FactsValidSeconds,
+		arg.CheckWithinSeconds,
 		arg.Id,
 	)
 	return err

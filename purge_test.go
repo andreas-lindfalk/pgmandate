@@ -147,6 +147,20 @@ func (s *PurgeSuite) Test_APurgeRemovesEveryRowOfATenantAndNoOtherTenants() {
 	_, err = signIn.NewPersonLink(t.System, t.OwnerId)
 	s.Require().NoError(err, "and one not used")
 
+	// A proposal whose facts a checker attested.
+	checker := testfix.NewChecker(s.T(), 1)
+	checked, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
+		Key: "test.manual", Risk: mandates.RiskLow, Connector: actions.ConnectorBuiltin, FactsSchema: json.RawMessage(`{"type":"object"}`),
+		CheckUrl: checker.Server.URL, FactKeys: []string{checker.Public},
+	})
+	s.Require().NoError(err)
+	checker.Trust(s.T(), checked.CheckAudience, t.Id)
+	attested, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "test.manual", Title: "Checked", Payload: json.RawMessage(`{}`)})
+	s.Require().NoError(err)
+	check, made, err := s.W.Kernel.CheckFacts(ctx, t.Id, attested.Id)
+	s.Require().NoError(err)
+	s.Require().True(made && check.Attested())
+
 	tables := s.tenantTables()
 	people := []uuid.UUID{t.OwnerId, t.ReviewerId}
 	before := s.rows(t.Id, tables, people)

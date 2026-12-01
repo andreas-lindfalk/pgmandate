@@ -145,7 +145,7 @@ What holds today, and what does not yet:
 
 ### Upgrading
 
-**Migrate first, then deploy the new version.** A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
+**Migrate first, then deploy the new version.** `pgmandate migrate` says what it did in one line, such as `schema level 13 → 14` or `schema already at level 14`. A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
 
 Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low.
 
@@ -179,7 +179,7 @@ To run a commit that is not released, such as `main` beside a pilot, build its i
 make image REF=main TAG=pgmandate:main   # git archive main | docker build -f deploy/Dockerfile ...
 ```
 
-The binary reports the commit it was built from, as `<nearest tag>@<commit>`.
+The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.1.5`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.1.5-3-g4e4f403`, so a build is never taken for the release.
 
 ## Releasing
 

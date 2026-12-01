@@ -9,6 +9,7 @@ import (
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
 )
 
@@ -22,8 +23,26 @@ func toAction(e actions.Action) *mandatev1.Action {
 		WaitSeconds: int64(e.WaitLimit / time.Second), DeliverSeconds: int64(e.DeliverWithin / time.Second),
 		SchemaJson: jsonText(e.Schema), Connector: e.ConnectorKind, ConnectorUrl: e.ConnectorUrl, Audience: e.ConnectorAudience,
 		Department: e.Department, CreatedAt: ts(e.CreatedAt), UpdatedAt: ts(e.UpdatedAt), RemovedAt: tsPtr(e.RemovedAt),
-		Fields: toFields(e.Fields),
+		Fields: toFields(e.Fields), FactsSchemaJson: jsonText(e.FactsSchema), CheckUrl: e.CheckUrl, CheckAudience: e.CheckAudience,
+		FactKeys: toFactKeys(e.FactKeys), FactPairs: toFactPairs(e.FactPairs),
+		FactsValidSeconds: int64(e.FactsValidFor / time.Second), CheckWithinSeconds: int64(e.CheckWithin / time.Second),
 	}
+}
+
+func toFactKeys(keys []actions.FactKey) []*mandatev1.FactKey {
+	out := make([]*mandatev1.FactKey, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, &mandatev1.FactKey{Kid: k.Kid, Public: k.Public})
+	}
+	return out
+}
+
+func toFactPairs(pairs []mandates.Pair) []*mandatev1.FactPair {
+	out := make([]*mandatev1.FactPair, 0, len(pairs))
+	for _, p := range pairs {
+		out = append(out, &mandatev1.FactPair{Claim: p.Claim, Fact: p.Fact})
+	}
+	return out
 }
 
 func toFields(fields []actions.Field) []*mandatev1.Field {
@@ -81,6 +100,14 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 		Key: req.GetKey(), Description: req.GetDescription(), Risk: req.GetRisk(), MayExecute: req.GetMayExecute(),
 		WaitLimit: seconds(req.GetWaitSeconds()), DeliverWithin: seconds(req.GetDeliverSeconds()),
 		Connector: req.GetConnector(), Url: req.GetConnectorUrl(), Department: req.GetDepartment(),
+		CheckUrl: req.GetCheckUrl(), FactKeys: req.GetFactKeys(),
+		FactsValidFor: seconds(req.GetFactsValidSeconds()), CheckWithin: seconds(req.GetCheckWithinSeconds()),
+	}
+	if req.GetFactsSchemaJson() != "" {
+		input.FactsSchema = json.RawMessage(req.GetFactsSchemaJson())
+	}
+	for _, p := range req.GetFactPairs() {
+		input.FactPairs = append(input.FactPairs, mandates.Pair{Claim: p.GetClaim(), Fact: p.GetFact()})
 	}
 	for _, f := range req.GetFields() {
 		input.Fields = append(input.Fields, actions.Field{Path: f.GetPath(), Label: f.GetLabel(), Link: f.GetLink()})

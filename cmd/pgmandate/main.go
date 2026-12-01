@@ -71,7 +71,9 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
                                      a local receiver that prints the deliveries it accepts; it trusts the
                                      server's published keys unless -keys names them
   pgmandate propose -token mnd_... -action a.b -title T -rationale WHY -payload '{...}' [-evidence '[...]'] [-key K] [-run R] [-url U] [-brief]
-                                     propose as an agent over MCP, as any agent would, and print the answer
+                    [-as-of 2026-11-01T09:00:00Z]
+                                     propose as an agent over MCP, as any agent would, and print the answer;
+                                     -as-of, for a dry run that replays a past case, checks the facts as of then
 
 The commands below act on the database directly, as the person named with -as. Run migrate or serve first.
 
@@ -98,6 +100,12 @@ The commands below act on the database directly, as the person named with -as. R
                           before it expires (1m to 720h); -deliver-within how long after a decision its delivery
                           may be carried out (2m to 168h). -may-execute lets a mandate allow it without a person;
                           without it, a person always decides. Changing -url gives a new audience.
+                          [-facts-schema '{...}' | -facts-schema-file f.json] [-check-url https://...]
+                          [-fact-keys K1,K2] [-fact-pairs amount=amount_paid,...] [-facts-valid-for 15m] [-check-within 5m]
+                          Facts a checker attests, asked for every proposal before a mandate decides: the
+                          checker signs them with a key you set (-fact-keys, its public keys), and a claim that
+                          disagrees with the fact it is paired with leaves the proposal to a person. Each left
+                          out is kept; -check-url "" removes the checker. Prints the checker's audience.
   pgmandate action remove -tenant ID -as EMAIL -key a.b
   pgmandate actions -tenant ID [-all]
   pgmandate grant -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N -policy REF
@@ -133,12 +141,13 @@ The commands below act on the database directly, as the person named with -as. R
                                                                say whether a delivery whose outcome is unknown was done
   pgmandate events -tenant ID [-subject ID] [-limit 50]
   pgmandate verify -tenant ID [-head SEQ:HASH]                 recompute the log's hash chain, and print its head
-  pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-no-actions] [-with-account]
+  pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-no-actions] [-with-account] [-with-signatures]
                                                                decided proposals as JSON lines (an eval set), with verdicts and
-                                                               who wrote each; -dry-runs adds the dry runs a mandate would have
-                                                               allowed or a person judged, -all-dry-runs every dry run,
-                                                               -no-actions the records of no action among them, and
-                                                               -with-account the agent's rationale and evidence
+                                                               who wrote each, and the facts checked for each; -dry-runs adds
+                                                               the dry runs a mandate would have allowed or a person judged,
+                                                               -all-dry-runs every dry run, -no-actions the records of no action
+                                                               among them, -with-account the agent's rationale and evidence,
+                                                               and -with-signatures the bytes each checker signed
   pgmandate export-chain -tenant ID                            the whole chain as JSON lines, hashes included
   pgmandate verify-export -tenant ID -file chain.jsonl [-head SEQ:HASH]
                                                                recompute an exported chain without the database
@@ -350,7 +359,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 	}
 	switch command {
 	case "migrate":
-		return migrate(ctx, cfg)
+		return migrate(ctx, cfg, out)
 	case "serve":
 		return serve(ctx, cfg)
 	case "demo":
@@ -384,7 +393,9 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 	return fmt.Errorf("unknown command %q", command)
 }
 
-func migrate(ctx context.Context, cfg config) error {
+// migrate creates the app role and applies the schema. With a writer, it
+// says what it did to the schema's level, in one line.
+func migrate(ctx context.Context, cfg config, report ...io.Writer) error {
 	if err := refuseDefaultPasswordBeyondLoopback(ctx, cfg); err != nil {
 		return err
 	}
@@ -397,19 +408,30 @@ func migrate(ctx context.Context, cfg config) error {
 	if err := db.Bootstrap(ctx, cfg.ownerUrl, setup); err != nil {
 		return err
 	}
+	pool, err := db.Open(ctx, cfg.ownerUrl)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	before, err := schema.ReadLevel(ctx, pool)
+	if err != nil {
+		return err
+	}
 	if err := db.Migrate(cfg.ownerUrl, schema.Migrations); err != nil {
 		return err
 	}
 	if err := jobs.Migrate(ctx, cfg.ownerUrl); err != nil {
 		return err
 	}
-	// Again now that the tables exist, so a role that owns them, or can
-	// act as their owner, is refused.
-	pool, err := db.Open(ctx, cfg.ownerUrl)
+	after, err := schema.ReadLevel(ctx, pool)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	for _, out := range report {
+		fmt.Fprintln(out, schema.DescribeChange(before, after))
+	}
+	// Again now that the tables exist, so a role that owns them, or can
+	// act as their owner, is refused.
 	return db.CheckAppRole(ctx, pool, db.AppRole, appSchemas)
 }
 
@@ -1025,6 +1047,7 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	runId := flags.String("run", "", "the run id; a new one when empty")
 	key := flags.String("key", "", "the idempotency key; <run>:1 when empty. Send the same key to retry")
 	brief := flags.Bool("brief", false, "print what happened in a few lines instead of the answer")
+	asOf := flags.String("as-of", "", "for a dry run that replays a past case: its cutoff, in RFC 3339, the time the facts are checked as of")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("propose: %w", err)
 	}
@@ -1057,9 +1080,13 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	if err := json.Unmarshal([]byte(*payload), &object); err != nil || object == nil {
 		return errors.New("-payload must be a JSON object")
 	}
-	fields, err := json.Marshal(map[string]any{
+	call := map[string]any{
 		"action": *action, "title": *title, "run_id": *runId, "idempotency_key": *key, "rationale": *rationale, "evidence": evidence,
-	})
+	}
+	if *asOf != "" {
+		call["as_of"] = *asOf
+	}
+	fields, err := json.Marshal(call)
 	if err != nil {
 		return err
 	}
@@ -1165,9 +1192,17 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	reason := flags.String("reason", "", "for reject and verdict: why, one of "+strings.Join(proposals.Reasons, ", "))
 	verdictFlag := flags.String("verdict", "", "for verdict: approve, edit or reject")
 	fieldsText := flags.String("fields", "", "for action define: the fields a reviewer is shown, as JSON; left out, they are kept")
+	factsSchemaText := flags.String("facts-schema", "", "for action define: the schema of the facts a checker answers with, JSON; left out, it is kept")
+	factsSchemaFile := flags.String("facts-schema-file", "", "for action define: the facts schema from a file")
+	checkUrl := flags.String("check-url", "", "for action define: where checks for facts go, independent of the connector; left out, it is kept, and empty removes it")
+	factKeysText := flags.String("fact-keys", "", "for action define: the checker's Ed25519 public keys, standard base64, comma separated; left out, they are kept")
+	factPairsText := flags.String("fact-pairs", "", "for action define: payload fields paired with facts, claim=fact, comma separated, such as amount=amount_paid; left out, they are kept")
+	factsValidFor := flags.Duration("facts-valid-for", 0, "for action define: how long facts hold for a mandate, 1m to 24h; left out, kept, or 15m")
+	checkWithin := flags.Duration("check-within", 0, "for action define: how long a check may take, retries included, 15s to 1h and no longer than facts hold; left out, kept, or 5m")
 	dryRuns := flags.Bool("dry-runs", false, "for export: also the dry runs a mandate would have allowed or a person gave a verdict on")
 	allDryRuns := flags.Bool("all-dry-runs", false, "for export: every dry run, whatever became of it, with its verdict when it has one")
 	withAccount := flags.Bool("with-account", false, "for export: the agent's rationale and evidence too")
+	withSignatures := flags.Bool("with-signatures", false, "for export: the bytes each checker signed, and its signature, so the facts verify without pgmandate")
 	noActions := flags.Bool("no-actions", false, "for proposals: the records of no action instead; for export: the records of no action among the dry runs")
 	expectedAction := flags.String("expected-action", "", "for verdict: with -verdict reject of a record of no action, the action that should have been proposed")
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
@@ -1204,6 +1239,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		commands []string
 	}{
 		{"reason", []string{"reject", "verdict"}}, {"verdict", []string{"verdict"}}, {"fields", []string{"action define"}}, {"dry-runs", []string{"export"}}, {"all-dry-runs", []string{"export"}}, {"with-account", []string{"export"}},
+		{"facts-schema", []string{"action define"}}, {"facts-schema-file", []string{"action define"}}, {"check-url", []string{"action define"}}, {"fact-keys", []string{"action define"}},
+		{"fact-pairs", []string{"action define"}}, {"facts-valid-for", []string{"action define"}}, {"check-within", []string{"action define"}}, {"with-signatures", []string{"export"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
 		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}},
@@ -1360,14 +1397,23 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		} else if *schemaText != "" {
 			input.Schema = []byte(*schemaText)
 		}
+		// Defining replaces the fields and what the action declares about
+		// facts; on the command line, a definition that does not name one
+		// keeps what it has.
+		existing, err := kernel.Actions.Get(scoped, *key)
+		if err != nil && fault.CodeOf(err) != fault.NotFound {
+			return err
+		}
+		input.FactsSchema, input.CheckUrl, input.FactPairs = existing.FactsSchema, existing.CheckUrl, existing.FactPairs
+		input.FactsValidFor, input.CheckWithin = existing.FactsValidFor, existing.CheckWithin
+		for _, k := range existing.FactKeys {
+			input.FactKeys = append(input.FactKeys, k.Public)
+		}
+		if err := factsFlags(&input, given, *factsSchemaText, *factsSchemaFile, *checkUrl, *factKeysText, *factPairsText, *factsValidFor, *checkWithin); err != nil {
+			return err
+		}
 		if !given["fields"] {
-			// Defining replaces the fields; on the command line, a
-			// definition that does not name them keeps the ones it has.
-			if existing, err := kernel.Actions.Get(scoped, *key); err == nil {
-				input.Fields = existing.Fields
-			} else if fault.CodeOf(err) != fault.NotFound {
-				return err
-			}
+			input.Fields = existing.Fields
 		} else {
 			decoder := json.NewDecoder(strings.NewReader(*fieldsText))
 			decoder.DisallowUnknownFields()
@@ -1383,6 +1429,10 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
 				defined.ConnectorAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
+		}
+		if defined.CheckAudience != "" {
+			fmt.Fprintf(out, "check audience %s\n\nConfigure the checker with this audience and the tenant id: it answers nothing else. It verifies every check with the keys at %s/.well-known/pgmandate-keys, and signs its facts with the key you gave.\n",
+				defined.CheckAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
 		}
 	case "agent limits":
 		id, err := uuid.Parse(*agentId)
@@ -1594,7 +1644,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			// Refused, never an export that silently lacks them.
 			return errors.New("export: records of no action are dry runs: add -all-dry-runs, or -dry-runs for those a person judged")
 		}
-		opts := pgmandate.ExportOptions{WithAccount: *withAccount, NoActions: *noActions}
+		opts := pgmandate.ExportOptions{WithAccount: *withAccount, NoActions: *noActions, WithSignatures: *withSignatures}
 		switch {
 		case *allDryRuns:
 			opts.DryRuns = proposals.DryRunsAll
@@ -1749,6 +1799,21 @@ func printTry(out io.Writer, r proposals.TryResult, limit int) {
 	fmt.Fprintln(out)
 	printTried(out, r.Passed, limit)
 	fmt.Fprintf(out, "proposals the agent should have made: %d (records of no action a person rejected naming an action this covers)\n", r.Missed)
+	printTryFacts(out, r)
+}
+
+// printTryFacts says what of a try rests on facts a checker attested, for
+// actions that have one.
+func printTryFacts(out io.Writer, r proposals.TryResult) {
+	if r.WithoutFacts > 0 {
+		fmt.Fprintf(out, "without facts: %d, left as facts_missing and not measured: made before the action had a checker, or their check failed or was refused\n", r.WithoutFacts)
+	}
+	if r.FactsKeyRemoved > 0 {
+		fmt.Fprintf(out, "judged on facts signed by a key removed since: %d\n", r.FactsKeyRemoved)
+	}
+	if r.AsOfJudged > 0 {
+		fmt.Fprintf(out, "judged on facts as of a time the agent chose: %d, of which %d allowed\n", r.AsOfJudged, r.AsOfAllowed)
+	}
 }
 
 func plural(n int64, one, many string) string {
@@ -1840,6 +1905,75 @@ func printAction(out io.Writer, e actions.Action) {
 		}
 		fmt.Fprintf(out, "  shows %s as %q%s\n", f.Path, f.Label, link)
 	}
+	if len(e.FactsSchema) > 0 {
+		checker := "no checker: every proposal waits for a person"
+		if e.CheckUrl != "" {
+			checker = "checked at " + e.CheckUrl + ", signed by " + strings.Join(e.KeyIds(), ", ")
+		}
+		fmt.Fprintf(out, "  facts %s; they hold %s, a check takes at most %s\n", checker, e.FactsValidFor, e.CheckWithin)
+		for _, p := range e.FactPairs {
+			fmt.Fprintf(out, "  pairs the claim %s with the fact %s\n", p.Claim, p.Fact)
+		}
+	}
+}
+
+// factsFlags sets on input what the facts flags given say, and leaves the
+// rest as they were.
+func factsFlags(input *actions.Input, given map[string]bool, schemaText, schemaFile, checkUrl, keys, pairs string, validFor, within time.Duration) error {
+	switch {
+	case given["facts-schema-file"]:
+		raw, err := os.ReadFile(schemaFile) //nolint:gosec // a file the operator names on the command line
+		if err != nil {
+			return err
+		}
+		input.FactsSchema = raw
+	case given["facts-schema"]:
+		input.FactsSchema = nil
+		if schemaText != "" {
+			input.FactsSchema = []byte(schemaText)
+		}
+	}
+	if len(input.FactsSchema) == 0 {
+		// No facts: no checker, no keys and no pairs either, unless they
+		// are given, when Define says why that cannot be.
+		input.CheckUrl, input.FactKeys, input.FactPairs = "", nil, nil
+	}
+	if given["check-url"] {
+		input.CheckUrl = checkUrl
+	}
+	if given["fact-keys"] {
+		input.FactKeys = nil
+		for _, k := range strings.Split(keys, ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				input.FactKeys = append(input.FactKeys, k)
+			}
+		}
+	}
+	if given["fact-pairs"] {
+		input.FactPairs = nil
+		for _, p := range strings.Split(pairs, ",") {
+			if p = strings.TrimSpace(p); p == "" {
+				continue
+			}
+			claim, fact, ok := strings.Cut(p, "=")
+			if !ok {
+				return fmt.Errorf("-fact-pairs is claim=fact, comma separated, such as amount=amount_paid: %q has no =", p)
+			}
+			input.FactPairs = append(input.FactPairs, mandates.Pair{Claim: strings.TrimSpace(claim), Fact: strings.TrimSpace(fact)})
+		}
+	}
+	if given["facts-valid-for"] {
+		input.FactsValidFor = validFor
+		if !given["check-within"] && input.CheckWithin > validFor {
+			// The check window kept would outlast the facts: the default
+			// that fits them instead.
+			input.CheckWithin = 0
+		}
+	}
+	if given["check-within"] {
+		input.CheckWithin = within
+	}
+	return nil
 }
 
 // printVerdict says what a person decided, or would have.

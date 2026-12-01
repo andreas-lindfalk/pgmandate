@@ -3,13 +3,18 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/andreas-lindfalk/pgmandate"
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
@@ -26,6 +31,47 @@ func toBasis(b *proposals.ExecutionBasis) *mandatev1.ExecutionBasis {
 	out := &mandatev1.ExecutionBasis{MandateId: b.MandateId.String(), PolicyRef: b.PolicyRef, MaxRisk: b.MaxRisk, Condition: b.Condition}
 	for _, budget := range b.Budgets {
 		out.Budgets = append(out.Budgets, &mandatev1.Budget{Kind: budget.Kind, Limit: budget.Limit, Spent: budget.Spent})
+	}
+	if f := b.Facts; f != nil {
+		out.Facts = &mandatev1.BasisFacts{AttestationId: f.AttestationId.String(), Sha256: f.Sha256, KeyId: f.KeyId, CheckedAt: ts(f.CheckedAt), Source: f.Source, AsOf: tsPtr(f.AsOf)}
+	}
+	return out
+}
+
+// toFacts is a proposal's facts as a reviewer sees them: its newest
+// completed check of all the checks made (newest first), with the pairs
+// that disagree and whether the facts are stale or signed by a key since
+// removed, under the action as it is now, by the database's clock;
+// checking while none completed and one may still be under way.
+func toFacts(checks []facts.Check, p proposals.Proposal, spec *proposals.FactsSpec, now time.Time) *mandatev1.Facts {
+	out := &mandatev1.Facts{Outcome: "checking", Checks: int32(min(len(checks), math.MaxInt32))} //nolint:gosec // bounded
+	for _, c := range checks {
+		if c.Outcome == facts.OutcomeFailed && c.Failure == facts.FailureUnreachable {
+			continue
+		}
+		out.Outcome, out.Failure, out.RefusalJson, out.ValuesJson = c.Outcome, c.Failure, jsonText(c.Refusal), jsonText(c.Facts)
+		out.Sha256, out.KeyId, out.Source, out.CheckedAt, out.AsOf = c.FactsSha256, c.KeyId, c.Source, tsPtr(c.CheckedAt), tsPtr(c.AsOf)
+		if c.Failure != "" {
+			out.FailureText = facts.Describe(c.Failure)
+		}
+		if c.Attested() && spec != nil {
+			out.Stale = c.AsOf == nil && !now.Before(c.FreshUntil(spec.ValidFor))
+			out.KeyRemoved = !slices.Contains(spec.KeyIds, c.KeyId)
+			out.Disagreeing = toFactPairs(mandates.Disagreeing(spec.Pairs, p.ProposedPayload, c.Facts))
+		}
+		break
+	}
+	var within time.Duration
+	if spec != nil && spec.CheckUrl != "" {
+		within = spec.CheckWithin
+	}
+	if out.Outcome == "checking" && (p.Status != proposals.StatusPending || !now.Before(pgmandate.CheckingUntil(p, within))) {
+		// No check completed, and none is to come: decided meanwhile, or
+		// the check's time is up.
+		out.Outcome, out.Failure, out.FailureText = facts.OutcomeFailed, "", "no check was answered in time"
+		if len(checks) > 0 {
+			out.Failure, out.FailureText = facts.FailureUnreachable, facts.Describe(facts.FailureUnreachable)
+		}
 	}
 	return out
 }
@@ -57,7 +103,7 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		PayloadJson: string(p.Payload), ExpiresAt: ts(p.ExpiresAt), Flags: p.Flags, Status: p.ShownStatus(), Edited: p.Edited, DecidedBy: idText(p.DecidedBy),
 		DecidedAt: tsText(p.DecidedAt), DecisionNote: p.DecisionNote, CreatedAt: tsText(&p.CreatedAt), ExecutionBasis: toBasis(p.ExecutionBasis),
 		SkipReason: skipReason, ProposedPayloadJson: string(p.ProposedPayload), Rationale: p.Rationale, DryRun: p.DryRun,
-		Kind: p.Kind, NoActionReason: p.NoActionReason,
+		Kind: p.Kind, NoActionReason: p.NoActionReason, AsOf: tsPtr(p.AsOf),
 		Provenance: &mandatev1.Provenance{
 			Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		},
@@ -167,6 +213,27 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		return nil, fault.ToConnect(err)
 	}
 	resp := &mandatev1.GetProposalResponse{Proposal: out[0]}
+	if p.Kind == proposals.KindAction {
+		checks, err := h.kernel.Facts.History(ctx, id)
+		if err != nil {
+			return nil, fault.ToConnect(err)
+		}
+		action, found, err := h.kernel.Lookup(ctx, p.Action)
+		if err != nil {
+			return nil, fault.ToConnect(err)
+		}
+		var spec *proposals.FactsSpec
+		if found {
+			spec = action.Facts
+		}
+		if len(checks) > 0 || (spec != nil && spec.CheckUrl != "") {
+			var now time.Time
+			if err := h.kernel.Pool().QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+				return nil, fault.ToConnect(err)
+			}
+			resp.Proposal.Facts = toFacts(checks, p, spec, now)
+		}
+	}
 	if p.Status == proposals.StatusPending {
 		action, found, err := h.kernel.Lookup(ctx, p.Action)
 		if err != nil {

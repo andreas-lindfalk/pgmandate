@@ -8,6 +8,38 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 1 December 2026: a review of facts step 1
+
+The pre-pilot's session reviewed the branch with facts step 1 from an adopter's side, and found no correctness bug. Its five points, each checked against the code:
+
+| Point | Status |
+|---|---|
+| Pairs on worked-out values (days since, seconds between, earlier counts) report differences of definition as the agent's errors, and spoil the accuracy figure | Built: guidance to pair raw facts and leave worked-out ones to the checker, for conditions over facts ([receivers.md](receivers.md#writing-a-checker), [design-facts.md](design-facts.md#what-an-owner-declares-per-action)) |
+| Dry runs made before an action had a checker cannot be measured on facts: only a waiting proposal is checked, as of its own time, and a decided one or a past cutoff not at all | Open: needs a check made after the decision, as of a given cutoff, never a basis and counted apart by the try, which changes a guard and the try's rule; where it goes is for the roadmap |
+| The try's counts of proposals without facts and judged on a removed key were in no answer, and the split of judgements on as-of facts was not built | Built: in the API, `pgmandate try` and the web app, with as-of judgements counted apart |
+| The reference checker serves one action, and a checker beside one system usually answers several | Built: it takes each action's audience. The audience was already printed by `action define`, the API and the action form. Keys per checker rather than per action: for step 2's note |
+| The record proves facts signed by a key the owner set, not that the system of record said so | Built: said in the [threat model](threat-model.md#what-it-does-not-protect-against) |
+
+## 1 December 2026: the upgrade, the try on the evaluation, and a checker
+
+The pre-pilot upgraded to `main` at `4e4f403`, tried five draft mandates on its 14 cases, and answered whether it could run a checker. Its database had been rebuilt from a dump and the 14 decisions sent again from the run's exact inputs; 17 verdicts come from its answer key, not from a person's review.
+
+The upgrade worked as designed: `migrate` ran while the old server served, the old server kept working on the new schema, the new server started, and a new server against an older schema refused with the advice to migrate. Each of the five drafts gave the figures the cases lead one to expect, a condition naming a field no schema declares was refused before any figures, and the note that figures rest on claims was there.
+
+| Point | Status |
+|---|---|
+| `migrate` prints nothing; one line such as `schema 8 → 13`, or `already at 13`, tells the operator it did something | Built: `migrate` says `schema level 13 → 14`, `schema already at level 14`, or `schema created at level 14` ([running.md](running.md)) |
+| "it is at before 13" reads oddly | Built: "it is older than 13 (no schema level recorded)" |
+| `make image` labels a build `v0.1.5@4e4f403`, which reads like the release; `git describe --tags` gives `v0.1.5-2-g4e4f403` | Built: `make image` labels a build as `git describe --tags` says it, `v0.1.5-3-g4e4f403`, and a tagged commit as the tag ([running.md](running.md#building-the-image-yourself)) |
+| The try counts attempts, not cases: a case run twice, as a retry or a new prompt, is two proposals, so retries inflate coverage and budget use. Count the latest attempt per case reference, with an option to count every attempt | Roadmap: [now](roadmap.md#now), "the try, second round", with the case reference (item 5, point 2) |
+| No terms behind `condition_not_met`: when tuning a draft, which comparison to loosen, and when several fail together, that loosening one changes nothing | Roadmap: now, the try, second round (counts per failed comparison, from the code that names them at propose time) |
+| Records of no action show as "0" with no context: how many there were, how many considered an action the draft covers, how many a person agreed with | Roadmap: now, the try, second round |
+| A dry run's *would allow* and the try disagree on the budget, by design; a reader of the inbox sees every dry run "would allow" | Roadmap: now, the try, second round (a note on dry runs that their budget is not counted, pointing to the try) |
+| Which facts a checker would answer with, for each action the evaluation used | Answered, kept outside the repository: every field the candidate mandates decide on. [design-facts.md](design-facts.md#step-1-the-check-the-facts-and-the-pairs) is unchanged by it, and step 1 is now built: an action names its checker, keys and pairs, and the reference checker ([examples/checker](../examples/checker)) is where one starts |
+| As of each case's cutoff: from the analytics copy, yes; from the system of record, no, since it keeps old versions only for hours to days | Built: `as_of` on a dry run's `propose`, carried in the check and echoed in the signed facts, never stale, and only ever the basis of a *would allow* |
+| Copy or system of record: replays read the copy, which has had ingestion gaps and is the same source the agent read; a live checker should read the system of record at now; signed facts must say which | Built: the signed `source`, `system_of_record` or `replica`, shown beside the facts and in the export |
+| Could a checker be stood up: yes, locally, a small read-only service with fixed queries over the copy, about a day once step 1's contract is fixed | Answered |
+
 ## 1 December 2026: five more, and a shorter roadmap
 
 The pre-pilot's last points, beyond the facts review, checked against the roadmap and this file first, and a general suggestion.

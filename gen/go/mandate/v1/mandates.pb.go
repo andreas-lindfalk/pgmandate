@@ -874,7 +874,18 @@ type TryMandateResponse struct {
 	Passed         []*TriedProposal `protobuf:"bytes,11,rep,name=passed,proto3" json:"passed,omitempty"`
 	// Records of no action a person rejected naming an action the draft
 	// covers: proposals the agent should have made, which no rule can allow.
-	Missed        int64 `protobuf:"varint,12,opt,name=missed,proto3" json:"missed,omitempty"`
+	Missed int64 `protobuf:"varint,12,opt,name=missed,proto3" json:"missed,omitempty"`
+	// For actions with a checker: proposals with no facts attested by their
+	// first completed check (made before the checker, or the check failed or
+	// was refused), left with facts_missing and so not measured; and
+	// proposals judged on facts signed by a key removed since, judged all
+	// the same.
+	WithoutFacts    int64 `protobuf:"varint,13,opt,name=without_facts,json=withoutFacts,proto3" json:"without_facts,omitempty"`
+	FactsKeyRemoved int64 `protobuf:"varint,14,opt,name=facts_key_removed,json=factsKeyRemoved,proto3" json:"facts_key_removed,omitempty"`
+	// Proposals judged on facts as of a time the agent chose, for a replay,
+	// and how many of them it would have allowed.
+	AsOfJudged    int64 `protobuf:"varint,15,opt,name=as_of_judged,json=asOfJudged,proto3" json:"as_of_judged,omitempty"`
+	AsOfAllowed   int64 `protobuf:"varint,16,opt,name=as_of_allowed,json=asOfAllowed,proto3" json:"as_of_allowed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -993,6 +1004,34 @@ func (x *TryMandateResponse) GetMissed() int64 {
 	return 0
 }
 
+func (x *TryMandateResponse) GetWithoutFacts() int64 {
+	if x != nil {
+		return x.WithoutFacts
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetFactsKeyRemoved() int64 {
+	if x != nil {
+		return x.FactsKeyRemoved
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetAsOfJudged() int64 {
+	if x != nil {
+		return x.AsOfJudged
+	}
+	return 0
+}
+
+func (x *TryMandateResponse) GetAsOfAllowed() int64 {
+	if x != nil {
+		return x.AsOfAllowed
+	}
+	return 0
+}
+
 var File_mandate_v1_mandates_proto protoreflect.FileDescriptor
 
 const file_mandate_v1_mandates_proto_rawDesc = "" +
@@ -1077,7 +1116,7 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\averdict\x18\v \x01(\tR\averdict\x12%\n" +
 	"\x0everdict_reason\x18\f \x01(\tR\rverdictReason\x12&\n" +
 	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01B\x0f\n" +
-	"\r_edit_allowed\"\xa8\x04\n" +
+	"\r_edit_allowed\"\xbf\x05\n" +
 	"\x12TryMandateResponse\x12\x16\n" +
 	"\x06judged\x18\x01 \x01(\x03R\x06judged\x12\x18\n" +
 	"\aallowed\x18\x02 \x01(\x03R\aallowed\x12\x12\n" +
@@ -1091,7 +1130,12 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\x10passed_by_reason\x18\n" +
 	" \x03(\v2\x15.mandate.v1.TryReasonR\x0epassedByReason\x121\n" +
 	"\x06passed\x18\v \x03(\v2\x19.mandate.v1.TriedProposalR\x06passed\x12\x16\n" +
-	"\x06missed\x18\f \x01(\x03R\x06missed2\xd9\x02\n" +
+	"\x06missed\x18\f \x01(\x03R\x06missed\x12#\n" +
+	"\rwithout_facts\x18\r \x01(\x03R\fwithoutFacts\x12*\n" +
+	"\x11facts_key_removed\x18\x0e \x01(\x03R\x0ffactsKeyRemoved\x12 \n" +
+	"\fas_of_judged\x18\x0f \x01(\x03R\n" +
+	"asOfJudged\x12\"\n" +
+	"\ras_of_allowed\x18\x10 \x01(\x03R\vasOfAllowed2\xd9\x02\n" +
 	"\x0eMandateService\x12Q\n" +
 	"\fListMandates\x12\x1f.mandate.v1.ListMandatesRequest\x1a .mandate.v1.ListMandatesResponse\x12Q\n" +
 	"\fGrantMandate\x12\x1f.mandate.v1.GrantMandateRequest\x1a .mandate.v1.GrantMandateResponse\x12T\n" +

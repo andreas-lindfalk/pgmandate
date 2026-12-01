@@ -1,8 +1,8 @@
 -- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance, kind, no_action_reason)
+    rationale, evidence, provenance, kind, no_action_reason, as_of)
 VALUES (@id, @tenant_id, @agent_id, @action, @risk, @title, @payload, @flags::text[], @idempotency_key, @request_hash,
-    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'))
+    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'), sqlc.narg('as_of'))
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id;
 
@@ -131,9 +131,14 @@ SELECT p.payload = @edited::jsonb FROM mandate.proposals p WHERE p.id = @id;
 -- draft's risk limit and condition with the functions an execution uses.
 -- The payload a person approved with an edit (decided on a live proposal,
 -- kept on a dry run's verdict) comes with whether the condition holds for
--- it, both NULL when there is none.
-SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at,
+-- it, both NULL when there is none. The facts are those of the check its
+-- basis cited, for one a mandate allowed, and otherwise of its first
+-- completed check, the one a queued execution follows: one that could not
+-- reach the checker completed nothing.
+SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at, p.as_of,
     v.verdict, v.reason AS verdict_reason,
+    coalesce(f.outcome, '')::text AS first_check_outcome, f.facts AS first_check_facts, f.key_id AS first_check_key_id,
+    coalesce(f.payload_sha256, '')::text AS first_check_payload_sha256, f.as_of AS first_check_as_of,
     (mandate.risk_rank(p.risk) <= mandate.risk_rank(@max_risk::text))::boolean AS risk_allowed,
     (sqlc.narg('plan')::jsonb IS NULL
         OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action, p.proposed_payload) IS TRUE)::boolean AS condition_holds,
@@ -144,6 +149,11 @@ SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload,
     END AS edit_condition_holds
 FROM mandate.proposals p
 LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+LEFT JOIN LATERAL (
+    SELECT a.outcome, a.facts, a.key_id, a.payload_sha256, a.as_of FROM mandate.attestations a
+    WHERE a.tenant_id = p.tenant_id AND a.proposal_id = p.id AND NOT (a.outcome = 'failed' AND a.failure = 'unreachable')
+    ORDER BY a.id::text IS DISTINCT FROM p.execution_basis->'facts'->>'attestationId', a.seq
+    LIMIT 1) f ON true
 WHERE p.kind = 'action'
     AND (sqlc.narg('agent_id')::uuid IS NULL OR p.agent_id = sqlc.narg('agent_id')::uuid)
     AND mandate.covers(@actions::text[], p.action)

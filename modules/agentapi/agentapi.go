@@ -33,6 +33,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/v1/agentv1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
@@ -61,6 +62,17 @@ type Host interface {
 	// Unmet says, for a proposal no mandate's condition allowed, what in the
 	// payload stood in the way, per mandate.
 	Unmet(ctx context.Context, agentId uuid.UUID, action, risk string, payload json.RawMessage) ([]string, error)
+	// FactsOf is, for each proposal of an action that declares facts or
+	// that was checked, its newest completed check, if any.
+	FactsOf(ctx context.Context, list []proposals.Proposal) (map[uuid.UUID]Checked, error)
+}
+
+// Checked is a proposal of an action whose facts a checker attests: its
+// newest completed check, or nil while none has completed, and until when
+// a check of it may still be under way.
+type Checked struct {
+	Newest        *facts.Check
+	CheckingUntil time.Time
 }
 
 const (

@@ -13,7 +13,7 @@ import (
 // The schema's level is the newest migration's number, every migration
 // keeps it so, and a server refuses a database older than itself.
 func TestTheSchemasLevel(t *testing.T) {
-	require.Equal(t, 13, schema.Level(), "the newest migration this binary carries; bump mandate.schema_level() with every migration")
+	require.Equal(t, 14, schema.Level(), "the newest migration this binary carries; bump mandate.schema_level() with every migration")
 	ctx := context.Background()
 	pg, err := testkit.StartPostgres(ctx)
 	require.NoError(t, err)
@@ -28,19 +28,33 @@ func TestTheSchemasLevel(t *testing.T) {
 	require.NoError(t, err)
 	_, err = schema.CheckLevel(ctx, pg.App)
 	require.ErrorIs(t, err, schema.ErrSchemaOlder)
-	require.ErrorContains(t, err, "run pgmandate migrate before this version serves")
+	require.ErrorContains(t, err, "it is older than 13 (no schema level recorded) and this server needs 14; run pgmandate migrate before this version serves")
+	read, err := schema.ReadLevel(ctx, pg.App)
+	require.NoError(t, err)
+	require.Equal(t, schema.LevelUnrecorded, read)
 
 	// One a migration behind.
-	_, err = pg.Owner.Exec(ctx, `CREATE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 12';
+	_, err = pg.Owner.Exec(ctx, `CREATE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 13';
 		GRANT EXECUTE ON FUNCTION mandate.schema_level() TO mandate_app`)
 	require.NoError(t, err)
 	_, err = schema.CheckLevel(ctx, pg.App)
-	require.ErrorContains(t, err, "it is at 12 and this server needs 13")
+	require.ErrorContains(t, err, "it is at 13 and this server needs 14")
 
 	// A newer one is accepted: a server one version older keeps working.
-	_, err = pg.Owner.Exec(ctx, `CREATE OR REPLACE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 14'`)
+	_, err = pg.Owner.Exec(ctx, `CREATE OR REPLACE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 15'`)
 	require.NoError(t, err)
 	level, err = schema.CheckLevel(ctx, pg.App)
 	require.NoError(t, err)
-	require.Equal(t, 14, level)
+	require.Equal(t, 15, level)
+	read, err = schema.ReadLevel(ctx, pg.App)
+	require.NoError(t, err)
+	require.Equal(t, 15, read)
+}
+
+// What migrate says it did, in one line.
+func TestDescribeChange(t *testing.T) {
+	require.Equal(t, "schema created at level 14", schema.DescribeChange(schema.LevelNone, 14))
+	require.Equal(t, "schema already at level 14", schema.DescribeChange(14, 14))
+	require.Equal(t, "schema level older than 13 (none recorded) → 14", schema.DescribeChange(schema.LevelUnrecorded, 14))
+	require.Equal(t, "schema level 13 → 14", schema.DescribeChange(13, 14))
 }

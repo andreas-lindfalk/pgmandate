@@ -158,9 +158,17 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 		evidence = append(evidence, proposals.Evidence{Source: e.GetSource(), Ref: e.GetRef(), Summary: e.GetSummary()})
 	}
 	call, _ := callFrom(ctx)
+	var asOf *time.Time
+	if req.GetAsOf() != nil {
+		if err := req.GetAsOf().CheckValid(); err != nil {
+			return nil, fault.New(fault.InvalidArgument, "as_of is a time in RFC 3339, such as 2026-11-01T09:00:00Z")
+		}
+		at := req.GetAsOf().AsTime()
+		asOf = &at
+	}
 	proposal, created, err := s.host.ProposalsService().Propose(ctx, proposals.Input{
 		Action: req.GetAction(), Title: req.GetTitle(), Payload: payload, IdempotencyKey: req.GetIdempotencyKey(),
-		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call),
+		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call), AsOf: asOf,
 	})
 	if err != nil {
 		return nil, err
@@ -378,6 +386,10 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 		if err != nil {
 			return nil, err
 		}
+		checked, err := s.host.FactsOf(ctx, list)
+		if err != nil {
+			return nil, err
+		}
 		resp := &agentv1.ListProposalsResponse{Proposals: make([]*agentv1.Proposal, 0, len(list))}
 		for _, p := range list {
 			reason := reasons[p.Id]
@@ -389,7 +401,9 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 			if found, ok := verdicts[p.Id]; ok {
 				v = &found
 			}
-			resp.Proposals = append(resp.Proposals, proposalView(p, reason, d, v))
+			view := proposalView(p, reason, d, v)
+			view.Facts = factsState(checked, p, reason, time.Now())
+			resp.Proposals = append(resp.Proposals, view)
 		}
 		return resp, nil
 	})
@@ -472,6 +486,11 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 				}
 			}
 			view := proposalView(p, reason, delivery, verdict)
+			checked, err := s.host.FactsOf(ctx, []proposals.Proposal{p})
+			if err != nil {
+				return nil, err
+			}
+			view.Facts = factsState(checked, p, reason, time.Now())
 			if p.Kind != proposals.KindNoAction && p.Status == proposals.StatusPending && !p.PastDeadline && reason == mandates.SkipConditionUnmet {
 				if view.Unmet, err = s.host.Unmet(ctx, p.AgentId, p.Action, p.Risk, p.Payload); err != nil {
 					return nil, err

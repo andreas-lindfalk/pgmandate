@@ -449,6 +449,13 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const [schema, setSchema] = React.useState("");
   const [department, setDepartment] = React.useState("");
   const [fields, setFields] = React.useState<FieldRow[]>([]);
+  // Facts a checker attests (docs/design-facts.md).
+  const [factsSchema, setFactsSchema] = React.useState("");
+  const [checkUrl, setCheckUrl] = React.useState("");
+  const [factKeys, setFactKeys] = React.useState("");
+  const [factPairs, setFactPairs] = React.useState("");
+  const [factsMinutes, setFactsMinutes] = React.useState("15");
+  const [checkSeconds, setCheckSeconds] = React.useState("300");
   // The schema's error shows once the field has been left or a save tried,
   // not on a dialog that has only just opened.
   const [schemaTouched, setSchemaTouched] = React.useState(false);
@@ -466,6 +473,12 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
     setSchema(existing?.schemaJson ? prettyJson(existing.schemaJson) : "");
     setDepartment(existing?.department ?? "");
     setFields((existing?.fields ?? []).map((f) => ({ path: f.path, label: f.label, link: f.link })));
+    setFactsSchema(existing?.factsSchemaJson ? prettyJson(existing.factsSchemaJson) : "");
+    setCheckUrl(existing?.checkUrl ?? "");
+    setFactKeys((existing?.factKeys ?? []).map((k) => k.public).join("\n"));
+    setFactPairs((existing?.factPairs ?? []).map((p) => `${p.claim}=${p.fact}`).join("\n"));
+    setFactsMinutes(String(existing?.factsValidSeconds ? Number(existing.factsValidSeconds) / 60 : 15));
+    setCheckSeconds(String(existing?.checkWithinSeconds ? Number(existing.checkWithinSeconds) : 300));
     setSchemaTouched(false);
   };
   const onOpenChange = (next: boolean) => {
@@ -489,6 +502,35 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const waitSeconds = seconds(waitHours, 3600);
   const deliverSeconds = seconds(deliverMinutes, 60);
   const fieldsProblem = fields.some((f) => fieldProblem(f, fields));
+  const lines = (text: string) =>
+    text
+      .split(/[\n,]/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+  const pairs = lines(factPairs).map((l) => {
+    const at = l.indexOf("=");
+    return at < 0 ? null : { claim: l.slice(0, at).trim(), fact: l.slice(at + 1).trim() };
+  });
+  const factsValidSeconds = seconds(factsMinutes, 60);
+  const checkWithinSeconds = seconds(checkSeconds, 1);
+  const factsProblem = (() => {
+    if (!factsSchema.trim()) {
+      // No facts: the times are not read, and are sent as not given.
+      return checkUrl.trim() || pairs.length ? "A checker and pairs need a facts schema." : "";
+    }
+    try {
+      const parsed: unknown = JSON.parse(factsSchema);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "The facts schema is a JSON object.";
+    } catch {
+      return "The facts schema is not valid JSON.";
+    }
+    if (checkUrl.trim() && lines(factKeys).length === 0) return "A checker needs its public key.";
+    if (pairs.some((p) => !p || !p.claim || !p.fact)) return "Write each pair as claim=fact, such as amount=amount_paid.";
+    if (!(Number.isSafeInteger(factsValidSeconds) && factsValidSeconds > 0) || !(Number.isSafeInteger(checkWithinSeconds) && checkWithinSeconds > 0))
+      return "Give how long facts hold and how long a check may take.";
+    if (checkWithinSeconds > factsValidSeconds) return "A check may not take longer than its facts hold.";
+    return "";
+  })();
   const timesProblem = !(Number.isSafeInteger(waitSeconds) && waitSeconds > 0) || !(Number.isSafeInteger(deliverSeconds) && deliverSeconds > 0) ? "Give how long it waits and how soon it is carried out." : "";
   const define = useMutation({
     mutationFn: () =>
@@ -506,6 +548,15 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
         // Every save sends the fields: defining replaces them, so a save
         // without them would clear them.
         fields: fields.map((f) => ({ path: f.path.trim(), label: f.label.trim(), link: f.link.trim() })),
+        // The same for facts.
+        factsSchemaJson: factsSchema.trim(),
+        checkUrl: checkUrl.trim(),
+        factKeys: lines(factKeys),
+        factPairs: pairs.flatMap((p) => (p ? [p] : [])),
+        // A time is sent only with facts, after factsProblem has held it to a
+        // whole positive number; without facts, 0 is "not given".
+        factsValidSeconds: factsSchema.trim() ? BigInt(factsValidSeconds) : 0n,
+        checkWithinSeconds: factsSchema.trim() ? BigInt(checkWithinSeconds) : 0n,
       }),
     onSuccess: (response) => {
       toast.success(existing ? "Action updated" : "Action defined");
@@ -538,7 +589,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             e.preventDefault();
             // A save shows what is wrong with the schema instead of sending it.
             setSchemaTouched(true);
-            if (schemaError || timesProblem || fieldsProblem) return;
+            if (schemaError || timesProblem || fieldsProblem || factsProblem) return;
             define.mutate();
           }}
         >
@@ -643,6 +694,57 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             </div>
           </div>
           <FieldsEditor fields={fields} onChange={setFields} />
+          <details open={!!existing?.factsSchemaJson} className="rounded-md border border-border p-3">
+            <summary className="cursor-pointer text-[13.5px] font-medium">Facts a system attests</summary>
+            <p className="mt-1 text-[12.5px] text-muted">
+              Before a mandate decides, pgmandate asks a checker, which reads the system's own records and signs what it finds with its key. A claim in the
+              payload that disagrees with the fact it is paired with leaves the proposal to a person. The checker is read-only and need not be the
+              connector.
+            </p>
+            <div className="mt-3 grid gap-x-6 gap-y-4 md:grid-cols-2">
+              <div className="flex flex-col gap-4">
+                <Field label="Facts schema (JSON Schema)" htmlFor="action-facts-schema" hint="The facts the checker answers with. Empty: no facts, no check.">
+                  <Textarea
+                    id="action-facts-schema"
+                    value={factsSchema}
+                    onChange={(e) => setFactsSchema(e.target.value)}
+                    className="font-mono text-[12px]"
+                    rows={4}
+                    placeholder={'{\n  "type": "object",\n  "properties": { "amount_paid": { "type": "number" } }\n}'}
+                  />
+                </Field>
+                <Field label="Checker URL" htmlFor="action-check-url" hint="Where checks go. Empty with a facts schema: every proposal waits for a person.">
+                  <Input id="action-check-url" value={checkUrl} onChange={(e) => setCheckUrl(e.target.value)} placeholder="https://orders.example/check" />
+                </Field>
+              </div>
+              <div className="flex flex-col gap-4">
+                <Field label="Checker's public keys" htmlFor="action-fact-keys" hint="Ed25519, standard base64, one a line. Two at once for a rotation.">
+                  <Textarea id="action-fact-keys" value={factKeys} onChange={(e) => setFactKeys(e.target.value)} className="font-mono text-[12px]" rows={2} />
+                </Field>
+                <Field label="Claims paired with facts" htmlFor="action-fact-pairs" hint="claim=fact, one a line, such as amount=amount_paid. Pair a field only where the agent always claims it.">
+                  <Textarea id="action-fact-pairs" value={factPairs} onChange={(e) => setFactPairs(e.target.value)} className="font-mono text-[12px]" rows={2} />
+                </Field>
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="Facts hold, minutes" htmlFor="action-facts-valid" hint="For a mandate. 1 to 1440.">
+                    <Input id="action-facts-valid" type="number" min={1} max={1440} step="any" value={factsMinutes} onChange={(e) => setFactsMinutes(e.target.value)} />
+                  </Field>
+                  <Field label="A check takes at most, seconds" htmlFor="action-check-within" hint="Retries included. 15 to 3600.">
+                    <Input id="action-check-within" type="number" min={15} max={3600} step="1" value={checkSeconds} onChange={(e) => setCheckSeconds(e.target.value)} />
+                  </Field>
+                </div>
+              </div>
+            </div>
+            {existing?.checkAudience ? (
+              <p className="mt-3 text-[12.5px] text-muted">
+                Check audience <code className="font-mono">{existing.checkAudience}</code>: configure the checker with it and the tenant id. A new URL gives a new one.
+              </p>
+            ) : null}
+            {factsProblem ? (
+              <p id="action-facts-problem" className="mt-2 text-[12px] text-danger-ink">
+                {factsProblem}
+              </p>
+            ) : null}
+          </details>
           {existing?.connector === "webhook" && connector === "none" ? (
             <p className="text-[13px] text-danger-ink">
               Not connected, every live proposal of it that waits can only be rejected. A decision still waiting to be delivered ends without being sent
@@ -662,8 +764,8 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             <Button
               type="submit"
               loading={define.isPending}
-              disabled={!key.trim() || !!timesProblem || fieldsProblem || (schemaTouched && !!schemaError)}
-              aria-describedby={timesProblem ? "action-times-problem" : undefined}
+              disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || (schemaTouched && !!schemaError)}
+              aria-describedby={timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}
             >
               Save
             </Button>

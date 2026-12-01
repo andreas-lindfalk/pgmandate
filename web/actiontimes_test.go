@@ -35,8 +35,14 @@ func TestDefineActionNeverSendsAnEmptyTimeAsZero(t *testing.T) {
 
 	require.Regexp(t, `<Input id="action-wait" type="number" required `, dialog)
 	require.Regexp(t, `<Input id="action-deliver" type="number" required `, dialog)
-	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem) return;", "a submit with a problem time sends nothing")
-	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
-	require.Contains(t, dialog, `aria-describedby={timesProblem ? "action-times-problem" : undefined}`)
+	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem || factsProblem) return;", "a submit with a problem time sends nothing")
+	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
+	require.Contains(t, dialog, `aria-describedby={timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}`)
+	// The facts' times likewise, when the action declares facts.
+	require.Contains(t, dialog, "const factsValidSeconds = seconds(factsMinutes, 60);")
+	require.Contains(t, dialog, "const checkWithinSeconds = seconds(checkSeconds, 1);")
+	require.Contains(t, dialog, `if (!(Number.isSafeInteger(factsValidSeconds) && factsValidSeconds > 0) || !(Number.isSafeInteger(checkWithinSeconds) && checkWithinSeconds > 0))`)
+	require.Contains(t, dialog, "factsValidSeconds: factsSchema.trim() ? BigInt(factsValidSeconds) : 0n,")
+	require.Contains(t, dialog, "checkWithinSeconds: factsSchema.trim() ? BigInt(checkWithinSeconds) : 0n,")
 	require.Regexp(t, `\{timesProblem \? \(\s*<p id="action-times-problem"[^>]*>\s*\{timesProblem\}`, dialog, "the reason is said beside the fields")
 }

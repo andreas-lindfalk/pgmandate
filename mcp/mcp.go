@@ -12,14 +12,17 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	agentv1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/v1"
 	"github.com/andreas-lindfalk/pgmandate/modules/agentapi"
@@ -85,6 +88,7 @@ type proposeInput struct {
 	Evidence       []evidenceInput `json:"evidence,omitempty" jsonschema:"what you looked at, up to 20 items, so the person can check it rather than trust you"`
 	Model          string          `json:"model,omitempty" jsonschema:"the model you run on, such as its id; a label of up to 100 characters: letters, digits and . _ : / @ + ( ) -, with spaces turned into -"`
 	AgentVersion   string          `json:"agent_version,omitempty" jsonschema:"your own version or your instructions' version, if your host gives you one; a label like model"`
+	AsOf           string          `json:"as_of,omitempty" jsonschema:"only when you replay a past case in a dry run: the case's cutoff, in RFC 3339 such as 2026-11-01T09:00:00Z, so the facts the action is checked against are the ones of that time. Leave it out otherwise: a live proposal with it is refused"`
 	// raw is the call's arguments as they arrived. The SDK decodes the
 	// arguments into Go values, which turns every number into a float64;
 	// the payload is read from here instead, so no digit is lost.
@@ -162,6 +166,14 @@ func register(server *sdk.Server, service *agentapi.Service) {
 			req := &agentv1.ProposeRequest{
 				Action: in.Action, Title: in.Title, PayloadJson: string(payload), RunId: in.RunId, IdempotencyKey: in.IdempotencyKey,
 				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion},
+			}
+			if in.AsOf != "" {
+				// A time that cannot be read is sent on as one that is not
+				// valid, so that the contract refuses it, as a payload.
+				req.AsOf = &timestamppb.Timestamp{Seconds: math.MinInt64}
+				if at, err := time.Parse(time.RFC3339Nano, in.AsOf); err == nil {
+					req.AsOf = timestamppb.New(at)
+				}
 			}
 			for _, e := range in.Evidence {
 				req.Evidence = append(req.Evidence, &agentv1.Evidence{Source: e.Source, Ref: e.Ref, Summary: e.Summary})

@@ -111,6 +111,7 @@ export const eventLabel: Record<string, string> = {
   "proposal.dismissed": "Dry run dismissed by a person",
   "proposal.verdict": "A person's verdict on a dry run",
   "proposal.no_action": "Dry run: the agent proposed nothing",
+  "proposal.checked": "Facts checked with their source",
   "agent.mode_changed": "Agent's mode changed",
   "proposal.notified": "Chat channel told",
   "agent.limits_set": "Agent's limits set",
@@ -144,6 +145,7 @@ export const proposalEvents = new Set([
   "proposal.dismissed",
   "proposal.verdict",
   "proposal.no_action",
+  "proposal.checked",
   "proposal.notified",
   "delivery.retargeted",
   "delivery.done",
@@ -205,6 +207,10 @@ export const skipLabel: Record<string, string> = {
   action_removed: "The action has been removed; this can only be rejected",
   action_changed: "The action's risk was raised since it was proposed",
   payload_invalid: "The action's schema has changed and the payload no longer fits it",
+  facts_missing: "No facts were attested for it: the check failed, was refused, has not answered, or the action has no checker",
+  facts_stale: "Its facts are older than the action lets them hold for a mandate",
+  facts_key_removed: "Its facts were signed by a key the action no longer trusts",
+  facts_mismatch: "A claim in the payload disagrees with the fact it is paired with",
 };
 
 /** The prefix of a reason where the database refused the execution, as in refused_permission_denied. */

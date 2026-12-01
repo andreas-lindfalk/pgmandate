@@ -145,4 +145,15 @@ message TryMandateResponse {
   // Records of no action a person rejected naming an action the draft
   // covers: proposals the agent should have made, which no rule can allow.
   int64 missed = 12;
+  // For actions with a checker: proposals with no facts attested by their
+  // first completed check (made before the checker, or the check failed or
+  // was refused), left with facts_missing and so not measured; and
+  // proposals judged on facts signed by a key removed since, judged all
+  // the same.
+  int64 without_facts = 13;
+  int64 facts_key_removed = 14;
+  // Proposals judged on facts as of a time the agent chose, for a replay,
+  // and how many of them it would have allowed.
+  int64 as_of_judged = 15;
+  int64 as_of_allowed = 16;
 }

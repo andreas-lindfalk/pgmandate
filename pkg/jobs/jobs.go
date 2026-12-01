@@ -68,6 +68,9 @@ func (q *Queue) Init(maxWorkers int) error {
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: maxWorkers},
 			QueueDeliveries:    {MaxWorkers: maxWorkers},
+			// Checks ask a checker for facts before a mandate decides: a
+			// slow checker holds up neither decisions nor deliveries.
+			QueueChecks: {MaxWorkers: maxWorkers},
 		},
 		Workers:      q.workers,
 		PeriodicJobs: q.periodic,
@@ -124,8 +127,12 @@ func (q *Queue) Insert(ctx context.Context, args river.JobArgs, opts *river.Inse
 
 // InFlight are the states in which a job is waiting or running, for
 // uniqueness: the same work is queued once until it has run.
-// QueueDeliveries is the queue for calls to connectors.
-const QueueDeliveries = "deliveries"
+// QueueDeliveries is the queue for calls to connectors, and QueueChecks
+// the one for calls to checkers.
+const (
+	QueueDeliveries = "deliveries"
+	QueueChecks     = "checks"
+)
 
 var InFlight = []rivertype.JobState{
 	rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
