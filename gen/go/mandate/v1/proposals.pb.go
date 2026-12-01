@@ -507,15 +507,17 @@ func (x *RedeliverProposalResponse) GetProposal() *Proposal {
 }
 
 type Proposal struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	AgentId     string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	AgentName   string                 `protobuf:"bytes,3,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
-	RunId       string                 `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Action      string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
-	Risk        string                 `protobuf:"bytes,6,opt,name=risk,proto3" json:"risk,omitempty"`
-	Title       string                 `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
-	PayloadJson string                 `protobuf:"bytes,8,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	AgentId   string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	AgentName string                 `protobuf:"bytes,3,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	RunId     string                 `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Action    string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	// low, medium or high; empty for a record of no action that names none,
+	// which has no action to assess.
+	Risk        string `protobuf:"bytes,6,opt,name=risk,proto3" json:"risk,omitempty"`
+	Title       string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	PayloadJson string `protobuf:"bytes,8,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
 	// Until when it waits for a decision; past it, it expires.
 	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	Flags          []string               `protobuf:"bytes,10,rep,name=flags,proto3" json:"flags,omitempty"`

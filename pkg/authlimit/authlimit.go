@@ -22,6 +22,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,11 @@ type Options struct {
 	// Header names the header a trusted reverse proxy writes the client's
 	// address in; empty uses the connection's address.
 	Header string
+	// Hops is how many entries trusted proxies append to the header's end:
+	// the client's address is that many entries from the right. Zero counts
+	// as one. A load balancer that appends the client's address and then its
+	// own makes it two.
+	Hops int
 	// SessionCookie counts as a credential.
 	SessionCookie string
 	// FlowCookie marks a sign-in callback a browser started; only such a
@@ -133,11 +139,25 @@ func (l *Limiter) hasCookie(r *http.Request, name string) bool {
 func (l *Limiter) ClientAddress(r *http.Request) string {
 	address := ""
 	if l.options.Header != "" {
-		// The last line, and its last entry: what the proxy wrote, whether it
-		// appended to the client's line or added a line of its own.
-		if lines := r.Header.Values(l.options.Header); len(lines) > 0 {
-			parts := strings.Split(lines[len(lines)-1], ",")
-			address = strings.TrimSpace(parts[len(parts)-1])
+		// The entries of every line in order, whether a proxy appended to
+		// the client's line or added a line of its own. Each trusted proxy
+		// added one at the end, so the client's is Hops from the right;
+		// anything further left the client wrote itself. Fewer entries than
+		// proxies means the request did not come through them all, and the
+		// connection's address is used.
+		var entries []string
+		for _, line := range r.Header.Values(l.options.Header) {
+			for part := range strings.SplitSeq(line, ",") {
+				entries = append(entries, strings.TrimSpace(part))
+			}
+		}
+		// Only an address counts: a header set too far from the right, as
+		// when a way around the proxies is left open, would otherwise let a
+		// client make up a key of any length for every request.
+		if at := len(entries) - max(l.options.Hops, 1); at >= 0 && at < len(entries) {
+			if ip, err := netip.ParseAddr(entries[at]); err == nil {
+				address = ip.String()
+			}
 		}
 	}
 	if address == "" {

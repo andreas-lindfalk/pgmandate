@@ -56,6 +56,10 @@ A plan is held to the shape the compiler writes by a check in the database, when
 
 The execution's basis records the condition, and the delivery carries it to the receiver.
 
+## Trying a mandate before it is granted
+
+A person about to grant a mandate can try it first against the proposals already made: each is judged as an execution would have judged it, had the mandate been in force then and been the only one, and the answer is set against what people decided. The gate is the one an execution runs, and the risk and the condition are the database's own functions. It reads one snapshot and writes nothing ([design-trying.md](design-trying.md)).
+
 ## The agent's justification
 
 The rationale, the evidence and the provenance are kept on the proposal as the agent gave them, and no update can change them, a person's included; the person's view goes in the decision note. The proposal event in the log holds their digests, the provenance labels, which are short names in a narrow alphabet, and the digest of the action's schema the proposal was made against, so the record says which version of the agent, the model and the action were involved without holding prose. The justification is evidence about the agent's reasoning, not about the world: a mandate never reads it, and a receiver that acts on facts checks them in its own records (see `examples/refunds`).
@@ -108,13 +112,13 @@ Several server instances may share one database. Decisions, budgets, the per-age
 
 ## Throughput
 
-Every write to a tenant's log takes that tenant's lock, so a tenant's decisions happen one after another. `BenchmarkDecisions` (`bench_log_test.go`) measures what that allows. A decision there is a proposal and a person's approval of it, two transactions that each write to the log, with nothing delivered. Measured on an Apple M1 Pro, with Postgres 18 in Docker Desktop, three runs of five seconds:
+Every write to a tenant's log takes that tenant's lock, a row only the application role may lock (`mandate.lock_tenant`), so a tenant's decisions happen one after another. `BenchmarkDecisions` (`bench_log_test.go`) measures what that allows. A decision there is a proposal and a person's approval of it, two transactions that each write to the log, with nothing delivered. Measured on an Apple M1 Pro, with Postgres 18 in Docker Desktop, three runs of five seconds, in December 2026 after the lock became a row ([privilege-attack.md](privilege-attack.md)):
 
 | | Decisions a second |
 |---|---|
-| One tenant, one worker | 105–120 |
-| One tenant, eight workers | 325–360 |
-| Eight tenants, one worker each | 490–555 |
+| One tenant, one worker | 94–110 |
+| One tenant, eight workers | 297–337 |
+| Eight tenants, one worker each | 499–514 |
 
 Eight workers in one tenant get about two thirds of what eight tenants get, so the lock is felt but is not the only limit. A tenant deciding a few hundred things a second is far beyond what a first team sends through it. The numbers are a laptop's, for comparison, not a promise for a server.
 

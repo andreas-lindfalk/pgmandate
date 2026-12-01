@@ -1,6 +1,6 @@
 # Design note: what 0.1.0 freezes
 
-Status: accepted, 2026-11-25. All four build steps (section 11) are built: the fresh schema, River's own schema, budgets as a count, expiry and the sweep; delivery contract v2, with the key, the audience, the answers, the attempt marker, the states, settling, and the receivers; the agent contract, with MCP on top of it; and the dry run. It covers roadmap items 5 (proposal expiry), 6 (dry run), 8 (delivery contract v2) and 9 (the agent contract). They are designed together because they share the proposal's states, the delivery's states and the contracts that 0.1.0 freezes. Everything is built on a fresh first migration: nothing before 0.1.0 is kept compatible ([decisions](decisions.md)).
+Status: accepted, 2026-11-25. All four build steps (section 11) are built: the fresh schema, River's own schema, budgets as a count, expiry and the sweep; delivery contract v2, with the key, the audience, the answers, the attempt marker, the states, settling, and the receivers; the agent contract, with MCP on top of it; and the dry run. It covers items 5 (proposal expiry), 6 (dry run), 8 (delivery contract v2) and 9 (the agent contract) of the roadmap's 0.1.0 list. They are designed together because they share the proposal's states, the delivery's states and the contracts that 0.1.0 freezes. Everything is built on a fresh first migration: nothing before 0.1.0 is kept compatible ([decisions](decisions.md)).
 
 This note sets out the states, the rules the database holds, the contracts, the jobs, the log events and the tests. When the code differs from this note, one of them is wrong.
 
@@ -298,7 +298,7 @@ Migrations 0001 to 0008 are folded into one new `0001_init`. Besides what this n
 - drops `cost_units` and `connector_secret`
 - adds `connector_audience`
 - replaces the delivery statuses, and adds `not_after`, `attempts_started`, `attempts_unsent` and `attempt_open_at` to `deliveries`
-- moves River into a schema of its own (roadmap item 10)
+- moves River into a schema of its own (item 10 of the roadmap's 0.1.0 list)
 
 A database from before is reset with `make reset`.
 

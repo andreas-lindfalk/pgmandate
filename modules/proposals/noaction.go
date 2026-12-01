@@ -194,8 +194,11 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 				provenance[l.logged] = l.value
 			}
 		}
+		// The log shows the risk as it is shown everywhere else: none for a
+		// record that names none and is not flagged.
+		logged := Proposal{Kind: KindNoAction, Action: input.Action, Risk: risk, Flags: flags}
 		_, err = events.Append(ctx, tx, events.Event{Type: "proposal.no_action", SubjectId: id, Payload: tagged(map[string]any{
-			"action": input.Action, "risk": risk, "reason": reason, "flags": flags, "titleChars": utf8.RuneCountInString(title),
+			"action": input.Action, "risk": logged.ShownRisk(), "reason": reason, "flags": flags, "titleChars": utf8.RuneCountInString(title),
 			"requestSha256": hex.EncodeToString(request), "rationaleSha256": rationaleDigest, "evidenceSha256": evidenceDigest,
 			"evidenceItems": len(evidence), "provenance": provenance,
 		}, true)})

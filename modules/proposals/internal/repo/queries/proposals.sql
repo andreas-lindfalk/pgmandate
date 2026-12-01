@@ -123,3 +123,43 @@ SELECT mode = 'dry_run' AS dry_run, only_proposes FROM mandate.agents WHERE id =
 -- Whether a payload says what the proposal's does, compared as jsonb, as
 -- verdicts_guard compares it: numbers by value.
 SELECT p.payload = @edited::jsonb FROM mandate.proposals p WHERE p.id = @id;
+
+-- name: TryPage :many
+-- One page of the record a draft mandate is tried against, in the order
+-- proposed: proposals of the kind action, by the agent the draft names (or
+-- any), of an action it covers, in the window. The database answers the
+-- draft's risk limit and condition with the functions an execution uses.
+-- The payload a person approved with an edit (decided on a live proposal,
+-- kept on a dry run's verdict) comes with whether the condition holds for
+-- it, both NULL when there is none.
+SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at,
+    v.verdict, v.reason AS verdict_reason,
+    (mandate.risk_rank(p.risk) <= mandate.risk_rank(@max_risk::text))::boolean AS risk_allowed,
+    (sqlc.narg('plan')::jsonb IS NULL
+        OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action, p.proposed_payload) IS TRUE)::boolean AS condition_holds,
+    (CASE WHEN v.verdict = 'edit' THEN CASE WHEN p.dry_run THEN v.payload ELSE p.payload END END)::jsonb AS approved_payload,
+    CASE WHEN v.verdict = 'edit' AND (NOT p.dry_run OR v.payload IS NOT NULL) THEN
+        (sqlc.narg('plan')::jsonb IS NULL OR mandate.condition_holds(sqlc.narg('plan')::jsonb, p.action,
+            CASE WHEN p.dry_run THEN v.payload ELSE p.payload END) IS TRUE)
+    END AS edit_condition_holds
+FROM mandate.proposals p
+LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+WHERE p.kind = 'action'
+    AND (sqlc.narg('agent_id')::uuid IS NULL OR p.agent_id = sqlc.narg('agent_id')::uuid)
+    AND mandate.covers(@actions::text[], p.action)
+    AND (sqlc.narg('since')::timestamptz IS NULL OR p.created_at >= sqlc.narg('since')::timestamptz)
+    AND (sqlc.narg('until')::timestamptz IS NULL OR p.created_at < sqlc.narg('until')::timestamptz)
+    AND (p.created_at, p.id) > (@after_at::timestamptz, @after_id::uuid)
+ORDER BY p.created_at, p.id
+LIMIT @page_size;
+
+-- name: TryMissed :one
+-- Records of no action, by the agent the draft names (or any), in the
+-- window, that a person rejected naming an expected action the draft covers.
+SELECT count(*)::bigint FROM mandate.proposals p
+JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+WHERE p.kind = 'no_action' AND v.verdict = 'reject' AND v.expected_action IS NOT NULL
+    AND (sqlc.narg('agent_id')::uuid IS NULL OR p.agent_id = sqlc.narg('agent_id')::uuid)
+    AND mandate.covers(@actions::text[], v.expected_action)
+    AND (sqlc.narg('since')::timestamptz IS NULL OR p.created_at >= sqlc.narg('since')::timestamptz)
+    AND (sqlc.narg('until')::timestamptz IS NULL OR p.created_at < sqlc.narg('until')::timestamptz);

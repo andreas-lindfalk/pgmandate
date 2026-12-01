@@ -180,10 +180,15 @@ export function durationLabel(seconds: number | bigint) {
   return `${s} second${s === 1 ? "" : "s"}`;
 }
 
+/** A count with its noun: "1 reference", "2 references". */
+export function countOf(n: number | bigint, one: string, many: string) {
+  const value = Number(n);
+  return `${value} ${value === 1 ? one : many}`;
+}
+
 /** What a budget allows and has used, from an execution's basis or a mandate. */
 export function executions(n: number | bigint) {
-  const value = Number(n);
-  return `${value} ${value === 1 ? "execution" : "executions"}`;
+  return countOf(n, "execution", "executions");
 }
 
 export const skipLabel: Record<string, string> = {

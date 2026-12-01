@@ -67,6 +67,8 @@ Locally the server makes its signing key once, in `.local/signing-key`, and the 
 
 The agent's `tickets.create` proposals are now allowed and delivered, twenty a month; everything else waits in the inbox at http://127.0.0.1:8585. Without `-may-execute` a person always decides, and without `-agent` a mandate covers every agent of the tenant. `action define` sets the whole definition each time: a flag left out goes back to its default. Replace the receiver with your own ([receivers.md](receivers.md)).
 
+Once there is a record, `pgmandate try` with a grant's flags, less `-policy`, `-days` and `-department`, says what a mandate would have done to the proposals already made before you grant it, and how that compares with what people decided ([design-trying.md](design-trying.md)). `-since` and `-until` narrow it to a window.
+
 A new agent starts in a dry run unless it is created with `-mode live`: see [a dry run first](agents.md#a-dry-run-first).
 
 ## Running it
@@ -103,13 +105,15 @@ From there the owner works in the UI. Locally the same command is `go run ./cmd/
 | `MANDATE_OWNER_PASSWORD` | compose only: the database owner's password when its volume is first created, default `owner` |
 | `MANDATE_AGENT_TOKEN` | the token `pgmandate propose` uses when `-token` is not given |
 | `MANDATE_APP_DATABASE_URL` | connect as the app role directly. With it, and without the owner connection, `serve` does not migrate and never holds the owner's credentials. This is how to run it for real: `pgmandate migrate` as a separate step |
-| `MANDATE_HTTP_ADDR` | where to listen, default `127.0.0.1:8585` |
+| `MANDATE_HTTP_ADDR` | where to listen, default `127.0.0.1:8585`. On Cloud Run, which sets `K_SERVICE` and `PORT`, it listens on that port on every interface when this is unset. A `PORT` anywhere else changes nothing |
+| `MANDATE_LOG_FORMAT` | `text` (default) or `json`: one object a line with `severity` and `message`, the keys Cloud Logging reads. An error also carries the type Error Reporting picks up, which has not yet been checked against a live project |
 | `MANDATE_PUBLIC_URL` | how the server is reached, for cookies and the sign-in redirect |
 | `MANDATE_OIDC_ISSUER`, `MANDATE_OIDC_CLIENT_ID`, `MANDATE_OIDC_CLIENT_SECRET` | the sign-in provider. A person added by email is bound at their first sign-in to a tenant to the provider's identity for them, and from then on that identity, and no other with the same address, is them there |
 | `MANDATE_OIDC_REDIRECT_URL` | default `<public url>/auth/oidc/callback` |
 | `MANDATE_DEV_LOGIN` | `true` lets anyone sign in with an email. Refused unless the server listens on loopback, and then it answers only to requests for localhost |
 | `MANDATE_SESSION_TTL` | default `168h` |
-| `MANDATE_CLIENT_IP_HEADER` | the header a trusted reverse proxy writes the client's address in, such as `X-Forwarded-For` (its last entry is used). Failed sign-ins and token checks are limited to twenty a minute per client address; without this header, behind a proxy every client shares the proxy's address and so one limit. Set it only when the proxy overwrites the header |
+| `MANDATE_CLIENT_IP_HEADER` | the header trusted reverse proxies write the client's address in, such as `X-Forwarded-For`. Failed sign-ins and token checks are limited to twenty a minute per client address; without this header, behind a proxy every client shares the proxy's address and so one limit, and twenty bad tokens a minute from anyone lock out every person and agent. Set it only behind a proxy that writes it |
+| `MANDATE_CLIENT_IP_HOPS` | where the client's address is in that header, counted from the right, default `1`: how many entries trusted proxies append. Anything further left is what the client wrote. Count entries, not proxies: a Google Cloud load balancer appends two, the client's address and then its own, so behind one it is `2` (from Google's documentation, not yet checked on a live deployment). Every request must come through all of them: a way around them, such as a service's own address left open, lets a client choose the address it is counted by |
 | `MANDATE_ALLOW_PRIVATE_CONNECTORS` | `true` lets webhook connectors live on local and private addresses, for development and for an on-premise install. Off, a delivery to such an address is never sent, and ends *not sent* |
 | `MANDATE_SIGNING_KEY` | the Ed25519 seed deliveries are signed with, 32 bytes in standard base64 (`openssl rand -base64 32`). Never stored in the database. Required unless the server listens only on loopback, where one is made once in `.local/signing-key` |
 | `MANDATE_SIGNING_KEY_FILE` | the same, read from a file |
@@ -121,7 +125,29 @@ From there the owner works in the UI. Locally the same command is `go run ./cmd/
 
 RDS, Aurora, Cloud SQL, AlloyDB, Azure, Supabase and Neon give you an admin role that is no superuser. Point `MANDATE_DATABASE_URL` at that admin, in a database it owns or may create in, and run `pgmandate migrate`. It creates `mandate_app` without the attributes only a superuser may set, or uses one a DBA made beforehand (`MANDATE_CREATE_APP_ROLE=false`). The admin owns the tables; the server connects as `mandate_app` only (`MANDATE_APP_DATABASE_URL`).
 
-`migrate`, and `serve` when it starts, refuse to go on when `mandate_app` could get past the rules: when it may set `session_replication_role`, or is, or through membership can act as, a role that is a superuser, bypasses row level security, creates roles, replicates, is the service's admin (`rds_superuser`, `cloudsqlsuperuser`, `azure_pg_admin` and the like), is one of Postgres's own roles with the server's files or every table (`pg_execute_server_program`, `pg_read_all_data` and the like), or owns pgmandate's schemas or tables, or may truncate or add triggers to them (as `GRANT ALL ON ALL TABLES` allows). The error says which. Each of these gets past row level security or the append-only guard, and a role a DBA set up for convenience often has one. `migrate` also warns when the role may create objects in the schema `public`.
+`migrate`, and `serve` when it starts, refuse to go on when `mandate_app` could get past the rules: when it may set `session_replication_role`, or is, or through membership can act as, a role that is a superuser, bypasses row level security, creates roles, replicates, is the service's admin (`rds_superuser`, `cloudsqlsuperuser`, `azure_pg_admin` and the like), is one of Postgres's own roles with the server's files or every table (`pg_execute_server_program`, `pg_read_all_data` and the like), or owns pgmandate's schemas or tables, or may truncate or add triggers to them (as `GRANT ALL ON ALL TABLES` allows), or may create a schema (as `GRANT ALL ON DATABASE` allows) or create in a schema other than `public`. The error says which. Each of these gets past row level security or the append-only guard, and a role a DBA set up for convenience often has one. `migrate` also warns when the role may create objects in the schema `public`.
+
+### On Cloud Run
+
+What holds today, and what does not yet:
+- **The port** is read from `PORT`. `MANDATE_PUBLIC_URL` is required there, and must be the `https` address people reach the server at; the server refuses to start without it.
+- **Logs** as JSON with `MANDATE_LOG_FORMAT=json`, which Cloud Logging reads by severity, the reason a server stopped at start and the setup link included. Errors carry the type Error Reporting picks up; that has not yet been checked against a live project, and while the database is unreachable the job queue logs an error about every half second, which Error Reporting would group. There are no metrics yet.
+- **Health** at `/health` (and `/healthz`, which Cloud Run may reserve): it answers when the database does. The default startup probe, on the port, is enough: the server listens only once its database and role checks pass.
+- **Behind a load balancer,** set `MANDATE_CLIENT_IP_HEADER=X-Forwarded-For` and `MANDATE_CLIENT_IP_HOPS=2` (the two entries the balancer appends; not yet checked on a live deployment), and set the service's ingress to *internal and Cloud Load Balancing*. That closes its own `run.app` address to the internet, though not to callers inside the project, such as Cloud Scheduler or the same VPC, which must go through the balancer too. A request that goes around it carries one entry fewer, and its client picks the address it is counted by. Without the header and the hops, every client shares the balancer's address and one limit on failed tokens.
+- **One instance at least, with CPU always allocated.** The job queue sweeps every minute and sends deliveries, so the server cannot scale to zero.
+- **Connections:** the pool takes as many as the instance has CPUs, at least four, unless `pool_max_conns` in `MANDATE_APP_DATABASE_URL` says otherwise. The job queue keeps one, and a try against the record takes at most a quarter of them. Size the pool, and Cloud SQL's connection limit, for every instance together.
+- **Stopping:** Cloud Run kills a container ten seconds after asking it to stop, so on Cloud Run the server ends requests after two seconds and waits four for them and four for the job queue. A webhook call cut off then ends *unknown*, for a person to settle, as any attempt that may have been sent does.
+- **The first tenant from a job,** with `pgmandate tenant create` as the owner, before the server first starts, so no setup link is printed to logs others can read.
+- **The image mirrored** into your own registry and deployed by digest, not by tag.
+- **Secrets** in Secret Manager, each readable only by the service accounts that need it: the signing key by the server's; the owner's credentials by the migration job's; and the application role's password by both, since the job creates the role with it and the server signs in with it. `migrate` refuses to create the role with the repository's default password on a database beyond the machine it runs on. The server never holds the owner's credentials, and the job never signs. Whoever can read the signing key can sign deliveries every receiver accepts, so deny it to developers' groups with a deny policy.
+- **Upgrading:** run the migration job, then deploy the new revision (below). The old revision keeps serving while the job runs.
+- **Not yet:** IAM database sign-in for the application role. Today it signs in with a password through the Auth Proxy or a private address. A tested setup with IAM sign-in is on the [roadmap](roadmap.md#before-an-agent-goes-live).
+
+### Upgrading
+
+**Migrate first, then deploy the new version.** A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
+
+Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low.
 
 ### Keeping the log's head
 
@@ -146,6 +172,14 @@ docker compose -f deploy/quickstart/compose.yaml up --build
 ```
 
 CI does this on every pull request that touches the server, the web app or `deploy/`, and walks it with `deploy/quickstart/smoke.sh`.
+
+To run a commit that is not released, such as `main` beside a pilot, build its image from the commit alone, as a release does, so uncommitted changes never get in:
+
+```sh
+make image REF=main TAG=pgmandate:main   # git archive main | docker build -f deploy/Dockerfile ...
+```
+
+The binary reports the commit it was built from, as `<nearest tag>@<commit>`.
 
 ## Releasing
 

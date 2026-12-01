@@ -162,9 +162,14 @@ var ErrAppRole = errors.New("the app role is not safe to serve with")
 // role that is a superuser, bypasses row level security, creates roles,
 // replicates (and so reads every change), is a managed service's admin or
 // one of Postgres's own roles with the server's files or every table, owns
-// any of schemas or anything in them, or may truncate or add triggers to a
+// any of schemas or anything in them, may truncate or add triggers to a
 // table in them (TRUNCATE fires no row triggers and ignores row level
-// security, so it empties a table for every tenant). role is a role name,
+// security, so it empties a table for every tenant), or may create a schema
+// (CREATE on the database) or create in any schema but public, which
+// Bootstrap warns about (an operator or function of its own, first in a
+// session's search path, is read instead of pg_catalog's by whatever SQL
+// resolves names in that session; and a schema named after the owner is
+// first in the owner's). role is a role name,
 // or empty for the current user, as when the app checks itself at start.
 func CheckAppRole(ctx context.Context, q Querier, role string, schemas []string) error {
 	if role == "" {
@@ -206,7 +211,14 @@ func CheckAppRole(ctx context.Context, q Querier, role string, schemas []string)
 				WHERE n.nspname = ANY($4::text[]) AND p.proowner = r.oid),
 			EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 				WHERE n.nspname = ANY($4::text[]) AND c.relkind IN ('r', 'p')
-				AND (has_table_privilege(r.oid, c.oid, 'TRUNCATE') OR has_table_privilege(r.oid, c.oid, 'TRIGGER')))
+				AND (has_table_privilege(r.oid, c.oid, 'TRUNCATE') OR has_table_privilege(r.oid, c.oid, 'TRIGGER'))),
+			has_database_privilege(r.oid, current_database(), 'CREATE'),
+			has_database_privilege('public', current_database(), 'CREATE'),
+			coalesce((SELECT array_agg(n.nspname || CASE WHEN has_schema_privilege('public', n.oid, 'CREATE') THEN ' (to everyone)' ELSE '' END
+					ORDER BY n.nspname)
+				FROM pg_namespace n
+				WHERE n.nspname <> 'public' AND n.nspname NOT LIKE 'pg\_%'
+				AND has_schema_privilege(r.oid, n.oid, 'CREATE')), '{}')
 		FROM pg_roles r
 		WHERE pg_has_role($1, r.oid, 'MEMBER')
 		ORDER BY r.rolname`, role, managedAdmins, powerfulPredefined, schemas)
@@ -216,8 +228,10 @@ func CheckAppRole(ctx context.Context, q Querier, role string, schemas []string)
 	defer rows.Close()
 	for rows.Next() {
 		var name string
-		var super, bypassRls, createRole, replication, managedAdmin, predefined, owner, truncates bool
-		if err := rows.Scan(&name, &super, &bypassRls, &createRole, &replication, &managedAdmin, &predefined, &owner, &truncates); err != nil {
+		var super, bypassRls, createRole, replication, managedAdmin, predefined, owner, truncates, createsSchemas, everyoneCreatesSchemas bool
+		var createsIn []string
+		if err := rows.Scan(&name, &super, &bypassRls, &createRole, &replication, &managedAdmin, &predefined, &owner, &truncates,
+			&createsSchemas, &everyoneCreatesSchemas, &createsIn); err != nil {
 			return fmt.Errorf("check the app role: %w", err)
 		}
 		who := role
@@ -247,6 +261,19 @@ func CheckAppRole(ctx context.Context, q Querier, role string, schemas []string)
 		}
 		if truncates {
 			problems = append(problems, who+" may truncate or add triggers to pgmandate's tables, which gets past row level security and the append-only guard")
+		}
+		// What a role may create can shadow the operators and functions the
+		// rules read, when a session puts it first in its search path.
+		if createsSchemas {
+			grant := "GRANT CREATE ON DATABASE"
+			if everyoneCreatesSchemas {
+				grant += ", given to everyone (PUBLIC): REVOKE CREATE ON DATABASE <name> FROM PUBLIC"
+			}
+			problems = append(problems, who+" may create schemas ("+grant+"), and with them shadow the operators and functions the rules read")
+		}
+		if len(createsIn) > 0 {
+			problems = append(problems, who+" may create objects in the schemas "+strings.Join(createsIn, ", ")+
+				", and with them shadow the operators and functions the rules read; revoke CREATE on them from the role, or from PUBLIC where it is given to everyone")
 		}
 	}
 	if err := rows.Err(); err != nil {

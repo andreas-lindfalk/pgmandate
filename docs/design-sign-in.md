@@ -1,6 +1,6 @@
 # Design note: sign-in that holds up
 
-Status: built, 2026-11-25. Roadmap item 7. When the code differs from this note, one of them is wrong.
+Status: built, 2026-11-25. Item 7 of the roadmap's 0.1.0 list. When the code differs from this note, one of them is wrong.
 
 ## The problem
 
@@ -41,7 +41,7 @@ A person is a row per tenant, found by email. On every call the server takes the
 
 - An email must still be verified by the provider before it binds or reaches anyone.
 - Sessions last as long as they do now, and removing a person still ends their access in that tenant on their next call.
-- The single-use sign-in link for the first owner (roadmap item 1) is designed with the quickstart. It must fit this model: a link session names its person directly and binds nothing.
+- The single-use sign-in link for the first owner (item 1 of the roadmap's 0.1.0 list) is designed with the quickstart. It must fit this model: a link session names its person directly and binds nothing.
 
 ## Schema
 

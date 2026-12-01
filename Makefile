@@ -1,4 +1,4 @@
-.PHONY: up down reset gen web web-dev test lint run migrate demo demo-terminal-gif demo-ui-gifs tidy check
+.PHONY: up down reset gen web web-dev test lint run migrate demo demo-terminal-gif demo-ui-gifs tidy check image
 
 COMPOSE := docker compose -f deploy/compose.yaml
 
@@ -16,6 +16,13 @@ gen: ## Regenerate Connect, protobuf and sqlc code
 	buf lint
 	buf generate
 	sqlc generate
+
+REF ?= HEAD
+TAG ?= pgmandate:dev
+
+image: ## Build the image from a commit, as a release does, without uncommitted changes: make image [REF=main] [TAG=pgmandate:dev]
+	git archive $(REF) | docker build -f deploy/Dockerfile \
+		--build-arg VERSION=$$(git describe --tags --abbrev=0 $(REF) 2>/dev/null || echo untagged)@$$(git rev-parse --short '$(REF)^{commit}') -t $(TAG) -
 
 web: ## Build the web app into web/dist (embedded in the binary)
 	cd web && pnpm install --frozen-lockfile && pnpm build

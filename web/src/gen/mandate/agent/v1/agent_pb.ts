@@ -732,6 +732,9 @@ export type Proposal = Message<"mandate.agent.v1.Proposal"> & {
   payloadJson: string;
 
   /**
+   * low, medium or high; empty for a record of no action that names none,
+   * which has no action to assess.
+   *
    * @generated from field: string risk = 5;
    */
   risk: string;

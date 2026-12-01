@@ -32,7 +32,7 @@ Every step is a row in pgmandate's own Postgres. Your systems can run on any dat
 - **An action** is something an agent may ask to have done, such as `refunds.issue`. An owner defines it: a payload schema, a **risk** (low, medium or high), how long a proposal for it may wait, and where it is delivered.
 - **A proposal** is one request by an agent: the action, the payload, and its *justification*: why, what it looked at, and which model it is. The justification is kept as written and shown to the person deciding as the agent's claim, never as a fact.
 - **A decision** comes from a person in the inbox, or from a mandate. If nobody decides in time, the proposal **expires**: nothing is done, and the agent is told.
-- **A mandate** is a person's standing permission for an agent. It names actions, up to a risk (high is never delegated), a **budget** of executions per month, a **policy reference** (the section of your own policy it rests on, recorded with every decision it allows), an end date, and optionally a **condition** on the payload in CEL, such as `payload.amount <= 200`. It is one row, and every decision it allows cites it.
+- **A mandate** is a person's standing permission for an agent. It names actions, up to a risk (high is never delegated), a **budget** of executions per month, a **policy reference** (the section of your own policy it rests on, recorded with every decision it allows), an end date, and optionally a **condition** on the payload in CEL, such as `payload.amount <= 200`. It is one row, and every decision it allows cites it. Before granting one, a person can try it against the proposals already made: what it would have allowed, and what people decided.
 - **A delivery** sends a decided proposal, signed with the server's Ed25519 key and addressed to the action's *audience*, to the action's **receiver**: a small service next to your system that holds the credential, checks the facts in the payload against its own records, and does the write. Its answer, *done*, *refused* or *unknown*, goes back to the agent.
 - **The log** records every proposal, decision, delivery and refusal, in a chain of hashes that can be checked without the server.
 - **A dry run** is how a team starts: a new agent keeps its own credential and proposes what it is about to do, and pgmandate records what a mandate would have allowed and what a person would have been asked, without carrying anything out.
@@ -199,6 +199,7 @@ A mandate is a different kind of permission: one row a named person granted, cit
 | [docs/design.md](docs/design.md) | How the parts fit |
 | [docs/threat-model.md](docs/threat-model.md) | The rules, what holds them, and what does not |
 | [docs/roadmap.md](docs/roadmap.md) | What comes next |
+| [docs/feedback.md](docs/feedback.md) | Feedback from use, point by point, and what became of each |
 | [docs/decisions.md](docs/decisions.md) | Why it is built this way, by date |
 
 ## Contributing

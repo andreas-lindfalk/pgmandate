@@ -123,7 +123,7 @@ func TestWaitsReadAsAPersonSaysThem(t *testing.T) {
 func TestTheDemoLogsOnlyWarnings(t *testing.T) {
 	before := slog.Default()
 	defer slog.SetDefault(before)
-	quietLogs()
+	quietLogs(false)
 	require.False(t, slog.Default().Enabled(context.Background(), slog.LevelInfo), "the server's info lines stay out of the demo's story")
 	require.True(t, slog.Default().Enabled(context.Background(), slog.LevelWarn))
 }
@@ -385,11 +385,46 @@ func TestDemoAndCommandLine(t *testing.T) {
 	out.Reset()
 	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-no-actions"}, &out))
 	require.Regexp(t, `(?m)^`+noActionId+` pending   low     no action +"Asked before" \(considered tickets\.create, already_done\)$`, out.String())
+	// One that names none has no action to assess, so no risk is printed.
+	noneReq, err := http.NewRequest(http.MethodPost, agentServer.URL+"/mandate.agent.v1.AgentService/RecordNoAction", strings.NewReader(
+		`{"idempotencyKey":"dry-4:2","action":"none","reason":"no_action_fits","title":"Nothing fits","rationale":"No action covers it."}`))
+	require.NoError(t, err)
+	noneReq.Header.Set("Content-Type", "application/json")
+	noneReq.Header.Set("Authorization", "Bearer "+agentToken)
+	noneResp, err := http.DefaultClient.Do(noneReq)
+	require.NoError(t, err)
+	require.NoError(t, noneResp.Body.Close())
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-no-actions"}, &out))
+	require.Regexp(t, `(?m)^[0-9a-f-]{36} pending   -       no action +"Nothing fits" \(considered none, no_action_fits\)$`, out.String())
 	require.ErrorContains(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-verdict", "edit", "-reason", "wrong_action"}, &out), "nothing to edit")
 	require.ErrorContains(t, run(ctx, "dismiss", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-expected-action", "tickets.create"}, &out), "-expected-action is for verdict")
 	out.Reset()
 	require.NoError(t, run(ctx, "verdict", []string{"-tenant", tenantId, "-as", "cli@test.example", "-proposal", noActionId, "-verdict", "reject", "-reason", "wrong_action", "-expected-action", "tickets.create"}, &out))
 	require.Contains(t, out.String(), "verdict reject (wrong_action), expected tickets.create")
+	// What a mandate would have done to these dry runs, before it is granted.
+	tryArgs := []string{"-tenant", tenantId, "-as", "cli@test.example", "-agent", agentId, "-actions", "tickets.*", "-budget", "2", "-condition", `payload.subject != "Toner"`}
+	out.Reset()
+	require.NoError(t, run(ctx, "try", tryArgs, &out))
+	tried := out.String()
+	require.Contains(t, tried, "3 proposals judged: 2 allowed, 1 left to a person\n  left: 1 condition_not_met\n", tried)
+	require.Regexp(t, `(?m)^  allowed +0 +1 +0 +1$`, tried, "the edit, and the one set aside without a verdict")
+	require.Regexp(t, `(?m)^  left +0 +0 +1 +0$`, tried, "the rejection")
+	require.Contains(t, tried, "allowed, and a person rejected or edited: 1\n")
+	require.Regexp(t, `(?m)^  \d{4}-\d\d-\d\d `+editedId+` tickets\.create "Paper": edit \(wrong_facts\), the payload approved would be allowed too, dry run$`, tried)
+	require.Contains(t, tried, "left to a person, and a person approved unedited: 0\n")
+	require.Contains(t, tried, "proposals the agent should have made: 1 ")
+	out.Reset()
+	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-limit", "0"), &out))
+	require.Contains(t, out.String(), "  and 1 more\n", "-limit caps each list")
+	out.Reset()
+	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-since", "2999-01-01"), &out))
+	require.Contains(t, out.String(), "0 proposals judged: 0 allowed, 0 left to a person\n")
+	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-until", "yesterday"), &out), "-until must be a day")
+	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-policy", "P"), &out), "-policy is for grant")
+	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-limit", "-1"), &out), "0 or more")
+	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-days", "30"), &out), "no -days or -department")
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-since", "2026-01-01"}, &out), "-since is for try")
 	// An agent set to only propose, and an action not connected yet.
 	out.Reset()
 	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))
@@ -867,13 +902,22 @@ func TestTheSetupLinkAndSignInLink(t *testing.T) {
 	defer pg.Close()
 	authService := auth.NewService(pg.App, auth.Config{PublicUrl: "http://localhost:8585"})
 	var out bytes.Buffer
-	require.NoError(t, announceSetup(ctx, authService, "http://localhost:8585/", &out))
+	// With JSON logs, the link is one entry at WARNING, not a banner of
+	// lines that reach cloud logging apart and without a severity.
+	require.NoError(t, announceSetup(ctx, authService, "http://localhost:8585/", &out, true))
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(bytes.TrimSpace(out.Bytes()), &entry), "one JSON line: %s", out.String())
+	require.Equal(t, "WARNING", entry["severity"])
+	require.Regexp(t, `^http://localhost:8585/setup#[A-Za-z0-9_-]{43}$`, entry["link"])
+	out.Reset()
+	// Each link voids the one before; the text one below is the one used.
+	require.NoError(t, announceSetup(ctx, authService, "http://localhost:8585/", &out, false))
 	link := submatch(t, `(http://localhost:8585/setup#[A-Za-z0-9_-]{43})`, out.String())
 	session, err := authService.SetUp(ctx, link[strings.Index(link, "#")+1:], "Acme", "Alice", "alice@acme.example")
 	require.NoError(t, err)
 	require.NotEmpty(t, session)
 	out.Reset()
-	require.NoError(t, announceSetup(ctx, authService, "http://localhost:8585", &out))
+	require.NoError(t, announceSetup(ctx, authService, "http://localhost:8585", &out, false))
 	require.Empty(t, out.String(), "set up: no link any more")
 
 	t.Setenv("MANDATE_DATABASE_URL", pg.OwnerUrl)

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -346,10 +347,16 @@ type Service struct {
 	afterStore AfterStore
 	deliver    Deliver
 	onWaiting  AfterStore
+	// tries holds a place for each try running on this server, so tries
+	// never take more than a few of the pool's connections; trying names
+	// the tenants with one running, so one tenant takes one place at most.
+	tries   chan struct{}
+	triesMu sync.Mutex
+	trying  map[uuid.UUID]bool
 }
 
 func NewService(pool *pgxpool.Pool, actions Actions) *Service {
-	return &Service{pool: pool, actions: actions}
+	return &Service{pool: pool, actions: actions, tries: make(chan struct{}, tryPlaces(pool)), trying: map[uuid.UUID]bool{}}
 }
 
 // SetOnWaiting is called, inside the transaction, whenever a proposal is
@@ -670,6 +677,17 @@ func (p Proposal) ShownStatus() string {
 		return StatusExpired
 	}
 	return p.Status
+}
+
+// ShownRisk is the risk to show. A record of no action that names none has
+// no action to assess, and the low risk it is stored with is the floor the
+// table needs, not an assessment, so it shows none. One flagged for
+// steering text shows its high risk, which is.
+func (p Proposal) ShownRisk() string {
+	if p.Kind == KindNoAction && p.Action == NoneFits && len(p.Flags) == 0 {
+		return ""
+	}
+	return p.Risk
 }
 
 func (p *Proposal) markPastDeadline(now time.Time) {
@@ -1179,7 +1197,7 @@ type Exported struct {
 // one, and the agent's account when asked for.
 func NewExported(p Proposal, v Verdict, withAccount bool) Exported {
 	e := Exported{
-		ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.Risk, Flags: p.Flags, Title: p.Title,
+		ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.ShownRisk(), Flags: p.Flags, Title: p.Title,
 		Payload: p.Payload, Outcome: p.ShownStatus(), Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis,
 		Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		ProposedAt: p.CreatedAt, DryRun: p.DryRun,
@@ -1314,21 +1332,8 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		if err != nil {
 			return err
 		}
-		// The same gate the proposal was queued under. A removed action is
-		// recorded as not executable: action_removed is never written.
-		if !ok {
-			return skip(SkipNotExecutable)
-		}
-		if reason := WhyNotCandidate(action, proposal); reason != "" {
+		if reason := executionGate(action, ok, proposal); reason != "" {
 			return skip(reason)
-		}
-		if _, _, err := checkPayload(action, proposal.Payload); err != nil {
-			return skip(SkipPayloadInvalid)
-		}
-		// The action as it is now: a risk raised above the proposal's is for
-		// a person to look at.
-		if mandates.RiskRank(currentRisk(action, proposal.Payload)) > mandates.RiskRank(proposal.Risk) {
-			return skip(SkipActionChanged)
 		}
 		basis, reason, err := basisFor(ctx, tx, proposal)
 		if err != nil {
@@ -1377,6 +1382,30 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		return Proposal{}, "", fault.FromDb(err)
 	}
 	return result, skipped, nil
+}
+
+// executionGate is what an execution checks of a proposal before it asks
+// the mandates, with the action as it is now (found is false when it is no
+// longer registered): the reason it leaves the proposal to a person, or
+// empty. Trying a draft mandate runs the same checks.
+func executionGate(action Action, found bool, proposal Proposal) string {
+	// The same gate the proposal was queued under. A removed action is
+	// recorded as not executable: action_removed is never written.
+	if !found {
+		return SkipNotExecutable
+	}
+	if reason := WhyNotCandidate(action, proposal); reason != "" {
+		return reason
+	}
+	if _, _, err := checkPayload(action, proposal.Payload); err != nil {
+		return SkipPayloadInvalid
+	}
+	// The action as it is now: a risk raised above the proposal's is for a
+	// person to look at.
+	if mandates.RiskRank(currentRisk(action, proposal.Payload)) > mandates.RiskRank(proposal.Risk) {
+		return SkipActionChanged
+	}
+	return ""
 }
 
 // ExpireDue decides as expired every waiting proposal of the tenant in

@@ -294,6 +294,9 @@ export type Proposal = Message<"mandate.v1.Proposal"> & {
   action: string;
 
   /**
+   * low, medium or high; empty for a record of no action that names none,
+   * which has no action to assess.
+   *
    * @generated from field: string risk = 6;
    */
   risk: string;

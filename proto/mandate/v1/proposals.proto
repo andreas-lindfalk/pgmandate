@@ -102,6 +102,8 @@ message Proposal {
   string agent_name = 3;
   string run_id = 4;
   string action = 5;
+  // low, medium or high; empty for a record of no action that names none,
+  // which has no action to assess.
   string risk = 6;
   string title = 7;
   string payload_json = 8;

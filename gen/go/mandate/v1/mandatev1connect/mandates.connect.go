@@ -42,6 +42,9 @@ const (
 	// MandateServiceRevokeMandateProcedure is the fully-qualified name of the MandateService's
 	// RevokeMandate RPC.
 	MandateServiceRevokeMandateProcedure = "/mandate.v1.MandateService/RevokeMandate"
+	// MandateServiceTryMandateProcedure is the fully-qualified name of the MandateService's TryMandate
+	// RPC.
+	MandateServiceTryMandateProcedure = "/mandate.v1.MandateService/TryMandate"
 )
 
 // MandateServiceClient is a client for the mandate.v1.MandateService service.
@@ -49,6 +52,11 @@ type MandateServiceClient interface {
 	ListMandates(context.Context, *v1.ListMandatesRequest) (*v1.ListMandatesResponse, error)
 	GrantMandate(context.Context, *v1.GrantMandateRequest) (*v1.GrantMandateResponse, error)
 	RevokeMandate(context.Context, *v1.RevokeMandateRequest) (*v1.RevokeMandateResponse, error)
+	// TryMandate tries a draft mandate against the proposals already made:
+	// what it would have allowed, what it would have left to a person, and
+	// how that compares with what people decided. Any person of the tenant
+	// may; nothing is granted and nothing is written (docs/design-trying.md).
+	TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error)
 }
 
 // NewMandateServiceClient constructs a client for the mandate.v1.MandateService service. By
@@ -80,6 +88,12 @@ func NewMandateServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(mandateServiceMethods.ByName("RevokeMandate")),
 			connect.WithClientOptions(opts...),
 		),
+		tryMandate: connect.NewClient[v1.TryMandateRequest, v1.TryMandateResponse](
+			httpClient,
+			baseURL+MandateServiceTryMandateProcedure,
+			connect.WithSchema(mandateServiceMethods.ByName("TryMandate")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -88,6 +102,7 @@ type mandateServiceClient struct {
 	listMandates  *connect.Client[v1.ListMandatesRequest, v1.ListMandatesResponse]
 	grantMandate  *connect.Client[v1.GrantMandateRequest, v1.GrantMandateResponse]
 	revokeMandate *connect.Client[v1.RevokeMandateRequest, v1.RevokeMandateResponse]
+	tryMandate    *connect.Client[v1.TryMandateRequest, v1.TryMandateResponse]
 }
 
 // ListMandates calls mandate.v1.MandateService.ListMandates.
@@ -117,11 +132,25 @@ func (c *mandateServiceClient) RevokeMandate(ctx context.Context, req *v1.Revoke
 	return nil, err
 }
 
+// TryMandate calls mandate.v1.MandateService.TryMandate.
+func (c *mandateServiceClient) TryMandate(ctx context.Context, req *v1.TryMandateRequest) (*v1.TryMandateResponse, error) {
+	response, err := c.tryMandate.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // MandateServiceHandler is an implementation of the mandate.v1.MandateService service.
 type MandateServiceHandler interface {
 	ListMandates(context.Context, *v1.ListMandatesRequest) (*v1.ListMandatesResponse, error)
 	GrantMandate(context.Context, *v1.GrantMandateRequest) (*v1.GrantMandateResponse, error)
 	RevokeMandate(context.Context, *v1.RevokeMandateRequest) (*v1.RevokeMandateResponse, error)
+	// TryMandate tries a draft mandate against the proposals already made:
+	// what it would have allowed, what it would have left to a person, and
+	// how that compares with what people decided. Any person of the tenant
+	// may; nothing is granted and nothing is written (docs/design-trying.md).
+	TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error)
 }
 
 // NewMandateServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -149,6 +178,12 @@ func NewMandateServiceHandler(svc MandateServiceHandler, opts ...connect.Handler
 		connect.WithSchema(mandateServiceMethods.ByName("RevokeMandate")),
 		connect.WithHandlerOptions(opts...),
 	)
+	mandateServiceTryMandateHandler := connect.NewUnaryHandlerSimple(
+		MandateServiceTryMandateProcedure,
+		svc.TryMandate,
+		connect.WithSchema(mandateServiceMethods.ByName("TryMandate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/mandate.v1.MandateService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MandateServiceListMandatesProcedure:
@@ -157,6 +192,8 @@ func NewMandateServiceHandler(svc MandateServiceHandler, opts ...connect.Handler
 			mandateServiceGrantMandateHandler.ServeHTTP(w, r)
 		case MandateServiceRevokeMandateProcedure:
 			mandateServiceRevokeMandateHandler.ServeHTTP(w, r)
+		case MandateServiceTryMandateProcedure:
+			mandateServiceTryMandateHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -176,4 +213,8 @@ func (UnimplementedMandateServiceHandler) GrantMandate(context.Context, *v1.Gran
 
 func (UnimplementedMandateServiceHandler) RevokeMandate(context.Context, *v1.RevokeMandateRequest) (*v1.RevokeMandateResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.MandateService.RevokeMandate is not implemented"))
+}
+
+func (UnimplementedMandateServiceHandler) TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.MandateService.TryMandate is not implemented"))
 }

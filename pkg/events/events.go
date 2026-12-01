@@ -52,7 +52,7 @@ func Append(ctx context.Context, tx pgx.Tx, event Event) (int64, error) {
 }
 
 // AppendMany writes events in order, in one round trip after a transaction
-// scoped advisory lock per tenant: the chain is computed in Go and the rows
+// scoped lock per tenant (mandate.lock_tenant): the chain is computed in Go and the rows
 // are sent as one batch.
 func AppendMany(ctx context.Context, tx pgx.Tx, events []Event) ([]int64, error) {
 	tenantId, ok := actor.TenantFrom(ctx)
@@ -67,7 +67,7 @@ func AppendMany(ctx context.Context, tx pgx.Tx, events []Event) ([]int64, error)
 		return nil, nil
 	}
 
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 7))`, tenantId); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT mandate.lock_tenant($1, 'log')`, tenantId); err != nil {
 		return nil, err
 	}
 	// The time is the database's, read under the lock, so events from

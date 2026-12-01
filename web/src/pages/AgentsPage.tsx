@@ -14,7 +14,7 @@ import type { Agent, Token } from "@/gen/mandate/v1/agents_pb";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { cn, singleClick, useFocusBack } from "@/lib/utils";
-import { durationLabel, formatDateTime, formatRelative, prettyJson, riskLabel, riskTone } from "@/lib/format";
+import { countOf, durationLabel, formatDateTime, formatRelative, prettyJson, riskLabel, riskTone } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 function Snippet({ title, text }: { title: string; text: string }) {
@@ -208,7 +208,7 @@ function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean
         </form>
       ) : (
         <p className="mt-1 text-[12.5px] text-muted">
-          Up to {agent.maxPerMinute} proposals a minute and {agent.maxPerHour} an hour; the database refuses more.
+          Up to {countOf(agent.maxPerMinute, "proposal", "proposals")} a minute and {agent.maxPerHour} an hour; the database refuses more.
           {isOwner && live ? (
             <Button
               variant="ghost"

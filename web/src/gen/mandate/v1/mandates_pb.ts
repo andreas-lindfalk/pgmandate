@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/mandates.proto.
  */
 export const file_mandate_v1_mandates: GenFile = /*@__PURE__*/
-  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxIukCCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2FjdGlvbnMYAyADKAkSEAoIbWF4X3Jpc2sYBCABKAkSFAoMYnVkZ2V0X2NvdW50GAUgASgDEhMKC3NwZW50X2NvdW50GAYgASgDEhIKCnBvbGljeV9yZWYYByABKAkSEgoKZGVwYXJ0bWVudBgIIAEoCRISCgpncmFudGVkX2J5GAkgASgJEi4KCnZhbGlkX2Zyb20YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3ZhbGlkX3VudGlsGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZXZva2VkX2J5GA0gASgJEhEKCWNvbmRpdGlvbhgOIAEoCSIsChNMaXN0TWFuZGF0ZXNSZXF1ZXN0EhUKDWluY2x1ZGVfZW5kZWQYASABKAgiPQoUTGlzdE1hbmRhdGVzUmVzcG9uc2USJQoIbWFuZGF0ZXMYASADKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiqQEKE0dyYW50TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEgoKcG9saWN5X3JlZhgFIAEoCRIMCgRkYXlzGAYgASgFEhIKCmRlcGFydG1lbnQYByABKAkSEQoJY29uZGl0aW9uGAggASgJIjwKFEdyYW50TWFuZGF0ZVJlc3BvbnNlEiQKB21hbmRhdGUYASABKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiIgoUUmV2b2tlTWFuZGF0ZVJlcXVlc3QSCgoCaWQYASABKAkiFwoVUmV2b2tlTWFuZGF0ZVJlc3BvbnNlMowCCg5NYW5kYXRlU2VydmljZRJRCgxMaXN0TWFuZGF0ZXMSHy5tYW5kYXRlLnYxLkxpc3RNYW5kYXRlc1JlcXVlc3QaIC5tYW5kYXRlLnYxLkxpc3RNYW5kYXRlc1Jlc3BvbnNlElEKDEdyYW50TWFuZGF0ZRIfLm1hbmRhdGUudjEuR3JhbnRNYW5kYXRlUmVxdWVzdBogLm1hbmRhdGUudjEuR3JhbnRNYW5kYXRlUmVzcG9uc2USVAoNUmV2b2tlTWFuZGF0ZRIgLm1hbmRhdGUudjEuUmV2b2tlTWFuZGF0ZVJlcXVlc3QaIS5tYW5kYXRlLnYxLlJldm9rZU1hbmRhdGVSZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxIukCCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2FjdGlvbnMYAyADKAkSEAoIbWF4X3Jpc2sYBCABKAkSFAoMYnVkZ2V0X2NvdW50GAUgASgDEhMKC3NwZW50X2NvdW50GAYgASgDEhIKCnBvbGljeV9yZWYYByABKAkSEgoKZGVwYXJ0bWVudBgIIAEoCRISCgpncmFudGVkX2J5GAkgASgJEi4KCnZhbGlkX2Zyb20YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3ZhbGlkX3VudGlsGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZXZva2VkX2J5GA0gASgJEhEKCWNvbmRpdGlvbhgOIAEoCSIsChNMaXN0TWFuZGF0ZXNSZXF1ZXN0EhUKDWluY2x1ZGVfZW5kZWQYASABKAgiPQoUTGlzdE1hbmRhdGVzUmVzcG9uc2USJQoIbWFuZGF0ZXMYASADKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiqQEKE0dyYW50TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEgoKcG9saWN5X3JlZhgFIAEoCRIMCgRkYXlzGAYgASgFEhIKCmRlcGFydG1lbnQYByABKAkSEQoJY29uZGl0aW9uGAggASgJIjwKFEdyYW50TWFuZGF0ZVJlc3BvbnNlEiQKB21hbmRhdGUYASABKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiIgoUUmV2b2tlTWFuZGF0ZVJlcXVlc3QSCgoCaWQYASABKAkiFwoVUmV2b2tlTWFuZGF0ZVJlc3BvbnNlIscBChFUcnlNYW5kYXRlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdhY3Rpb25zGAIgAygJEhAKCG1heF9yaXNrGAMgASgJEhQKDGJ1ZGdldF9jb3VudBgEIAEoAxIRCgljb25kaXRpb24YBSABKAkSKQoFc2luY2UYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKBXVudGlsGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJICglUcnlDb3VudHMSDwoHYXBwcm92ZRgBIAEoAxIMCgRlZGl0GAIgASgDEg4KBnJlamVjdBgDIAEoAxIMCgRub25lGAQgASgDIioKCVRyeVJlYXNvbhIOCgZyZWFzb24YASABKAkSDQoFY291bnQYAiABKAMiogIKDVRyaWVkUHJvcG9zYWwSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDgoGYWN0aW9uGAMgASgJEg0KBXRpdGxlGAQgASgJEgwKBHJpc2sYBSABKAkSDgoGc3RhdHVzGAYgASgJEg8KB2RyeV9ydW4YByABKAgSLwoLcHJvcG9zZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2FsbG93ZWQYCSABKAgSDgoGcmVhc29uGAogASgJEg8KB3ZlcmRpY3QYCyABKAkSFgoOdmVyZGljdF9yZWFzb24YDCABKAkSGQoMZWRpdF9hbGxvd2VkGA0gASgISACIAQFCDwoNX2VkaXRfYWxsb3dlZCKcAwoSVHJ5TWFuZGF0ZVJlc3BvbnNlEg4KBmp1ZGdlZBgBIAEoAxIPCgdhbGxvd2VkGAIgASgDEgwKBGxlZnQYAyABKAMSLQoObGVmdF9ieV9yZWFzb24YBCADKAsyFS5tYW5kYXRlLnYxLlRyeVJlYXNvbhIxChJhbGxvd2VkX2J5X3ZlcmRpY3QYBSABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIuCg9sZWZ0X2J5X3ZlcmRpY3QYBiABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIWCg5vYmplY3RlZF9jb3VudBgHIAEoAxIrCghvYmplY3RlZBgIIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIUCgxwYXNzZWRfY291bnQYCSABKAMSLwoQcGFzc2VkX2J5X3JlYXNvbhgKIAMoCzIVLm1hbmRhdGUudjEuVHJ5UmVhc29uEikKBnBhc3NlZBgLIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIOCgZtaXNzZWQYDCABKAMy2QIKDk1hbmRhdGVTZXJ2aWNlElEKDExpc3RNYW5kYXRlcxIfLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVxdWVzdBogLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVzcG9uc2USUQoMR3JhbnRNYW5kYXRlEh8ubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXF1ZXN0GiAubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXNwb25zZRJUCg1SZXZva2VNYW5kYXRlEiAubWFuZGF0ZS52MS5SZXZva2VNYW5kYXRlUmVxdWVzdBohLm1hbmRhdGUudjEuUmV2b2tlTWFuZGF0ZVJlc3BvbnNlEksKClRyeU1hbmRhdGUSHS5tYW5kYXRlLnYxLlRyeU1hbmRhdGVSZXF1ZXN0Gh4ubWFuZGF0ZS52MS5UcnlNYW5kYXRlUmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Mandate
@@ -244,6 +244,288 @@ export const RevokeMandateResponseSchema: GenMessage<RevokeMandateResponse> = /*
   messageDesc(file_mandate_v1_mandates, 6);
 
 /**
+ * @generated from message mandate.v1.TryMandateRequest
+ */
+export type TryMandateRequest = Message<"mandate.v1.TryMandateRequest"> & {
+  /**
+   * Empty means every agent of the tenant.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: repeated string actions = 2;
+   */
+  actions: string[];
+
+  /**
+   * @generated from field: string max_risk = 3;
+   */
+  maxRisk: string;
+
+  /**
+   * How many executions it may allow per UTC calendar month.
+   *
+   * @generated from field: int64 budget_count = 4;
+   */
+  budgetCount: bigint;
+
+  /**
+   * Optional CEL condition, as for a grant.
+   *
+   * @generated from field: string condition = 5;
+   */
+  condition: string;
+
+  /**
+   * Optional window on when the proposals were made: from since, before
+   * until. Without them, the whole record.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 6;
+   */
+  since?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp until = 7;
+   */
+  until?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.TryMandateRequest.
+ * Use `create(TryMandateRequestSchema)` to create a new message.
+ */
+export const TryMandateRequestSchema: GenMessage<TryMandateRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 7);
+
+/**
+ * How many proposals had each verdict; none when nobody gave one.
+ *
+ * @generated from message mandate.v1.TryCounts
+ */
+export type TryCounts = Message<"mandate.v1.TryCounts"> & {
+  /**
+   * @generated from field: int64 approve = 1;
+   */
+  approve: bigint;
+
+  /**
+   * @generated from field: int64 edit = 2;
+   */
+  edit: bigint;
+
+  /**
+   * @generated from field: int64 reject = 3;
+   */
+  reject: bigint;
+
+  /**
+   * @generated from field: int64 none = 4;
+   */
+  none: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.TryCounts.
+ * Use `create(TryCountsSchema)` to create a new message.
+ */
+export const TryCountsSchema: GenMessage<TryCounts> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 8);
+
+/**
+ * How many proposals the draft left to a person for one reason, a skip
+ * reason as an execution writes it.
+ *
+ * @generated from message mandate.v1.TryReason
+ */
+export type TryReason = Message<"mandate.v1.TryReason"> & {
+  /**
+   * @generated from field: string reason = 1;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: int64 count = 2;
+   */
+  count: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.TryReason.
+ * Use `create(TryReasonSchema)` to create a new message.
+ */
+export const TryReasonSchema: GenMessage<TryReason> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 9);
+
+/**
+ * @generated from message mandate.v1.TriedProposal
+ */
+export type TriedProposal = Message<"mandate.v1.TriedProposal"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string risk = 5;
+   */
+  risk: string;
+
+  /**
+   * @generated from field: string status = 6;
+   */
+  status: string;
+
+  /**
+   * @generated from field: bool dry_run = 7;
+   */
+  dryRun: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp proposed_at = 8;
+   */
+  proposedAt?: Timestamp | undefined;
+
+  /**
+   * Whether the draft would have allowed it; when not, why.
+   *
+   * @generated from field: bool allowed = 9;
+   */
+  allowed: boolean;
+
+  /**
+   * @generated from field: string reason = 10;
+   */
+  reason: string;
+
+  /**
+   * The person's verdict and its reason, empty when nobody gave one.
+   *
+   * @generated from field: string verdict = 11;
+   */
+  verdict: string;
+
+  /**
+   * @generated from field: string verdict_reason = 12;
+   */
+  verdictReason: string;
+
+  /**
+   * For an edit: whether the draft would have allowed the payload the
+   * person approved. Unset when no such payload is kept.
+   *
+   * @generated from field: optional bool edit_allowed = 13;
+   */
+  editAllowed?: boolean | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.TriedProposal.
+ * Use `create(TriedProposalSchema)` to create a new message.
+ */
+export const TriedProposalSchema: GenMessage<TriedProposal> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 10);
+
+/**
+ * @generated from message mandate.v1.TryMandateResponse
+ */
+export type TryMandateResponse = Message<"mandate.v1.TryMandateResponse"> & {
+  /**
+   * Proposals judged, allowed and left to a person.
+   *
+   * @generated from field: int64 judged = 1;
+   */
+  judged: bigint;
+
+  /**
+   * @generated from field: int64 allowed = 2;
+   */
+  allowed: bigint;
+
+  /**
+   * @generated from field: int64 left = 3;
+   */
+  left: bigint;
+
+  /**
+   * @generated from field: repeated mandate.v1.TryReason left_by_reason = 4;
+   */
+  leftByReason: TryReason[];
+
+  /**
+   * @generated from field: mandate.v1.TryCounts allowed_by_verdict = 5;
+   */
+  allowedByVerdict?: TryCounts | undefined;
+
+  /**
+   * @generated from field: mandate.v1.TryCounts left_by_verdict = 6;
+   */
+  leftByVerdict?: TryCounts | undefined;
+
+  /**
+   * Allowed, and a person rejected or edited: how many, and at most 200
+   * of them, newest first.
+   *
+   * @generated from field: int64 objected_count = 7;
+   */
+  objectedCount: bigint;
+
+  /**
+   * @generated from field: repeated mandate.v1.TriedProposal objected = 8;
+   */
+  objected: TriedProposal[];
+
+  /**
+   * Left to a person, and a person approved unedited: how many, by
+   * reason, and at most 200 of them, newest first.
+   *
+   * @generated from field: int64 passed_count = 9;
+   */
+  passedCount: bigint;
+
+  /**
+   * @generated from field: repeated mandate.v1.TryReason passed_by_reason = 10;
+   */
+  passedByReason: TryReason[];
+
+  /**
+   * @generated from field: repeated mandate.v1.TriedProposal passed = 11;
+   */
+  passed: TriedProposal[];
+
+  /**
+   * Records of no action a person rejected naming an action the draft
+   * covers: proposals the agent should have made, which no rule can allow.
+   *
+   * @generated from field: int64 missed = 12;
+   */
+  missed: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.TryMandateResponse.
+ * Use `create(TryMandateResponseSchema)` to create a new message.
+ */
+export const TryMandateResponseSchema: GenMessage<TryMandateResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 11);
+
+/**
  * @generated from service mandate.v1.MandateService
  */
 export const MandateService: GenService<{
@@ -270,6 +552,19 @@ export const MandateService: GenService<{
     methodKind: "unary";
     input: typeof RevokeMandateRequestSchema;
     output: typeof RevokeMandateResponseSchema;
+  },
+  /**
+   * TryMandate tries a draft mandate against the proposals already made:
+   * what it would have allowed, what it would have left to a person, and
+   * how that compares with what people decided. Any person of the tenant
+   * may; nothing is granted and nothing is written (docs/design-trying.md).
+   *
+   * @generated from rpc mandate.v1.MandateService.TryMandate
+   */
+  tryMandate: {
+    methodKind: "unary";
+    input: typeof TryMandateRequestSchema;
+    output: typeof TryMandateResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mandate_v1_mandates, 0);

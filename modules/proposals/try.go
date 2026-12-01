@@ -1,0 +1,339 @@
+package proposals
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
+	"github.com/andreas-lindfalk/pgmandate/modules/proposals/internal/repo"
+	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
+	"github.com/andreas-lindfalk/pgmandate/pkg/db"
+	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+)
+
+// TryInput is a draft mandate, already checked as a grant is, and the
+// window of the record it is tried against (docs/design-trying.md).
+type TryInput struct {
+	// AgentId nil means every agent of the tenant.
+	AgentId     *uuid.UUID
+	Actions     []string
+	MaxRisk     string
+	BudgetCount int64
+	// Plan is the condition compiled, or nil for none.
+	Plan json.RawMessage
+	// Since and Until bound when the proposals were made, from Since and
+	// before Until; nil leaves that end open.
+	Since, Until *time.Time
+	// Check, when set, checks the draft inside the try's own read
+	// transaction and returns its condition compiled, which then replaces
+	// Plan: the draft is checked against the same snapshot the record is
+	// read from.
+	Check func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error)
+}
+
+// TriedProposal is one proposal as the draft would have judged it.
+type TriedProposal struct {
+	Id         uuid.UUID
+	AgentId    uuid.UUID
+	Action     string
+	Title      string
+	Risk       string
+	Status     string
+	DryRun     bool
+	ProposedAt time.Time
+	Allowed    bool
+	// Reason is why the draft would have left it to a person, a skip reason
+	// as an execution writes it; empty when allowed.
+	Reason string
+	// Verdict and VerdictReason are the person's, empty when nobody gave one.
+	Verdict       string
+	VerdictReason string
+	// EditAllowed says, for an edit, whether the draft would have allowed
+	// the payload the person approved, budget aside; nil when no such
+	// payload is kept.
+	EditAllowed *bool
+}
+
+// TryCounts counts proposals by the person's verdict.
+type TryCounts struct {
+	Approve, Edit, Reject, None int64
+}
+
+func (c *TryCounts) add(verdict string) {
+	switch verdict {
+	case VerdictApprove:
+		c.Approve++
+	case VerdictEdit:
+		c.Edit++
+	case VerdictReject:
+		c.Reject++
+	default:
+		c.None++
+	}
+}
+
+// TryList is at most TryListLimit proposals, newest first, and how many
+// there were in all.
+type TryList struct {
+	Total     int64
+	Proposals []TriedProposal
+}
+
+// TryListLimit is how many proposals a list of a try holds.
+const TryListLimit = 200
+
+// add keeps the newest TryListLimit, given proposals oldest first.
+func (l *TryList) add(p TriedProposal) {
+	l.Total++
+	l.Proposals = append(l.Proposals, p)
+	if len(l.Proposals) > TryListLimit {
+		l.Proposals = l.Proposals[1:]
+	}
+}
+
+// TryResult is what a draft would have done to the record.
+type TryResult struct {
+	Judged, Allowed, Left int64
+	// LeftByReason counts what was left to a person by reason.
+	LeftByReason     map[string]int64
+	AllowedByVerdict TryCounts
+	LeftByVerdict    TryCounts
+	// Objected: allowed, and a person rejected or edited.
+	Objected TryList
+	// Passed: left to a person, and a person approved unedited.
+	Passed         TryList
+	PassedByReason map[string]int64
+	// Missed counts records of no action a person rejected naming an
+	// action the draft covers.
+	Missed int64
+}
+
+// tryPageSize is how many proposals a try reads at a time.
+var tryPageSize int32 = 1000
+
+// tryConcurrency is the most tries that run at once on one server, one per
+// tenant, and tryTimeout how long one may take. A try holds a connection
+// and a snapshot for as long as it reads; on 100,000 proposals it takes
+// about a second. The timeout is under the server's write timeout (90
+// seconds), so a try that runs out is answered with why, not cut off.
+var (
+	tryConcurrency = 4
+	tryTimeout     = 75 * time.Second
+)
+
+// tryPlaces is how many tries may run at once on a pool: a quarter of its
+// connections, at least one and at most tryConcurrency, so tries never take
+// the connections agents, people and the job queue need. A pool of four,
+// as on a small machine, allows one.
+func tryPlaces(pool *pgxpool.Pool) int {
+	if pool == nil {
+		return 1
+	}
+	return min(tryConcurrency, max(1, int(pool.Config().MaxConns)/4))
+}
+
+// errTryTimeout is why a try's context ends when it ran for tryTimeout,
+// told apart from a caller's own deadline.
+var errTryTimeout = errors.New("the try ran out of time")
+
+// takeTryPlace takes the tenant's place, and one of the server's, or says
+// why it cannot; the function it returns gives both back.
+func (s *Service) takeTryPlace(tenantId uuid.UUID) (func(), error) {
+	s.triesMu.Lock()
+	defer s.triesMu.Unlock()
+	if s.trying[tenantId] {
+		return nil, fault.New(fault.RateLimited, "a try is already running for this tenant: wait for it to finish")
+	}
+	select {
+	case s.tries <- struct{}{}:
+	default:
+		return nil, fault.New(fault.RateLimited, "other tries are running on this server: try again in a moment")
+	}
+	s.trying[tenantId] = true
+	return func() {
+		s.triesMu.Lock()
+		defer s.triesMu.Unlock()
+		delete(s.trying, tenantId)
+		<-s.tries
+	}, nil
+}
+
+// Try judges every proposal of the record the draft covers as an execution
+// would have, had the draft been granted when the proposal was made and
+// been the only mandate, and sets that against what people decided. Any
+// person of the tenant may; it reads one snapshot and writes nothing.
+func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
+	result := TryResult{LeftByReason: map[string]int64{}, PassedByReason: map[string]int64{}}
+	missed, err := s.TryEach(ctx, input, func(tried TriedProposal) error {
+		result.Judged++
+		if tried.Allowed {
+			result.Allowed++
+			result.AllowedByVerdict.add(tried.Verdict)
+			if tried.Verdict == VerdictReject || tried.Verdict == VerdictEdit {
+				result.Objected.add(tried)
+			}
+			return nil
+		}
+		result.Left++
+		result.LeftByReason[tried.Reason]++
+		result.LeftByVerdict.add(tried.Verdict)
+		if tried.Verdict == VerdictApprove {
+			result.PassedByReason[tried.Reason]++
+			result.Passed.add(tried)
+		}
+		return nil
+	})
+	if err != nil {
+		return TryResult{}, err
+	}
+	result.Missed = missed
+	newestFirst(result.Objected.Proposals)
+	newestFirst(result.Passed.Proposals)
+	return result, nil
+}
+
+// TryEach is Try one proposal at a time: it calls fn with each proposal the
+// draft covers, as the draft would have judged it, in the order proposed,
+// and returns how many records of no action a person rejected naming an
+// action the draft covers.
+//
+// The gate is the one Execute runs, with the actions as they are now; the
+// database answers the risk limit and the condition with the functions an
+// execution uses; the budget is counted per UTC calendar month in the order
+// the proposals were made, every proposal counting, dry run or not.
+func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProposal) error) (int64, error) {
+	a, ok := actor.From(ctx)
+	if !ok || a.Kind != actor.Person {
+		return 0, fault.New(fault.PermissionDenied, "only a person tries a mandate")
+	}
+	tenantId, ok := actor.TenantFrom(ctx)
+	if !ok {
+		return 0, fault.New(fault.InvalidArgument, "no tenant in scope")
+	}
+	giveBack, err := s.takeTryPlace(tenantId)
+	if err != nil {
+		return 0, err
+	}
+	defer giveBack()
+	ctx, cancel := context.WithTimeoutCause(ctx, tryTimeout, errTryTimeout)
+	defer cancel()
+	type found struct {
+		action Action
+		ok     bool
+	}
+	actionsSeen := map[string]found{}
+	spent := map[time.Time]int64{}
+	var missed int64
+	err = db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if input.Check != nil {
+			plan, err := input.Check(ctx, tx)
+			if err != nil {
+				return err
+			}
+			input.Plan = plan
+		}
+		q := repo.New(tx)
+		var err error
+		missed, err = q.TryMissed(ctx, repo.TryMissedParams{
+			AgentId: input.AgentId, Actions: input.Actions, Since: input.Since, Until: input.Until,
+		})
+		if err != nil {
+			return err
+		}
+		// Before every proposal: no row is made before the epoch.
+		afterAt, afterId := time.Unix(0, 0).UTC(), uuid.Nil
+		for {
+			rows, err := q.TryPage(ctx, repo.TryPageParams{
+				MaxRisk: input.MaxRisk, Plan: input.Plan, AgentId: input.AgentId, Actions: input.Actions,
+				Since: input.Since, Until: input.Until, AfterAt: afterAt, AfterId: afterId, PageSize: tryPageSize,
+			})
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				seen, ok := actionsSeen[row.Action]
+				if !ok {
+					action, present, err := s.actions.LookupIn(ctx, tx, row.Action)
+					if err != nil {
+						return err
+					}
+					seen = found{action, present}
+					actionsSeen[row.Action] = seen
+				}
+				tried := TriedProposal{
+					Id: row.Id, AgentId: row.AgentId, Action: row.Action, Title: row.Title, Risk: row.Risk,
+					Status: row.Status, DryRun: row.DryRun, ProposedAt: row.CreatedAt,
+					Verdict: deref(row.Verdict), VerdictReason: deref(row.VerdictReason),
+				}
+				proposal := Proposal{
+					Id: row.Id, AgentId: row.AgentId, Action: row.Action, Risk: row.Risk, Flags: row.Flags,
+					Payload: row.ProposedPayload, DryRun: row.DryRun, Kind: row.Kind,
+				}
+				if row.ApprovedPayload != nil {
+					holds, _ := row.EditConditionHolds.(bool)
+					allowed := holds && editPasses(seen.action, seen.ok, proposal, row.ApprovedPayload, input.MaxRisk)
+					tried.EditAllowed = &allowed
+				}
+				// The order of an execution: the gate, then the mandates
+				// (the risk, the condition, the budget).
+				period, _ := mandates.Period(row.CreatedAt)
+				switch reason := executionGate(seen.action, seen.ok, proposal); {
+				case reason != "":
+					tried.Reason = reason
+				case !row.RiskAllowed:
+					tried.Reason = mandates.SkipRiskAbove
+				case !row.ConditionHolds:
+					tried.Reason = mandates.SkipConditionUnmet
+				case spent[period] >= input.BudgetCount:
+					tried.Reason = mandates.SkipBudgetSpent
+				default:
+					tried.Allowed = true
+					spent[period]++
+				}
+				if err := fn(tried); err != nil {
+					return err
+				}
+			}
+			if len(rows) < int(tryPageSize) {
+				return nil
+			}
+			last := rows[len(rows)-1]
+			afterAt, afterId = last.CreatedAt, last.Id
+		}
+	})
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errTryTimeout) {
+			return 0, fault.New(fault.FailedPrecondition, "the try took longer than "+tryTimeout.String()+": narrow it to one agent or a window")
+		}
+		return 0, fault.FromDb(err)
+	}
+	return missed, nil
+}
+
+// editPasses says whether the payload a person approved with an edit would
+// pass what an execution checks before the budget, given that the condition
+// holds for it (the database's answer): the gate, with the risk an approval
+// with that edit takes, the higher of the proposal's and the action's for
+// the payload, and the draft's risk limit.
+func editPasses(action Action, found bool, proposal Proposal, approved json.RawMessage, maxRisk string) bool {
+	edited := proposal
+	edited.Payload = approved
+	if found {
+		if current := currentRisk(action, approved); mandates.RiskRank(current) > mandates.RiskRank(edited.Risk) {
+			edited.Risk = current
+		}
+	}
+	return executionGate(action, found, edited) == "" && mandates.RiskRank(edited.Risk) <= mandates.RiskRank(maxRisk)
+}
+
+func newestFirst(list []TriedProposal) {
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+}

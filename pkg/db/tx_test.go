@@ -176,3 +176,27 @@ func (s *TxSuite) Test_ACommitIsVisible() {
 	s.Require().NoError(s.pool.QueryRow(ctx, `SELECT count(*) FROM public.tx_scratch WHERE n = 5`).Scan(&rows))
 	s.Require().Equal(1, rows)
 }
+
+// InReadTx reads one snapshot, so a row committed between two of its
+// statements is not seen, and it writes nothing.
+func (s *TxSuite) Test_AReadTxReadsOneSnapshotAndWritesNothing() {
+	ctx := s.ctx()
+	count := func(tx pgx.Tx) int {
+		var rows int
+		s.Require().NoError(tx.QueryRow(ctx, `SELECT count(*) FROM public.tx_scratch WHERE n = 6`).Scan(&rows))
+		return rows
+	}
+	s.Require().NoError(db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
+		before := count(tx)
+		_, err := s.pg.Owner.Exec(ctx, `INSERT INTO public.tx_scratch (n) VALUES (6)`)
+		s.Require().NoError(err)
+		s.Require().Equal(before, count(tx), "a row committed meanwhile was seen")
+		return nil
+	}))
+	err := db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO public.tx_scratch (n) VALUES (7)`)
+		return err
+	})
+	s.Require().ErrorContains(err, "read-only transaction")
+	s.Require().Zero(s.pool.Stat().AcquiredConns())
+}

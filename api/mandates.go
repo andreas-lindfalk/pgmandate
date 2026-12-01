@@ -1,13 +1,17 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
+	pgmandate "github.com/andreas-lindfalk/pgmandate"
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
+	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
 )
 
@@ -71,4 +75,74 @@ func (h *mandateHandler) RevokeMandate(ctx context.Context, req *mandatev1.Revok
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.RevokeMandateResponse{}, nil
+}
+
+func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryMandateRequest) (*mandatev1.TryMandateResponse, error) {
+	draft := mandates.Draft{
+		Actions: req.GetActions(), MaxRisk: req.GetMaxRisk(), BudgetCount: req.GetBudgetCount(), Condition: req.GetCondition(),
+	}
+	if req.GetAgentId() != "" {
+		id, err := parseId(req.GetAgentId(), "agent id")
+		if err != nil {
+			return nil, err
+		}
+		draft.AgentId = &id
+	}
+	var window pgmandate.TryWindow
+	if req.Since != nil {
+		if !req.GetSince().IsValid() {
+			return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "since is not a valid time"))
+		}
+		since := req.GetSince().AsTime()
+		window.Since = &since
+	}
+	if req.Until != nil {
+		if !req.GetUntil().IsValid() {
+			return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "until is not a valid time"))
+		}
+		until := req.GetUntil().AsTime()
+		window.Until = &until
+	}
+	result, err := h.kernel.TryMandate(ctx, draft, window)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.TryMandateResponse{
+		Judged: result.Judged, Allowed: result.Allowed, Left: result.Left,
+		LeftByReason:     toTryReasons(result.LeftByReason),
+		AllowedByVerdict: toTryCounts(result.AllowedByVerdict),
+		LeftByVerdict:    toTryCounts(result.LeftByVerdict),
+		ObjectedCount:    result.Objected.Total, Objected: toTried(result.Objected.Proposals),
+		PassedCount: result.Passed.Total, PassedByReason: toTryReasons(result.PassedByReason), Passed: toTried(result.Passed.Proposals),
+		Missed: result.Missed,
+	}, nil
+}
+
+// toTryReasons orders the counts by size, then by reason, so the answer
+// reads the same every time.
+func toTryReasons(counts map[string]int64) []*mandatev1.TryReason {
+	out := make([]*mandatev1.TryReason, 0, len(counts))
+	for reason, count := range counts {
+		out = append(out, &mandatev1.TryReason{Reason: reason, Count: count})
+	}
+	slices.SortFunc(out, func(a, b *mandatev1.TryReason) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Reason, b.Reason))
+	})
+	return out
+}
+
+func toTryCounts(c proposals.TryCounts) *mandatev1.TryCounts {
+	return &mandatev1.TryCounts{Approve: c.Approve, Edit: c.Edit, Reject: c.Reject, None: c.None}
+}
+
+func toTried(list []proposals.TriedProposal) []*mandatev1.TriedProposal {
+	out := make([]*mandatev1.TriedProposal, 0, len(list))
+	for _, p := range list {
+		out = append(out, &mandatev1.TriedProposal{
+			Id: p.Id.String(), AgentId: p.AgentId.String(), Action: p.Action, Title: p.Title, Risk: p.Risk, Status: p.Status,
+			DryRun: p.DryRun, ProposedAt: ts(p.ProposedAt), Allowed: p.Allowed, Reason: p.Reason,
+			Verdict: p.Verdict, VerdictReason: p.VerdictReason, EditAllowed: p.EditAllowed,
+		})
+	}
+	return out
 }
