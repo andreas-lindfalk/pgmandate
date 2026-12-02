@@ -1,5 +1,6 @@
 node_modules/
 dist/*
 !dist/.gitkeep
+# Playwright's local runs: results, traces and the HTML report
 test-results/
 playwright-report/
