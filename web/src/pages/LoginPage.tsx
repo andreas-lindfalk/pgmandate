@@ -36,13 +36,13 @@ export function LoginPage() {
           <span className="size-2 bg-sand" aria-hidden /> pgmandate
         </div>
         <div className="relative z-10 max-w-lg">
-          <h1 className="font-serif text-[52px] font-medium leading-[1.05] tracking-[-0.015em]">
+          <h1 className="font-serif text-[52px] font-medium leading-[1.05] tracking-[-0.015em] text-balance">
             <span className="block">Agents propose.</span>
             <span className="block">You and your mandates decide.</span>
           </h1>
-          <p className="mt-5 text-[17px] leading-relaxed text-cream/65">
-            Write authority for AI agents. Agents hold no credentials and only propose. Mandates are rows, every
-            decision names its authority, and <em className="font-serif text-cream">nothing runs without a person or a mandate a person granted</em>.
+          <p className="mt-5 text-[17px] leading-relaxed text-pretty text-cream/65">
+            Write authority for AI agents. Agents hold no credentials and only propose. Mandates let routine work run
+            within limits you set, and <em className="font-serif text-cream">every decision is&nbsp;on&nbsp;record</em>.
           </p>
         </div>
         <div className="label-mono flex gap-6 text-[11px] text-cream/65">
