@@ -100,6 +100,17 @@ func setupCommand(ctx context.Context, cfg config, command string, args []string
 	if command == "setup" {
 		return describeSetup(reading, kernel, out)
 	}
+	// One apply of a tenant at a time, from the plan it applies to its last
+	// call: two at once would each see a mandate as not granted yet. With
+	// -yes the plan below is that plan; with the question, the tenant is
+	// taken after the answer, and the plan built again.
+	if command == "apply" && *yes {
+		release, err := setup.Lock(ctx, kernel, tenantId)
+		if err != nil {
+			return err
+		}
+		defer unlock(ctx, release)
+	}
 	now, err := databaseNow(ctx, pool)
 	if err != nil {
 		return err
@@ -153,7 +164,13 @@ func setupCommand(ctx context.Context, cfg config, command string, args []string
 		}
 		// The question may have stood open for any length of time. What is
 		// applied is what was shown: if the tenant changed meanwhile, the
-		// plan is not the one that was answered.
+		// plan is not the one that was answered. How much a mandate has
+		// been used is not part of that: it moves with every execution.
+		release, err := setup.Lock(ctx, kernel, tenantId)
+		if err != nil {
+			return err
+		}
+		defer unlock(ctx, release)
 		if now, err = databaseNow(ctx, pool); err != nil {
 			return err
 		}
@@ -161,7 +178,7 @@ func setupCommand(ctx context.Context, cfg config, command string, args []string
 		if err != nil {
 			return err
 		}
-		if again.Text() != plan.Text() {
+		if !again.Same(plan) {
 			fmt.Fprintf(out, "The tenant changed while the question stood. The plan is now:\n%s", again.Text())
 			return errors.New("apply: the plan is no longer the one that was answered; nothing was changed. Run it again")
 		}
@@ -189,6 +206,14 @@ func setupCommand(ctx context.Context, cfg config, command string, args []string
 	}
 	fmt.Fprintf(out, "\nApplied: %s.\n", countChanges(len(result.Done)))
 	return nil
+}
+
+// unlock gives an apply's lock back, also when the apply's own context has
+// ended, and without waiting on a database that no longer answers.
+func unlock(ctx context.Context, release func(context.Context)) {
+	within, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	release(within)
 }
 
 // isTerminal says whether a file is a terminal, where a typed answer ends

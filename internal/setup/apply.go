@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -118,6 +119,46 @@ func Apply(ctx context.Context, k *pgmandate.Kernel, plan Plan, by string) (Resu
 	return result, nil
 }
 
+// ErrBusy is returned when another apply holds the tenant.
+var ErrBusy = errors.New("another apply is running for this tenant: let it finish, then plan again")
+
+// Lock takes the tenant for one apply, from the plan it applies to its
+// last call, so that two applies of one file, such as two pipelines after
+// two merges, cannot both read "not granted yet" and each grant the same
+// mandate. It is a lock of the database session, held on one connection:
+// release gives both back, within the context it is given. A second apply
+// is refused, not queued, since its plan would be of a tenant that is
+// changing.
+func Lock(ctx context.Context, k *pgmandate.Kernel, tenantId uuid.UUID) (release func(context.Context), err error) {
+	conn, err := k.Pool().Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const key = `hashtextextended('pgmandate.apply:' || $1::text, 0)`
+	var taken bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+key+`)`, tenantId).Scan(&taken); err != nil {
+		conn.Release()
+		return nil, err
+	}
+	if !taken {
+		conn.Release()
+		return nil, ErrBusy
+	}
+	return func(ctx context.Context) {
+		var freed bool
+		err := conn.QueryRow(ctx, `SELECT pg_advisory_unlock(`+key+`)`, tenantId).Scan(&freed)
+		if err != nil || !freed {
+			// The session may still hold the lock. Handed back to the pool
+			// so, the connection would refuse every later apply of the
+			// tenant; closed, its session ends and the lock with it.
+			closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = conn.Conn().Close(closing)
+			cancel()
+		}
+		conn.Release()
+	}, nil
+}
+
 // Describe is the tenant's setup as a file: what a plan of it against the
 // same tenant finds nothing to change in. Mandates a file cannot name, one
 // of a revoked agent among them, are returned apart: applying the file
@@ -147,11 +188,17 @@ func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) 
 		})
 	}
 	var unnamed []string
+	var written []terms
 	for _, h := range have.mandates {
-		if !h.matchable {
-			unnamed = append(unnamed, h.terms.sentence())
+		// A second mandate with the very same terms cannot be in a file
+		// either: twice, it would be read as a mistake. Applying the file
+		// keeps one and revokes the other.
+		same := func(t terms) bool { return t.equal(h.terms) }
+		if !h.matchable || slices.ContainsFunc(written, same) {
+			unnamed = append(unnamed, capital(h.terms.sentence()))
 			continue
 		}
+		written = append(written, h.terms)
 		t := h.terms
 		file.Mandates = append(file.Mandates, Mandate{
 			Agent: t.Agent, Actions: t.Actions, MaxRisk: t.MaxRisk, Budget: t.Budget, Condition: t.Condition, Policy: t.Policy,

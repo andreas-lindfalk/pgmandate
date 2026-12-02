@@ -242,8 +242,8 @@ func (s *SetupSuite) Test_AChangedFilePlansAndAppliesEachChange() {
 	s.Require().Len(plan.Changes, 5, text)
 	s.Require().Contains(text, "  ~ refunds.issue\n      delivered to https://billing.example/hooks/pgmandate → https://ledger.example/hooks/pgmandate: a new audience, which the receiver there must be told; the old receiver accepts nothing more\n")
 	s.Require().Contains(text, "  ~ tickets.close\n      risk medium → low\n      a mandate may allow it without a person from now on\n")
-	s.Require().Contains(text, "  ~ AI-POLICY-1 §4\n      budget 200 → 300 a month\n      A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person\n      The old one has allowed 0 of 200 this month; the new one's budget counts from zero\n      note: the agent is in dry run")
-	s.Require().Contains(text, "  - AI-POLICY-1 §5\n      in force, not in the file: revoked. every agent may have refunds.* carried out")
+	s.Require().Contains(text, "  ~ AI-POLICY-1 §4\n      budget 200 → 300 a month\n      A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person\n      The new one's budget counts from zero this month\n      note: the agent is in dry run: nothing it proposes is carried out until it is live\n      The old one has allowed 0 of 200 this month\n")
+	s.Require().Contains(text, "  - AI-POLICY-1 §5\n      in force, not in the file: revoked. Every agent may have refunds.* carried out")
 	s.Require().Contains(text, "      It has allowed 0 of 5 this month\n")
 	// The limit is raised, so it goes with the agent's other changes; the
 	// agent leaves live mode first, before any action changes.
@@ -262,6 +262,7 @@ func (s *SetupSuite) Test_AChangedFilePlansAndAppliesEachChange() {
 
 	moved, err := s.W.Kernel.Actions.Get(t.Owner, "refunds.issue")
 	s.Require().NoError(err)
+	s.Require().Equal([]string{"action.defined", "action.changed"}, s.eventTypes(t.Owner, moved.Id), "the change is in the log as one made by hand is")
 	s.Require().NotEqual(refund.ConnectorAudience, moved.ConnectorAudience, "a new address draws a new audience")
 	s.Require().Equal(refund.CheckAudience, moved.CheckAudience, "the checker did not move")
 	after, err := s.W.Kernel.Mandates.List(t.Owner, false)
@@ -557,4 +558,133 @@ func (s *SetupSuite) Test_AKeptMandateHearsWhatTheFileDoesToIt() {
 	s.Require().Len(plan.Notes, 1, text)
 	s.Require().Contains(plan.Notes[0], "mandate AI-POLICY-1 §4 stays in force, and a grant of it would be refused as things will be: the condition names facts.amount_paid")
 	s.Require().Contains(text, "to know\n  mandate AI-POLICY-1 §4 stays in force")
+}
+
+// A tenant set up by hand in every way a file can say reads back as a file
+// that changes nothing in it: facts settings that are not the defaults,
+// departments, a builtin connector, and a condition with quotes and "!".
+func (s *SetupSuite) Test_ARichTenantIsDescribedAsItIs() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	_, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
+		Key: "refunds.issue", Description: "Refund: an order's \"paid\" amount", Risk: mandates.RiskMedium, MayExecute: true, Department: "billing",
+		Connector: actions.ConnectorWebhook, Url: "https://billing.example/hooks?x=1&y=2", WaitLimit: 36 * time.Hour, DeliverWithin: 10 * time.Minute,
+		Schema:      []byte(`{"type":"object","properties":{"order_id":{"type":"string","pattern":"^ORD-[0-9]+$"},"amount":{"type":"number","multipleOf":0.50},"note":{"type":"string"}}}`),
+		Fields:      []actions.Field{{Path: "order_id", Label: "Order: id", Link: "https://shop.example/orders/{value}"}, {Path: "amount", Label: "Amount, as claimed"}},
+		FactsSchema: []byte(`{"type":"object","properties":{"amount_paid":{"type":"number"},"order_id":{"type":"string"}}}`),
+		CheckUrl:    "https://billing.example/check", FactKeys: []string{checkerKey},
+		FactPairs:     []mandates.Pair{{Claim: "amount", Fact: "amount_paid"}},
+		FactsValidFor: 30 * time.Minute, CheckWithin: 45 * time.Second, FactsOnly: true, ClaimFields: []string{"note"}, FactsFromRecord: true,
+	})
+	s.Require().NoError(err)
+	_, err = s.W.Kernel.Actions.Define(t.Owner, actions.Input{Key: "test.low", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorBuiltin})
+	s.Require().NoError(err)
+	_, err = s.W.Kernel.Actions.Define(t.Owner, actions.Input{Key: "tickets.note", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorNone,
+		Schema: []byte(`{"type":"object","properties":{"kind":{"type":"string"},"text":{"type":"string"}}}`)})
+	s.Require().NoError(err)
+	sales, err := s.W.Kernel.Agents.CreateWith(t.Owner, agents.NewAgent{Name: "sales: bot #1", Department: "sales & support", Mode: agents.ModeDryRun, OnlyProposes: true})
+	s.Require().NoError(err)
+	for _, in := range []mandates.Input{
+		{AgentId: &sales.Id, Actions: []string{"tickets.note"}, MaxRisk: mandates.RiskLow, BudgetCount: 7, PolicyRef: `P: "notes" #1`, Days: 20, Department: "sales",
+			Condition: `!(payload.kind in ["a", "b: c"]) && payload.text != "x # y"`},
+		{Actions: []string{"refunds.*", "test.low"}, MaxRisk: mandates.RiskMedium, BudgetCount: 3, PolicyRef: "P-2", Days: 366, Condition: `facts.amount_paid <= 50 || action == "test.low"`},
+	} {
+		_, _, err := s.W.Kernel.GrantChecked(t.Owner, in, true)
+		s.Require().NoError(err)
+	}
+
+	described, unnamed, err := setup.Describe(t.System, s.W.Kernel)
+	s.Require().NoError(err)
+	s.Require().Empty(unnamed)
+	written, err := described.Marshal()
+	s.Require().NoError(err)
+	file, err := setup.Parse(written)
+	s.Require().NoError(err, string(written))
+	plan := s.plan(t, file, setup.Options{Prune: true})
+	s.Require().Empty(plan.Problems, string(written))
+	s.Require().Empty(plan.Changes, "%s\n%s", plan.Text(), written)
+	s.Require().Empty(plan.Left)
+	for _, want := range []string{"valid_for: 30m", "check_within: 45s", "only: true", "from_record: true", "claim_fields:", "connector: builtin", "department: billing", "only_proposes: true"} {
+		s.Require().Contains(string(written), want)
+	}
+}
+
+// Two mandates with the very same terms may be in force, granted by hand. A
+// file cannot say both, so the tenant is described with one, the other is
+// named apart, and applying the file revokes it. And an agent of the file
+// whose name a revoked agent had is said to be a new one.
+func (s *SetupSuite) Test_TwoMandatesAlikeAndARevokedAgentsName() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	_, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{Key: "tickets.note", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorNone})
+	s.Require().NoError(err)
+	twice := mandates.Input{AgentId: &t.AgentId, Actions: []string{"tickets.note"}, MaxRisk: mandates.RiskLow, BudgetCount: 5, PolicyRef: "P-1", Days: 30}
+	for range 2 {
+		_, err := s.W.Kernel.Mandates.Grant(t.Owner, twice)
+		s.Require().NoError(err)
+	}
+	described, unnamed, err := setup.Describe(t.System, s.W.Kernel)
+	s.Require().NoError(err)
+	s.Require().Len(described.Mandates, 1)
+	s.Require().Len(unnamed, 1)
+	s.Require().Contains(unnamed[0], "Bot may have tickets.note carried out without a person, up to low risk, 5 a month")
+	written, err := described.Marshal()
+	s.Require().NoError(err)
+	file, err := setup.Parse(written)
+	s.Require().NoError(err, "the file a tenant is described as is one the plan reads: %s", written)
+	plan := s.plan(t, file, setup.Options{})
+	s.Require().Len(plan.Changes, 1, plan.Text())
+	s.Require().Equal(setup.Remove, plan.Changes[0].Op)
+	s.apply(t, file, setup.Options{})
+	held, err := s.W.Kernel.Mandates.List(t.Owner, false)
+	s.Require().NoError(err)
+	s.Require().Len(held, 1, "one of the two is kept")
+
+	gone, err := s.W.Kernel.Agents.Create(t.Owner, "old-bot", "", agents.ModeDryRun)
+	s.Require().NoError(err)
+	s.Require().NoError(s.W.Kernel.Agents.Revoke(t.Owner, gone.Id))
+	again := s.plan(t, s.parse("version: 1\nagents:\n  - {name: old-bot, mode: dry_run}\nmandates:\n"+string(written[strings.Index(string(written), "mandates:")+len("mandates:\n"):])), setup.Options{})
+	s.Require().Empty(again.Problems)
+	s.Require().Contains(again.Text(), "  + old-bot\n      registered, in dry run. It gets no token here: pgmandate agent token issues one\n      An agent of that name was revoked before: this is a new one, with a new id and none of its mandates\n")
+}
+
+// One apply of a tenant at a time: a second is refused while the first
+// holds it, so two cannot each grant the same mandate. Another tenant is
+// not held.
+func (s *SetupSuite) Test_OneApplyOfATenantAtATime() {
+	ctx := context.Background()
+	t := s.W.NewTenant(s.T(), "Acme")
+	other := s.W.NewTenant(s.T(), "Other")
+	// held is how many sessions hold the tenant's lock, as the database
+	// itself lists them.
+	held := func() int {
+		var n int
+		s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted
+			AND ((classid::bigint << 32) | objid::bigint) = hashtextextended('pgmandate.apply:' || $1::text, 0)`, t.Id).Scan(&n))
+		return n
+	}
+	release, err := setup.Lock(ctx, s.W.Kernel, t.Id)
+	s.Require().NoError(err)
+	s.Require().Equal(1, held())
+	_, err = setup.Lock(ctx, s.W.Kernel, t.Id)
+	s.Require().ErrorIs(err, setup.ErrBusy)
+	elsewhere, err := setup.Lock(ctx, s.W.Kernel, other.Id)
+	s.Require().NoError(err, "another tenant is not held")
+	elsewhere(ctx)
+	release(ctx)
+	s.Require().Zero(held())
+	again, err := setup.Lock(ctx, s.W.Kernel, t.Id)
+	s.Require().NoError(err, "given back")
+
+	// When giving it back fails, as with a context that has ended, the
+	// connection is closed and not handed back holding the lock: no session
+	// holds it, and the next apply is not refused.
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	again(ended)
+	s.Require().Eventually(func() bool { return held() == 0 }, 5*time.Second, 50*time.Millisecond, "a session still holds the tenant's lock")
+	for range 20 {
+		// Whichever connection the pool hands out.
+		next, err := setup.Lock(ctx, s.W.Kernel, t.Id)
+		s.Require().NoError(err)
+		next(ctx)
+	}
 }

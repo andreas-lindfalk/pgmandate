@@ -48,6 +48,10 @@ type Change struct {
 	Name string
 	// Lines say what changes and what that means.
 	Lines []string
+	// Counts say how much a mandate that goes has been used: true when the
+	// plan was made, and moving with every execution since. They are shown,
+	// and are not part of what an answer was given to.
+	Counts []string
 	// parts are what it does, each at its step: a changed mandate is a
 	// revoke early and a grant late.
 	parts []part
@@ -185,7 +189,7 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 			}
 			plan.Changes = append(plan.Changes, Change{
 				Kind: KindAgent, Op: Add, Name: a.Name,
-				Lines: []string{"registered, " + modeText(a.Mode, a.OnlyProposes) + ". It gets no token here: pgmandate agent token issues one"},
+				Lines: registered(a, have.revoked[a.Name]),
 				parts: one(stepAgent, func(ctx context.Context, r *run) ([]string, error) {
 					created, err := r.k.Agents.CreateWith(ctx, agents.NewAgent{Name: a.Name, Department: a.Department, Mode: a.Mode, OnlyProposes: a.OnlyProposes})
 					if err != nil {
@@ -356,27 +360,14 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 				}
 				in.AgentId = &id
 			}
-			granted, _, err := r.k.GrantChecked(ctx, in, w.file.Anyway)
-			if err != nil || DateOf(granted.ValidUntil) == w.terms.Until {
-				return nil, err
-			}
-			// Midnight passed between reading the time and the grant: it
-			// would hold a day past the file's date. Taken back, and
-			// granted for the days that are left now.
-			if err := r.k.Mandates.Revoke(ctx, granted.Id); err != nil {
-				return nil, err
-			}
-			if now, err = r.clock(ctx); err != nil {
-				return nil, err
-			}
-			if in.Days = daysUntil(w.terms.Until, now); in.Days < 1 {
-				return nil, fault.New(fault.FailedPrecondition, fmt.Sprintf("until %s is today: a mandate holds for at least a day", w.terms.Until))
-			}
-			granted, _, err = r.k.GrantChecked(ctx, in, w.file.Anyway)
-			if err == nil && DateOf(granted.ValidUntil) != w.terms.Until {
-				err = fault.New(fault.FailedPrecondition, fmt.Sprintf("granted until %s, not the file's %s", DateOf(granted.ValidUntil), w.terms.Until))
-			}
-			return nil, err
+			return nil, grantUntil(w.terms.Until, in.Days,
+				func() (time.Time, error) { return r.clock(ctx) },
+				func(days int) (uuid.UUID, time.Time, error) {
+					in.Days = days
+					granted, _, err := r.k.GrantChecked(ctx, in, w.file.Anyway)
+					return granted.Id, granted.ValidUntil, err
+				},
+				func(id uuid.UUID) error { return r.k.Mandates.Revoke(ctx, id) })
 		}}
 		// A changed mandate: the same agent and policy reference, one on
 		// each side. The old one is revoked first and the new one granted
@@ -398,7 +389,8 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 			change.Op = Alter
 			change.Lines = append(held.terms.diff(w.terms),
 				"A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person",
-				fmt.Sprintf("The old one has allowed %d of %d this month; the new one's budget counts from zero", held.spent, held.terms.Budget))
+				"The new one's budget counts from zero this month")
+			change.Counts = []string{fmt.Sprintf("The old one has allowed %d of %d this month", held.spent, held.terms.Budget)}
 			change.parts = []part{{step: stepRevoke, do: func(ctx context.Context, r *run) ([]string, error) {
 				return nil, r.k.Mandates.Revoke(ctx, held.id)
 			}}, grant}
@@ -411,7 +403,8 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 	for _, h := range left {
 		plan.Changes = append(plan.Changes, Change{
 			Kind: KindMandate, Op: Remove, Name: h.terms.Policy,
-			Lines: []string{"in force, not in the file: revoked. " + h.terms.sentence(), fmt.Sprintf("It has allowed %d of %d this month", h.spent, h.terms.Budget)},
+			Lines:  []string{"in force, not in the file: revoked. " + capital(h.terms.sentence())},
+			Counts: []string{fmt.Sprintf("It has allowed %d of %d this month", h.spent, h.terms.Budget)},
 			parts: one(stepRevoke, func(ctx context.Context, r *run) ([]string, error) {
 				return nil, r.k.Mandates.Revoke(ctx, h.id)
 			}),
@@ -464,6 +457,8 @@ type state struct {
 	actions map[string]actions.Action
 	// agents by name, revoked ones left out; a name may have several.
 	agents map[string][]agents.Agent
+	// revoked are the names of agents that are revoked.
+	revoked map[string]bool
 	// mandates in force.
 	mandates []heldMandate
 }
@@ -480,7 +475,7 @@ type heldMandate struct {
 }
 
 func read(ctx context.Context, k *pgmandate.Kernel) (state, error) {
-	s := state{actions: map[string]actions.Action{}, agents: map[string][]agents.Agent{}}
+	s := state{actions: map[string]actions.Action{}, agents: map[string][]agents.Agent{}, revoked: map[string]bool{}}
 	defined, err := k.Actions.List(ctx, false)
 	if err != nil {
 		return s, err
@@ -497,6 +492,8 @@ func read(ctx context.Context, k *pgmandate.Kernel) (state, error) {
 		byId[a.Id] = a
 		if a.RevokedAt == nil {
 			s.agents[a.Name] = append(s.agents[a.Name], a)
+		} else {
+			s.revoked[a.Name] = true
 		}
 	}
 	held, err := k.Mandates.List(ctx, false)
@@ -652,6 +649,42 @@ func (w wantedMandate) input(have state, inFile map[string]Agent, now time.Time)
 	return in, &agent, ""
 }
 
+// grantUntil grants for the days given and checks the mandate ends on the
+// file's date. If midnight passed between reading the time and the grant,
+// it would hold a day longer: it is then taken back, and granted once more
+// for the days that are left by the clock now.
+func grantUntil(until Date, days int, clock func() (time.Time, error), grant func(days int) (uuid.UUID, time.Time, error), revoke func(uuid.UUID) error) error {
+	id, ends, err := grant(days)
+	if err != nil || DateOf(ends) == until {
+		return err
+	}
+	if err := revoke(id); err != nil {
+		return err
+	}
+	now, err := clock()
+	if err != nil {
+		return err
+	}
+	if days = daysUntil(until, now); days < 1 {
+		return fault.New(fault.FailedPrecondition, fmt.Sprintf("until %s is today: a mandate holds for at least a day", until))
+	}
+	if _, ends, err = grant(days); err != nil {
+		return err
+	}
+	if DateOf(ends) != until {
+		return fault.New(fault.FailedPrecondition, fmt.Sprintf("granted until %s, not the file's %s", DateOf(ends), until))
+	}
+	return nil
+}
+
+// capital is a sentence with its first letter in upper case.
+func capital(sentence string) string {
+	if sentence == "" {
+		return sentence
+	}
+	return strings.ToUpper(sentence[:1]) + sentence[1:]
+}
+
 // daysUntil is how many days a grant made at now holds to end on the date.
 func daysUntil(until Date, now time.Time) int {
 	return int(until.Time().Sub(DateOf(now).Time()).Hours() / 24)
@@ -790,6 +823,15 @@ func audienceNotes(before, after actions.Action) []string {
 	return notes
 }
 
+// registered says what registering an agent of the file does.
+func registered(a Agent, revokedBefore bool) []string {
+	lines := []string{"registered, " + modeText(a.Mode, a.OnlyProposes) + ". It gets no token here: pgmandate agent token issues one"}
+	if revokedBefore {
+		lines = append(lines, "An agent of that name was revoked before: this is a new one, with a new id and none of its mandates")
+	}
+	return lines
+}
+
 func modeText(mode string, onlyProposes bool) string {
 	switch {
 	case mode == agents.ModeLive:
@@ -913,7 +955,14 @@ func countFunc[T any](list []T, match func(T) bool) int {
 }
 
 // Text is the plan as a person reads it before applying.
-func (p Plan) Text() string {
+func (p Plan) Text() string { return p.text(true) }
+
+// Same says whether two plans would do the same: what an answer given to
+// one is an answer to. How much a mandate has been used is left out of it,
+// since that moves with every execution while a question stands.
+func (p Plan) Same(o Plan) bool { return p.text(false) == o.text(false) }
+
+func (p Plan) text(counts bool) string {
 	var b strings.Builder
 	for _, kind := range []string{KindAction, KindAgent, KindMandate} {
 		first := true
@@ -928,6 +977,11 @@ func (p Plan) Text() string {
 			fmt.Fprintf(&b, "  %s %s\n", c.Op, c.Name)
 			for _, line := range c.Lines {
 				fmt.Fprintf(&b, "      %s\n", line)
+			}
+			if counts {
+				for _, line := range c.Counts {
+					fmt.Fprintf(&b, "      %s\n", line)
+				}
 			}
 		}
 	}

@@ -170,6 +170,9 @@ mandates:
 - **A key the file's version does not know is an error,** never ignored: a misspelt `condition` must not grant a mandate without one.
 - **It is not all or nothing.** Each call is its own transaction, as by hand. They are made in an order that holds if one fails: every mandate that goes or changes is revoked first, an agent leaving live mode leaves and a lowered limit is lowered next, then actions change, then agents go live and limits are raised, and every mandate that comes or changed is granted last. So whatever runs without a person in between is allowed by the tenant as it was or by the file, never by a mix of the two. A changed mandate's actions wait for a person between its revoke and its grant. The plan run again shows what is left, and apply goes on from there.
 - **Inside an entry, a key with nothing after it is an error,** not a key left out: `agent:` with its value commented away would otherwise mean every agent.
+- **A condition that starts with `!` goes in quotes:** `condition: '!payload.flagged'`. Unquoted, YAML reads it as a tag with nothing after it, and the file is refused. True and false are written so (not `yes` or `on`), and whole numbers in plain digits.
+- **A schema file is beside the setup file or below it.** One named with `..`, from the root, or through a link that leads out is refused: a schema is shown to everyone in the tenant and to its agents.
+- **One apply of a tenant at a time.** A second one started meanwhile is refused; run it again when the first is done.
 - **What is applied is what was shown.** If the tenant changes while the question stands, apply shows the plan as it is now and does nothing.
 - **For a pipeline:** `apply -yes` skips the question, and `plan -fail-on-changes` exits with 2 when the tenant is not as the file says, such as after a change made by hand.
 - **Not in the file:** people and sign-in, the notification address, and tokens.

@@ -47,7 +47,7 @@ agents:
 mandates:
   - agent: billing-bot                # left out: every agent of the tenant
     actions: [refunds.issue]
-    max_risk: low
+    max_risk: low                     # left out, it is low: the least
     budget: 200                       # executions a month
     condition: facts.amount_paid <= 50
     policy: AI-POLICY-2026-01 §4
@@ -57,7 +57,8 @@ mandates:
 - **It holds no secret.** No agent token, no notification address, no key but public ones. It can be kept in a repository and read in a pull request.
 - **It names the tenant nowhere.** The tenant is given on the command line, so one file can set up a test tenant and the real one.
 - **`version: 1` is required,** and a key the version does not know is an error, never ignored: a misspelt `condition` must not grant a mandate without one.
-- **An agent's `mode` and an action's `risk` are always said.** Nothing that decides whether something runs is left to a default.
+- **An agent's `mode` and an action's `risk` are always said.** Nothing that widens what runs is left to a default. The one default that decides anything is a mandate's `max_risk`, which is `low`, the least, when left out; the quickstart's file writes it.
+- **A schema file is read only from the setup file's own folder and below,** symbolic links included. A schema is stored, and shown to everyone in the tenant and to its agents: a file from anywhere else, such as a pipeline's secret, must not be read into one.
 - **A mandate holds until a date,** not for a number of days: a file read a month later still says the same thing.
 
 **2. `pgmandate plan -tenant ID -f setup.yaml`** reads the tenant, compares, and prints what applying would change, in words. It changes nothing and needs no `-as`.
@@ -113,9 +114,21 @@ Until the last step, the mandates in force are only those the tenant and the fil
 
 **A grant counts its days when it is granted,** from the database's time then, not the plan's: a question left open past midnight still ends on the date the file says. Should midnight pass between reading the time and the grant itself, the mandate is taken back and granted again for the days that are left.
 
-**What is applied is what was shown.** After the answer, the plan is built again; if the tenant changed while the question stood, the new plan is shown and nothing is applied.
+**What is applied is what was shown.** After the answer, the plan is built again; if the tenant changed while the question stood, the new plan is shown and nothing is applied. How much a mandate has been used is shown in the plan and left out of that comparison: it moves with every execution.
 
-**What the file must say for itself.** Inside an entry, a key that is there with nothing after it is an error, not a key left out: `agent:` with its value commented away would otherwise be every agent, and `condition:` no condition. A budget, a limit and the version are whole numbers, and a fraction is refused, not cut. In a schema, YAML's merge key is refused, since it would be stored as a property of that name. An agent is checked in the plan as registering it would check it, limits included.
+**One apply of a tenant at a time.** An apply takes a lock of the tenant, in the database, from the plan it applies to its last call; a second apply is refused while it is held, not queued. Two pipelines applying one file, as after two merges in a row, would otherwise each read a mandate as not granted yet and grant it twice.
+
+**Two mandates alike.** Granted by hand, two mandates may be in force with the very same terms. A file cannot say both, so `setup` writes one and names the other in a comment; applying the file keeps one and revokes the other.
+
+**What the file must say for itself.** YAML reads several things as other than what a person wrote, and each is refused where it would change what a mandate allows:
+
+- **A key that is there with nothing after it** is an error, not a key left out: `agent:` with its value commented away would otherwise be every agent, and `condition:` no condition.
+- **A value that starts with `!`** is a tag to YAML, with nothing after it: `condition: !payload.flagged`, CEL's "not", would be a mandate with no condition. It is refused with the line, and written in quotes.
+- **True and false are written so.** YAML also reads `yes`, `on` and `y` as true, and `anyway`, `without_a_person` and the facts switches each widen what may run.
+- **Whole numbers are in plain digits:** a fraction is refused, not cut, and so are `0x10` and `1_000`.
+- **A merge key (`<<`) is refused,** in a schema and outside it: its terms would come from an anchor out of view.
+
+An agent is checked in the plan as registering it would check it, limits included.
 
 **A mandate that stays as it is still hears from the plan.** The grant's checks are asked of every mandate in the file, over the setup as it will be. For one that would be granted, a problem stops the apply. For one already in force, it is said under *to know*: an action the same file changes may leave it allowing nothing.
 

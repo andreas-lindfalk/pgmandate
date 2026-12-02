@@ -98,7 +98,8 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                                      prints the plan, asks once, and makes the changes as that owner, each
                                      as it is made by hand. Mandates are exact: one in force that the file
                                      does not have is revoked. Actions and agents the file does not have
-                                     are left, unless -prune. No token is issued: see agent token.
+                                     are left, unless -prune. No token is issued: see agent token. One
+                                     apply of a tenant runs at a time.
 
   pgmandate tenant create -name NAME -owner EMAIL -owner-name NAME
   pgmandate people -tenant ID

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
@@ -113,7 +114,23 @@ func TestAFileIsReadStrictly(t *testing.T) {
 		// below.
 		"version: 1\nmandates: [{actions: [a.b, a.b], budget: 1, policy: P, until: 2027-03-01}]\n": "names an action twice",
 		// YAML's merge key in a schema would be stored as a property "<<".
-		"version: 1\nactions:\n  - key: a.b\n    risk: low\n    schema:\n      properties:\n        amount: &money {type: integer, maximum: 50}\n        tip: {<<: *money}\n": "a merge key (<<) is not read in a schema",
+		"version: 1\nactions:\n  - key: a.b\n    risk: low\n    schema:\n      properties:\n        amount: &money {type: integer, maximum: 50}\n        tip: {<<: *money}\n": "a merge key (<<) is not read",
+		// A value that starts with "!" is a tag to YAML, with nothing after
+		// it: CEL's "not" would be a mandate with no condition, and an agent
+		// so named a mandate for every agent.
+		mandate + "    condition: !payload.flagged\n":                                               "condition starts with !, which YAML reads as a tag and not as text: put the value in quotes",
+		mandate + "    agent: !billing-bot\n":                                                       "agent starts with !, which YAML reads as a tag",
+		mandate + "    department: !!str D\n    condition: !x y\n":                                  "condition starts with !",
+		"version: 1\nactions:\n  - key: a.b\n    risk: low\n    schema:\n      description: !x\n":   "description starts with !",
+		"version: 1\nactions:\n  - key: a.b\n    risk: low\n    schema:\n      pattern: !foo bar\n": "pattern starts with !",
+		// A merge key brings terms in from an anchor out of view.
+		"version: 1\nmandates:\n  - &m {actions: [a.b], policy: P, until: 2027-03-01, budget: 5}\n  - <<: *m\n    budget: 6\n": "a merge key (<<) is not read: write the keys out",
+		// True or false, written so: yes and on widen what may run.
+		mandate + "    anyway: yes\n":                                                                                  "anyway is true or false, and this says yes",
+		"version: 1\nactions: [{key: a.b, risk: low, without_a_person: on}]\n":                                         "without_a_person is true or false, and this says on",
+		"version: 1\nactions: [{key: a.b, risk: low, without_a_person: y}]\n":                                          "without_a_person is true or false",
+		"version: 1\nagents: [{name: bot, mode: dry_run, only_proposes: Yes}]\n":                                       "only_proposes is true or false",
+		"version: 1\nactions: [{key: a.b, risk: low, facts: {schema: {type: object}, only: on, from_record: True}}]\n": "is true or false",
 		// The same mandate twice would allow twice its budget.
 		mandate + "  - actions: [a.b]\n    policy: P\n    budget: 1\n    until: 2027-03-01\n": "mandates 1 and 2 (P) say the same",
 		// A name is the same with space around it.
@@ -197,6 +214,11 @@ func TestASchemaIsReadFromBesideTheFile(t *testing.T) {
 	write("{key: a.b, risk: low, schema_file: schemas/ok.json}")
 	_, err = Read(path)
 	require.NoError(t, err, "a folder below is fine")
+	// A tag in a schema file is refused as in the file itself.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "schemas", "tagged.yaml"), []byte("type: object\ndescription: !x\n"), 0o600))
+	write("{key: a.b, risk: low, schema_file: schemas/tagged.yaml}")
+	_, err = Read(path)
+	require.ErrorContains(t, err, "description starts with !")
 	_, err = Read(filepath.Join(dir, "none.yaml"))
 	require.ErrorContains(t, err, "the setup file")
 }
@@ -288,4 +310,69 @@ func TestSchemasAreComparedWithEveryDigit(t *testing.T) {
 	}
 	require.False(t, sameJson([]byte(`{"a": 1}`), nil))
 	require.True(t, sameJson(nil, nil))
+}
+
+// A quoted "!" is text, and a condition that starts with CEL's "not" is
+// written so.
+func TestANotIsWrittenInQuotes(t *testing.T) {
+	file, err := Parse([]byte("version: 1\nmandates:\n  - actions: [a.b]\n    budget: 1\n    policy: P\n    until: 2027-03-01\n    condition: '!payload.flagged'\n    agent: \"!bot\"\n"))
+	require.NoError(t, err)
+	require.Equal(t, "!payload.flagged", file.Mandates[0].Condition)
+	require.Equal(t, "!bot", file.Mandates[0].Agent)
+	// Written out, it is quoted again, and reads back the same.
+	out, err := file.Marshal()
+	require.NoError(t, err)
+	back, err := Parse(out)
+	require.NoError(t, err, string(out))
+	require.Equal(t, file, back)
+}
+
+// What an answer is given to is what a plan would do, not how much a
+// mandate has been used meanwhile: that moves with every execution while a
+// question stands.
+func TestAPlanIsTheSameWhateverTheCountsSay(t *testing.T) {
+	plan := Plan{Changes: []Change{{Kind: KindMandate, Op: Remove, Name: "P", Lines: []string{"in force, not in the file: revoked"}, Counts: []string{"It has allowed 3 of 10 this month"}}}}
+	later := Plan{Changes: []Change{{Kind: KindMandate, Op: Remove, Name: "P", Lines: []string{"in force, not in the file: revoked"}, Counts: []string{"It has allowed 4 of 10 this month"}}}}
+	require.True(t, plan.Same(later))
+	require.NotEqual(t, plan.Text(), later.Text(), "the count is shown")
+	require.Contains(t, plan.Text(), "It has allowed 3 of 10 this month")
+	other := Plan{Changes: []Change{{Kind: KindMandate, Op: Remove, Name: "Q", Lines: []string{"in force, not in the file: revoked"}}}}
+	require.False(t, plan.Same(other))
+	require.False(t, plan.Same(Plan{}))
+}
+
+// A grant made as midnight passes would end a day past the file's date: it
+// is taken back, and granted once more for the days that are left.
+func TestAGrantAcrossMidnightIsTakenBackAndMadeAgain(t *testing.T) {
+	until := Date{2027, 1, 1}
+	before := time.Date(2026, 12, 2, 23, 59, 59, 0, time.UTC)
+	after := time.Date(2026, 12, 3, 0, 0, 1, 0, time.UTC)
+	var granted []int
+	var revoked []uuid.UUID
+	// The first grant lands after midnight though its days were counted
+	// before; the second is counted and lands after.
+	at := []time.Time{after, after}
+	grant := func(days int) (uuid.UUID, time.Time, error) {
+		granted = append(granted, days)
+		return uuid.New(), at[len(granted)-1].Add(time.Duration(days) * 24 * time.Hour), nil
+	}
+	revoke := func(id uuid.UUID) error {
+		revoked = append(revoked, id)
+		return nil
+	}
+	require.NoError(t, grantUntil(until, daysUntil(until, before), func() (time.Time, error) { return after, nil }, grant, revoke))
+	require.Equal(t, []int{30, 29}, granted, "a day fewer the second time")
+	require.Len(t, revoked, 1, "the one that would have held a day too long is taken back")
+
+	// Within one day there is nothing to take back.
+	granted, revoked, at = nil, nil, []time.Time{before}
+	require.NoError(t, grantUntil(until, daysUntil(until, before), func() (time.Time, error) { return before, nil }, grant, revoke))
+	require.Equal(t, []int{30}, granted)
+	require.Empty(t, revoked)
+
+	// On the file's last day there is no day left to grant for.
+	granted, revoked, at = nil, nil, []time.Time{time.Date(2027, 1, 1, 0, 0, 1, 0, time.UTC)}
+	err := grantUntil(until, 1, func() (time.Time, error) { return time.Date(2027, 1, 1, 0, 0, 2, 0, time.UTC), nil }, grant, revoke)
+	require.ErrorContains(t, err, "is today")
+	require.Len(t, revoked, 1, "nothing is left in force past the date")
 }

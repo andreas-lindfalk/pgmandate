@@ -147,7 +147,7 @@ mandates:
 	write("300")
 	got, err = do("apply", "-tenant", tenant, "-as", "o@test.example", "-f", file, "-yes")
 	require.NoError(t, err)
-	require.Contains(t, got, "  ~ AI-POLICY-1 §4\n      budget 200 → 300 a month\n      A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person\n      The old one has allowed 0 of 200 this month; the new one's budget counts from zero\n")
+	require.Contains(t, got, "  ~ AI-POLICY-1 §4\n      budget 200 → 300 a month\n      A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person\n      The new one's budget counts from zero this month\n      The old one has allowed 0 of 200 this month\n")
 	require.Contains(t, got, "Applied: 1 change.\n")
 	mandates, err := do("mandates", "-tenant", tenant)
 	require.NoError(t, err)

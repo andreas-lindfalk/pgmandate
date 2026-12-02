@@ -54,6 +54,7 @@ mandates:
   # Mandate: remove the "# " from the lines below; if the date has passed, set one within a year.
   # - agent: helpdesk-bot
   #   actions: [tickets.*]
+  #   max_risk: low                   # the least, and what it is when left out
   #   budget: 10                      # executions a month
   #   policy: AI-POLICY-2026-01 §4
   #   until: 2027-11-30
@@ -61,6 +62,7 @@ mandates:
   # Facts: remove the "# " from the lines below, with the action above.
   # - agent: helpdesk-bot
   #   actions: [refunds.issue]
+  #   max_risk: low
   #   budget: 10
   #   condition: facts.amount_paid <= 50
   #   policy: AI-POLICY-2026-01 §5

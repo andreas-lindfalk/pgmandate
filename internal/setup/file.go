@@ -326,6 +326,9 @@ func Parse(raw []byte) (File, error) {
 	if err := yaml.Unmarshal(raw, &tree); err != nil {
 		return File{}, fmt.Errorf("not a setup file: %s", strings.TrimPrefix(err.Error(), "yaml: "))
 	}
+	if err := tagged(&tree, ""); err != nil {
+		return File{}, err
+	}
 	if err := strict(&tree, 0); err != nil {
 		return File{}, err
 	}
@@ -364,6 +367,12 @@ func schemaFrom(dir, key, what string, inPlace Schema, file string) (Schema, err
 	if err != nil {
 		return Schema{}, fmt.Errorf("action %s: its %s: %w", key, what, err)
 	}
+	var tree yaml.Node
+	if err := yaml.Unmarshal(raw, &tree); err == nil {
+		if err := tagged(&tree, ""); err != nil {
+			return Schema{}, fmt.Errorf("action %s: its %s in %s: %w", key, what, file, err)
+		}
+	}
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	var schema Schema
 	if err := decoder.Decode(&schema); err != nil {
@@ -389,6 +398,50 @@ var leftOut = map[string]string{
 	"condition": " (left out, the mandate has no condition)",
 }
 
+// truths are the keys that are true or false, and written so: YAML also
+// reads yes, on and y as true, and each of these widens what may run.
+var truths = map[string]bool{"anyway": true, "without_a_person": true, "only_proposes": true, "only": true, "from_record": true}
+
+// tagged finds what YAML reads as a tag or a merge, anywhere in the file,
+// schemas included. A plain value that starts with "!" is a tag with
+// nothing after it: `condition: !payload.flagged`, CEL's "not", would be a
+// mandate with no condition, and `agent: !bot` one for every agent. A
+// merge key brings terms in from an anchor out of view.
+func tagged(node *yaml.Node, key string) error {
+	if tag := node.Tag; strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!") {
+		return fmt.Errorf("line %d: %s starts with !, which YAML reads as a tag and not as text: put the value in quotes", node.Line, orKey(key))
+	}
+	switch node.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			name := node.Content[i]
+			if name.ShortTag() == "!!merge" {
+				return fmt.Errorf("line %d: a merge key (<<) is not read: write the keys out, so that what an entry says is all in view", name.Line)
+			}
+			if err := tagged(name, key); err != nil {
+				return err
+			}
+			if err := tagged(node.Content[i+1], name.Value); err != nil {
+				return err
+			}
+		}
+	default:
+		for _, inner := range node.Content {
+			if err := tagged(inner, key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func orKey(key string) string {
+	if key == "" {
+		return "a value"
+	}
+	return key
+}
+
 // strict finds what a struct would read as something other than what is
 // written, outside a schema: a key inside an entry that is there with
 // nothing after it ("agent:" with its value commented out would otherwise
@@ -405,7 +458,8 @@ func strict(node *yaml.Node, depth int) error {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			key, value := node.Content[i], node.Content[i+1]
-			nothing := value.Kind == yaml.ScalarNode && (value.ShortTag() == "!!null" || (value.ShortTag() == "!!str" && strings.TrimSpace(value.Value) == ""))
+			// Whatever YAML takes it for: a value with no text is nothing.
+			nothing := value.Kind == yaml.ScalarNode && (value.ShortTag() == "!!null" || strings.TrimSpace(value.Value) == "")
 			// A list of the file that is there and empty asks for nothing.
 			if nothing && depth > 0 {
 				return fmt.Errorf("line %d: %s is there with nothing after it: give it a value, or leave the line out%s", key.Line, key.Value, leftOut[key.Value])
@@ -419,6 +473,9 @@ func strict(node *yaml.Node, depth int) error {
 			// numbers, and a budget should not need working out.
 			if integerKeys[key.Value] && value.Kind == yaml.ScalarNode && !digits.MatchString(value.Value) {
 				return fmt.Errorf("line %d: %s is a whole number in plain digits, and this says %s", key.Line, key.Value, value.Value)
+			}
+			if truths[key.Value] && value.Kind == yaml.ScalarNode && value.Value != "true" && value.Value != "false" {
+				return fmt.Errorf("line %d: %s is true or false, and this says %s", key.Line, key.Value, value.Value)
 			}
 			if err := strict(value, depth+1); err != nil {
 				return err
