@@ -30,15 +30,43 @@ message Event {
   string run_id = 7;
   string payload_json = 8;
   google.protobuf.Timestamp created_at = 9;
+  // What the subject is called, as a person reads it: a proposal's title,
+  // an agent's or a person's name, a mandate's policy reference, an action's
+  // key. Empty when the subject is gone or has no name.
+  string subject_label = 10;
+  // What kind of thing the subject is: proposal, agent, mandate, action,
+  // person, token or tenant; empty when it is not known.
+  string subject_kind = 11;
 }
 
+// ListEventsRequest lists the log newest first, a page at a time, with
+// every filter given applied together. Before 0.3.0 it listed the events
+// about a subject oldest first, up to 1000; a client that wants a
+// proposal's history in order reads GetProposal's history, or reverses.
 message ListEventsRequest {
+  // Only events about this proposal, agent, mandate, action or person.
   string subject_id = 1;
   int32 limit = 2;
+  // The next page: only events before this sequence number (the last
+  // event of the page before). 0 for the newest.
+  int64 before_seq = 3;
+  // Only events of these types, such as proposal.approved.
+  repeated string types = 4;
+  // Only events by this kind of actor (person, agent or system), and, when
+  // actor_id is set, by this person or agent.
+  string actor_kind = 5;
+  string actor_id = 6;
+  // Only events from since, and before until. A time range is read from
+  // the newest event back to its start: there is no index on time.
+  google.protobuf.Timestamp since = 7;
+  google.protobuf.Timestamp until = 8;
 }
 
 message ListEventsResponse {
   repeated Event events = 1;
+  // Whether older events match the filters too: ask again with before_seq
+  // set to the last event's seq.
+  bool more = 2;
 }
 
 message VerifyChainRequest {}

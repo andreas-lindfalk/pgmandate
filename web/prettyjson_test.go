@@ -99,3 +99,60 @@ func TestPagesNeverRoundTripJSON(t *testing.T) {
 		require.False(t, lossy.Match(data), "%s formats JSON with JSON.stringify(JSON.parse(...)), which rounds numbers; use prettyJson", file)
 	}
 }
+
+// A row for an action with no fields reads the payload's own keys and
+// values, each as written: a number beyond a float64, a string with commas
+// and quotes, and a nested value keep their text, and a payload that is not
+// an object falls back to compact JSON in whatRuns.
+func TestTopLevelPairsKeepValuesAsWritten(t *testing.T) {
+	module, err := filepath.Abs("src/lib/json.ts")
+	require.NoError(t, err)
+	result := runJSONModule(t, `
+import { topLevelPairs } from `+strconv.Quote("file://"+filepath.ToSlash(module))+`;
+console.log(JSON.stringify({
+  pairs: topLevelPairs('{"amount": 9007199254740993, "note": "a, b: \\"c\\"", "nested": {"x": [1, 2]}, "ok": true, "none": null, "empty": {}}'),
+  scalar: topLevelPairs('42'),
+  list: topLevelPairs('[1, 2]'),
+  emptyObject: topLevelPairs('{}'),
+  invalid: topLevelPairs('{"a": 1'),
+}));
+`)
+	require.Equal(t, []any{"amount 9007199254740993", `note a, b: "c"`, `nested {"x":[1,2]}`, "ok true", "none null", "empty {}"}, result["pairs"])
+	require.Nil(t, result["scalar"])
+	require.Nil(t, result["list"])
+	require.Equal(t, []any{}, result["emptyObject"])
+	require.Nil(t, result["invalid"])
+}
+
+// The line that sets an agent's claim beside the system's fact prints each
+// value as written: a claim of 9007199254740993 and a fact of
+// 9007199254740992 differ on the page as they do in the data, and 1.10
+// stays 1.10. Through JSON.parse both would read ...992, and a real
+// disagreement would look like agreement.
+func TestTheClaimAndTheFactKeepEveryDigit(t *testing.T) {
+	module, err := filepath.Abs("src/lib/json.ts")
+	require.NoError(t, err)
+	result := runJSONModule(t, `
+import { rawValueAt } from `+strconv.Quote("file://"+filepath.ToSlash(module))+`;
+console.log(JSON.stringify({
+  claim: rawValueAt('{"amount_paid": 9007199254740993}', "amount_paid"),
+  fact: rawValueAt('{"amount_paid":9007199254740992, "x": 1}', "amount_paid"),
+  decimal: rawValueAt('{"rate": 1.10}', "rate"),
+  nested: rawValueAt('{"order": {"id": "o-1", "lines": [1, 2]}}', "order.id"),
+  object: rawValueAt('{"order": {"lines": [1, 2]}}', "order"),
+  missing: rawValueAt('{"a": 1}', "b") ?? "none",
+  throughList: rawValueAt('{"a": [{"b": 1}]}', "a.b") ?? "none",
+}));
+`)
+	require.Equal(t, "9007199254740993", result["claim"])
+	require.Equal(t, "9007199254740992", result["fact"])
+	require.Equal(t, "1.10", result["decimal"])
+	require.Equal(t, `"o-1"`, result["nested"])
+	require.Equal(t, `{"lines":[1,2]}`, result["object"])
+	require.Equal(t, "none", result["missing"])
+	require.Equal(t, "none", result["throughList"])
+
+	page, err := os.ReadFile("src/pages/InboxPage.tsx")
+	require.NoError(t, err)
+	require.NotContains(t, string(page), "JSON.stringify(", "the inbox prints JSON as written (lib/json.ts), never through JSON.stringify")
+}

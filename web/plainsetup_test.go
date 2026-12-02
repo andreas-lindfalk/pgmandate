@@ -21,7 +21,7 @@ func TestGrantAnywayIsForTheTermsChecked(t *testing.T) {
 	src := page(t, "MandatesPage.tsx")
 	require.Contains(t, src, "isGrantProblem(refusal) && grant.variables?.terms === terms")
 	require.Contains(t, src, "onClick={() => grant.mutate({ anyway: true, terms })}")
-	require.Contains(t, src, `toast.success("Mandate granted", response.notes.length ? { description: response.notes.join(" ") } : undefined);`, "what did not stop a grant is said with it")
+	require.Contains(t, src, `toast.success(replacing ? "Mandate changed" : "Mandate granted", response.notes.length ? { description: response.notes.join(" ") } : undefined);`, "what did not stop a grant is said with it")
 }
 
 // Registering an agent issues its token; a token that fails leaves the
@@ -36,10 +36,11 @@ func TestRegisteringIssuesTheToken(t *testing.T) {
 }
 
 // The action form asks whether it may run without a person beside the
-// risk; the check audience is shown when saved and on the card; and the
+// risk; the check audience is shown when saved and on the card, under its
+// technical details; and the
 // department, which limits nothing, is shown only where one was set.
 func TestTheActionFormSaysWhatMatters(t *testing.T) {
-	src := page(t, "AgentsPage.tsx")
+	src := page(t, "ActionsPage.tsx")
 	risk := strings.Index(src, `htmlFor="action-risk"`)
 	delegable := strings.Index(src, `htmlFor="action-delegable"`)
 	wait := strings.Index(src, `htmlFor="action-wait"`)
@@ -47,9 +48,9 @@ func TestTheActionFormSaysWhatMatters(t *testing.T) {
 	require.Contains(t, src, `label="Without a person?"`)
 	require.Contains(t, src, `<Snippet title="Check audience" text={receiverFor.checkAudience} />`)
 	require.Contains(t, src, "defined?.checkAudience && defined.checkAudience !== before?.checkAudience")
-	require.Contains(t, src, `title="The audience its checker answers"`)
+	require.Contains(t, src, `{action.checkAudience ? <Snippet title="Check audience" text={action.checkAudience} /> : null}`, "and on the card, under its technical details")
 	require.Contains(t, src, "{existing?.department ? (")
-	require.Contains(t, src, "<WithoutAPerson explained={explained} />", "each agent says what it may do without a person")
+	require.Contains(t, page(t, "AgentsPage.tsx"), "<WithoutAPerson explained={explained} isOwner={isOwner} />", "each agent says what it may do without a person")
 }
 
 // A check of facts that was refused or failed says so in a history; it
@@ -58,7 +59,7 @@ func TestARefusedCheckReadsAsOne(t *testing.T) {
 	data, err := os.ReadFile("src/lib/format.ts")
 	require.NoError(t, err)
 	src := string(data)
-	require.Contains(t, src, `if (p.outcome === "refused") return "Facts check refused by the source";`)
+	require.Contains(t, src, `if (p.outcome === "refused") return "Check refused";`, "named as the overview names it")
 	require.Contains(t, src, "if (p.outcome === \"failed\") return `Facts check failed")
 	for _, name := range []string{"EvidencePage.tsx", "InboxPage.tsx"} {
 		require.Contains(t, page(t, name), "eventText(", name)

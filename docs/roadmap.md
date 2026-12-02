@@ -59,6 +59,7 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 
 The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
 
+- **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)), a stand-in checker on the command line, and setup from a file (`apply -f` with `plan`); then limits per key ([decisions.md](decisions.md)).
 - **Facts a system attests,** with as-of times for replays: item 4. Steps 1 and 2 are built ([design-facts.md](design-facts.md#building-it-in-steps)): the check, the facts and the pairs, and conditions that read the facts. Steps 3 to 5 wait for a user.
 - **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3.
 - **Tests a mandate carries:** with the try, item 3. Small, and useful from the first grant, before there is any history to try against.

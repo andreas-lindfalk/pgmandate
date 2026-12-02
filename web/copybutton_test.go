@@ -23,7 +23,7 @@ func TestTheCopyButtonKeepsOneTimer(t *testing.T) {
 	require.Greater(t, set, clear, "and then starts its own")
 	require.Equal(t, 1, strings.Count(src, "window.setTimeout("), "one timer, kept in the ref")
 
-	for _, page := range []string{"src/pages/AgentsPage.tsx", "src/pages/EvidencePage.tsx"} {
+	for _, page := range []string{"src/components/ui/snippet.tsx", "src/pages/EvidencePage.tsx"} {
 		data, err := os.ReadFile(page)
 		require.NoError(t, err)
 		require.Contains(t, string(data), `import { CopyButton } from "@/components/ui/copy-button";`, page)

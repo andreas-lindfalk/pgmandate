@@ -16,23 +16,144 @@ SELECT * FROM mandate.proposals WHERE id = @id;
 SELECT * FROM mandate.proposals WHERE id = @id FOR UPDATE;
 
 -- name: ListProposals :many
+-- Newest first, a page at a time: after_created and after_id are the last
+-- row of the page before, so rows that arrive meanwhile do not move the
+-- page. proposals_order_idx serves the order.
 SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND (sqlc.narg('mandate_id')::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = sqlc.narg('mandate_id')::text))
+    AND (sqlc.narg('since')::timestamptz IS NULL OR created_at >= sqlc.narg('since')::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND (sqlc.narg('search')::text IS NULL OR title ILIKE sqlc.narg('search')::text OR payload::text ILIKE sqlc.narg('search')::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND (sqlc.narg('delivery')::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND ((sqlc.narg('delivery')::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text IN ('refused', 'unknown') AND d.status = sqlc.narg('delivery')::text))))
+    -- What one person decided.
+    AND (sqlc.narg('decided_by')::uuid IS NULL OR decided_by = sqlc.narg('decided_by')::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND (sqlc.narg('check_outcome')::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE sqlc.narg('check_outcome')::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
     -- Proposals, unless records of no action are asked for.
     AND kind = coalesce(sqlc.narg('kind')::text, 'action')
-ORDER BY (CASE WHEN @oldest_first::boolean THEN created_at END) ASC, created_at DESC, id
+    AND (sqlc.narg('after_created')::timestamptz IS NULL
+        OR (created_at, id) < (sqlc.narg('after_created')::timestamptz, sqlc.narg('after_id')::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT @max_rows;
+
+-- name: ListProposalsOldestFirst :many
+-- Oldest first, as a queue is worked, a page at a time as ListProposals.
+SELECT * FROM mandate.proposals
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+    AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
+    AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
+    AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND (sqlc.narg('mandate_id')::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = sqlc.narg('mandate_id')::text))
+    AND (sqlc.narg('since')::timestamptz IS NULL OR created_at >= sqlc.narg('since')::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND (sqlc.narg('search')::text IS NULL OR title ILIKE sqlc.narg('search')::text OR payload::text ILIKE sqlc.narg('search')::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND (sqlc.narg('delivery')::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND ((sqlc.narg('delivery')::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text IN ('refused', 'unknown') AND d.status = sqlc.narg('delivery')::text))))
+    -- What one person decided.
+    AND (sqlc.narg('decided_by')::uuid IS NULL OR decided_by = sqlc.narg('decided_by')::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND (sqlc.narg('check_outcome')::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE sqlc.narg('check_outcome')::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
+    -- Proposals, unless records of no action are asked for.
+    AND kind = coalesce(sqlc.narg('kind')::text, 'action')
+    AND (sqlc.narg('after_created')::timestamptz IS NULL
+        OR (created_at, id) > (sqlc.narg('after_created')::timestamptz, sqlc.narg('after_id')::uuid))
+ORDER BY created_at, id
 LIMIT @max_rows;
 
 -- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
+    AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND (sqlc.narg('mandate_id')::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = sqlc.narg('mandate_id')::text))
+    AND (sqlc.narg('since')::timestamptz IS NULL OR created_at >= sqlc.narg('since')::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND (sqlc.narg('search')::text IS NULL OR title ILIKE sqlc.narg('search')::text OR payload::text ILIKE sqlc.narg('search')::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND (sqlc.narg('delivery')::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND ((sqlc.narg('delivery')::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR (sqlc.narg('delivery')::text IN ('refused', 'unknown') AND d.status = sqlc.narg('delivery')::text))))
+    -- What one person decided.
+    AND (sqlc.narg('decided_by')::uuid IS NULL OR decided_by = sqlc.narg('decided_by')::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND (sqlc.narg('check_outcome')::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE sqlc.narg('check_outcome')::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
+    -- Proposals, unless records of no action are asked for.
     AND kind = coalesce(sqlc.narg('kind')::text, 'action');
 
 -- name: ListDecided :many

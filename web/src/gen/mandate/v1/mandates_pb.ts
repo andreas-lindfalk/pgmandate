@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/mandates.proto.
  */
 export const file_mandate_v1_mandates: GenFile = /*@__PURE__*/
-  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxIukCCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2FjdGlvbnMYAyADKAkSEAoIbWF4X3Jpc2sYBCABKAkSFAoMYnVkZ2V0X2NvdW50GAUgASgDEhMKC3NwZW50X2NvdW50GAYgASgDEhIKCnBvbGljeV9yZWYYByABKAkSEgoKZGVwYXJ0bWVudBgIIAEoCRISCgpncmFudGVkX2J5GAkgASgJEi4KCnZhbGlkX2Zyb20YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3ZhbGlkX3VudGlsGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZXZva2VkX2J5GA0gASgJEhEKCWNvbmRpdGlvbhgOIAEoCSIsChNMaXN0TWFuZGF0ZXNSZXF1ZXN0EhUKDWluY2x1ZGVfZW5kZWQYASABKAgiPQoUTGlzdE1hbmRhdGVzUmVzcG9uc2USJQoIbWFuZGF0ZXMYASADKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiuQEKE0dyYW50TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEgoKcG9saWN5X3JlZhgFIAEoCRIMCgRkYXlzGAYgASgFEhIKCmRlcGFydG1lbnQYByABKAkSEQoJY29uZGl0aW9uGAggASgJEg4KBmFueXdheRgJIAEoCCJLChRHcmFudE1hbmRhdGVSZXNwb25zZRIkCgdtYW5kYXRlGAEgASgLMhMubWFuZGF0ZS52MS5NYW5kYXRlEg0KBW5vdGVzGAIgAygJIiIKFFJldm9rZU1hbmRhdGVSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFVJldm9rZU1hbmRhdGVSZXNwb25zZSLHAQoRVHJ5TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEQoJY29uZGl0aW9uGAUgASgJEikKBXNpbmNlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSAoJVHJ5Q291bnRzEg8KB2FwcHJvdmUYASABKAMSDAoEZWRpdBgCIAEoAxIOCgZyZWplY3QYAyABKAMSDAoEbm9uZRgEIAEoAyI4CglUcnlSZWFzb24SDgoGcmVhc29uGAEgASgJEg0KBWNvdW50GAIgASgDEgwKBHRleHQYAyABKAkitwIKDVRyaWVkUHJvcG9zYWwSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDgoGYWN0aW9uGAMgASgJEg0KBXRpdGxlGAQgASgJEgwKBHJpc2sYBSABKAkSDgoGc3RhdHVzGAYgASgJEg8KB2RyeV9ydW4YByABKAgSLwoLcHJvcG9zZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2FsbG93ZWQYCSABKAgSDgoGcmVhc29uGAogASgJEg8KB3ZlcmRpY3QYCyABKAkSFgoOdmVyZGljdF9yZWFzb24YDCABKAkSGQoMZWRpdF9hbGxvd2VkGA0gASgISACIAQESEwoLcmVhc29uX3RleHQYDiABKAlCDwoNX2VkaXRfYWxsb3dlZCKsBAoSVHJ5TWFuZGF0ZVJlc3BvbnNlEg4KBmp1ZGdlZBgBIAEoAxIPCgdhbGxvd2VkGAIgASgDEgwKBGxlZnQYAyABKAMSLQoObGVmdF9ieV9yZWFzb24YBCADKAsyFS5tYW5kYXRlLnYxLlRyeVJlYXNvbhIxChJhbGxvd2VkX2J5X3ZlcmRpY3QYBSABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIuCg9sZWZ0X2J5X3ZlcmRpY3QYBiABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIWCg5vYmplY3RlZF9jb3VudBgHIAEoAxIrCghvYmplY3RlZBgIIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIUCgxwYXNzZWRfY291bnQYCSABKAMSLwoQcGFzc2VkX2J5X3JlYXNvbhgKIAMoCzIVLm1hbmRhdGUudjEuVHJ5UmVhc29uEikKBnBhc3NlZBgLIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIOCgZtaXNzZWQYDCABKAMSFQoNd2l0aG91dF9mYWN0cxgNIAEoAxIZChFmYWN0c19rZXlfcmVtb3ZlZBgOIAEoAxIUCgxhc19vZl9qdWRnZWQYDyABKAMSFQoNYXNfb2ZfYWxsb3dlZBgQIAEoAxIWCg5yZXBsaWNhX2p1ZGdlZBgRIAEoAxIXCg9yZXBsaWNhX2FsbG93ZWQYEiABKAMy2QIKDk1hbmRhdGVTZXJ2aWNlElEKDExpc3RNYW5kYXRlcxIfLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVxdWVzdBogLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVzcG9uc2USUQoMR3JhbnRNYW5kYXRlEh8ubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXF1ZXN0GiAubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXNwb25zZRJUCg1SZXZva2VNYW5kYXRlEiAubWFuZGF0ZS52MS5SZXZva2VNYW5kYXRlUmVxdWVzdBohLm1hbmRhdGUudjEuUmV2b2tlTWFuZGF0ZVJlc3BvbnNlEksKClRyeU1hbmRhdGUSHS5tYW5kYXRlLnYxLlRyeU1hbmRhdGVSZXF1ZXN0Gh4ubWFuZGF0ZS52MS5UcnlNYW5kYXRlUmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxIukCCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2FjdGlvbnMYAyADKAkSEAoIbWF4X3Jpc2sYBCABKAkSFAoMYnVkZ2V0X2NvdW50GAUgASgDEhMKC3NwZW50X2NvdW50GAYgASgDEhIKCnBvbGljeV9yZWYYByABKAkSEgoKZGVwYXJ0bWVudBgIIAEoCRISCgpncmFudGVkX2J5GAkgASgJEi4KCnZhbGlkX2Zyb20YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3ZhbGlkX3VudGlsGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZXZva2VkX2J5GA0gASgJEhEKCWNvbmRpdGlvbhgOIAEoCSIsChNMaXN0TWFuZGF0ZXNSZXF1ZXN0EhUKDWluY2x1ZGVfZW5kZWQYASABKAgiPQoUTGlzdE1hbmRhdGVzUmVzcG9uc2USJQoIbWFuZGF0ZXMYASADKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiywEKE0dyYW50TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEgoKcG9saWN5X3JlZhgFIAEoCRIMCgRkYXlzGAYgASgFEhIKCmRlcGFydG1lbnQYByABKAkSEQoJY29uZGl0aW9uGAggASgJEg4KBmFueXdheRgJIAEoCBIQCghyZXBsYWNlcxgKIAEoCSJLChRHcmFudE1hbmRhdGVSZXNwb25zZRIkCgdtYW5kYXRlGAEgASgLMhMubWFuZGF0ZS52MS5NYW5kYXRlEg0KBW5vdGVzGAIgAygJIiIKFFJldm9rZU1hbmRhdGVSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFVJldm9rZU1hbmRhdGVSZXNwb25zZSLHAQoRVHJ5TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEQoJY29uZGl0aW9uGAUgASgJEikKBXNpbmNlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiOwoVQ2hlY2tDb25kaXRpb25SZXF1ZXN0Eg8KB2FjdGlvbnMYASADKAkSEQoJY29uZGl0aW9uGAIgASgJIikKFkNoZWNrQ29uZGl0aW9uUmVzcG9uc2USDwoHcHJvYmxlbRgBIAEoCSJICglUcnlDb3VudHMSDwoHYXBwcm92ZRgBIAEoAxIMCgRlZGl0GAIgASgDEg4KBnJlamVjdBgDIAEoAxIMCgRub25lGAQgASgDIjgKCVRyeVJlYXNvbhIOCgZyZWFzb24YASABKAkSDQoFY291bnQYAiABKAMSDAoEdGV4dBgDIAEoCSK3AgoNVHJpZWRQcm9wb3NhbBIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIOCgZhY3Rpb24YAyABKAkSDQoFdGl0bGUYBCABKAkSDAoEcmlzaxgFIAEoCRIOCgZzdGF0dXMYBiABKAkSDwoHZHJ5X3J1bhgHIAEoCBIvCgtwcm9wb3NlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHYWxsb3dlZBgJIAEoCBIOCgZyZWFzb24YCiABKAkSDwoHdmVyZGljdBgLIAEoCRIWCg52ZXJkaWN0X3JlYXNvbhgMIAEoCRIZCgxlZGl0X2FsbG93ZWQYDSABKAhIAIgBARITCgtyZWFzb25fdGV4dBgOIAEoCUIPCg1fZWRpdF9hbGxvd2VkIqwEChJUcnlNYW5kYXRlUmVzcG9uc2USDgoGanVkZ2VkGAEgASgDEg8KB2FsbG93ZWQYAiABKAMSDAoEbGVmdBgDIAEoAxItCg5sZWZ0X2J5X3JlYXNvbhgEIAMoCzIVLm1hbmRhdGUudjEuVHJ5UmVhc29uEjEKEmFsbG93ZWRfYnlfdmVyZGljdBgFIAEoCzIVLm1hbmRhdGUudjEuVHJ5Q291bnRzEi4KD2xlZnRfYnlfdmVyZGljdBgGIAEoCzIVLm1hbmRhdGUudjEuVHJ5Q291bnRzEhYKDm9iamVjdGVkX2NvdW50GAcgASgDEisKCG9iamVjdGVkGAggAygLMhkubWFuZGF0ZS52MS5UcmllZFByb3Bvc2FsEhQKDHBhc3NlZF9jb3VudBgJIAEoAxIvChBwYXNzZWRfYnlfcmVhc29uGAogAygLMhUubWFuZGF0ZS52MS5UcnlSZWFzb24SKQoGcGFzc2VkGAsgAygLMhkubWFuZGF0ZS52MS5UcmllZFByb3Bvc2FsEg4KBm1pc3NlZBgMIAEoAxIVCg13aXRob3V0X2ZhY3RzGA0gASgDEhkKEWZhY3RzX2tleV9yZW1vdmVkGA4gASgDEhQKDGFzX29mX2p1ZGdlZBgPIAEoAxIVCg1hc19vZl9hbGxvd2VkGBAgASgDEhYKDnJlcGxpY2FfanVkZ2VkGBEgASgDEhcKD3JlcGxpY2FfYWxsb3dlZBgSIAEoAzKyAwoOTWFuZGF0ZVNlcnZpY2USUQoMTGlzdE1hbmRhdGVzEh8ubWFuZGF0ZS52MS5MaXN0TWFuZGF0ZXNSZXF1ZXN0GiAubWFuZGF0ZS52MS5MaXN0TWFuZGF0ZXNSZXNwb25zZRJRCgxHcmFudE1hbmRhdGUSHy5tYW5kYXRlLnYxLkdyYW50TWFuZGF0ZVJlcXVlc3QaIC5tYW5kYXRlLnYxLkdyYW50TWFuZGF0ZVJlc3BvbnNlElQKDVJldm9rZU1hbmRhdGUSIC5tYW5kYXRlLnYxLlJldm9rZU1hbmRhdGVSZXF1ZXN0GiEubWFuZGF0ZS52MS5SZXZva2VNYW5kYXRlUmVzcG9uc2USSwoKVHJ5TWFuZGF0ZRIdLm1hbmRhdGUudjEuVHJ5TWFuZGF0ZVJlcXVlc3QaHi5tYW5kYXRlLnYxLlRyeU1hbmRhdGVSZXNwb25zZRJXCg5DaGVja0NvbmRpdGlvbhIhLm1hbmRhdGUudjEuQ2hlY2tDb25kaXRpb25SZXF1ZXN0GiIubWFuZGF0ZS52MS5DaGVja0NvbmRpdGlvblJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Mandate
@@ -197,6 +197,17 @@ export type GrantMandateRequest = Message<"mandate.v1.GrantMandateRequest"> & {
    * @generated from field: bool anyway = 9;
    */
   anyway: boolean;
+
+  /**
+   * Optional: the id of a mandate in force this one replaces. A mandate is
+   * never changed in place: the new one is granted and the old one revoked
+   * in one transaction, so there is no moment with both or with neither.
+   * The replacement's budget counts from zero this month, as any new
+   * mandate's does: a replace can give a spent budget a new start.
+   *
+   * @generated from field: string replaces = 10;
+   */
+  replaces: string;
 };
 
 /**
@@ -318,6 +329,51 @@ export const TryMandateRequestSchema: GenMessage<TryMandateRequest> = /*@__PURE_
   messageDesc(file_mandate_v1_mandates, 7);
 
 /**
+ * @generated from message mandate.v1.CheckConditionRequest
+ */
+export type CheckConditionRequest = Message<"mandate.v1.CheckConditionRequest"> & {
+  /**
+   * The action keys and patterns the mandate would cover, as for a grant.
+   *
+   * @generated from field: repeated string actions = 1;
+   */
+  actions: string[];
+
+  /**
+   * @generated from field: string condition = 2;
+   */
+  condition: string;
+};
+
+/**
+ * Describes the message mandate.v1.CheckConditionRequest.
+ * Use `create(CheckConditionRequestSchema)` to create a new message.
+ */
+export const CheckConditionRequestSchema: GenMessage<CheckConditionRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 8);
+
+/**
+ * @generated from message mandate.v1.CheckConditionResponse
+ */
+export type CheckConditionResponse = Message<"mandate.v1.CheckConditionResponse"> & {
+  /**
+   * What a grant would refuse in the condition, as it would say it; empty
+   * when a grant would take it. A request that is wrong in other ways (no
+   * actions, a pattern that is not one) is refused as an error instead.
+   *
+   * @generated from field: string problem = 1;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message mandate.v1.CheckConditionResponse.
+ * Use `create(CheckConditionResponseSchema)` to create a new message.
+ */
+export const CheckConditionResponseSchema: GenMessage<CheckConditionResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 9);
+
+/**
  * How many proposals had each verdict; none when nobody gave one.
  *
  * @generated from message mandate.v1.TryCounts
@@ -349,7 +405,7 @@ export type TryCounts = Message<"mandate.v1.TryCounts"> & {
  * Use `create(TryCountsSchema)` to create a new message.
  */
 export const TryCountsSchema: GenMessage<TryCounts> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 8);
+  messageDesc(file_mandate_v1_mandates, 10);
 
 /**
  * How many proposals the draft left to a person for one reason, a skip
@@ -382,7 +438,7 @@ export type TryReason = Message<"mandate.v1.TryReason"> & {
  * Use `create(TryReasonSchema)` to create a new message.
  */
 export const TryReasonSchema: GenMessage<TryReason> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 9);
+  messageDesc(file_mandate_v1_mandates, 11);
 
 /**
  * @generated from message mandate.v1.TriedProposal
@@ -473,7 +529,7 @@ export type TriedProposal = Message<"mandate.v1.TriedProposal"> & {
  * Use `create(TriedProposalSchema)` to create a new message.
  */
 export const TriedProposalSchema: GenMessage<TriedProposal> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 10);
+  messageDesc(file_mandate_v1_mandates, 12);
 
 /**
  * @generated from message mandate.v1.TryMandateResponse
@@ -599,7 +655,7 @@ export type TryMandateResponse = Message<"mandate.v1.TryMandateResponse"> & {
  * Use `create(TryMandateResponseSchema)` to create a new message.
  */
 export const TryMandateResponseSchema: GenMessage<TryMandateResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 11);
+  messageDesc(file_mandate_v1_mandates, 13);
 
 /**
  * @generated from service mandate.v1.MandateService
@@ -641,6 +697,18 @@ export const MandateService: GenService<{
     methodKind: "unary";
     input: typeof TryMandateRequestSchema;
     output: typeof TryMandateResponseSchema;
+  },
+  /**
+   * CheckCondition checks a condition as a grant would, against the schemas
+   * of the actions it would cover, while a person writes it. Any person of
+   * the tenant may; nothing is read from the record and nothing is written.
+   *
+   * @generated from rpc mandate.v1.MandateService.CheckCondition
+   */
+  checkCondition: {
+    methodKind: "unary";
+    input: typeof CheckConditionRequestSchema;
+    output: typeof CheckConditionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mandate_v1_mandates, 0);

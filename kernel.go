@@ -896,6 +896,31 @@ type TryWindow struct {
 	Since, Until *time.Time
 }
 
+// CheckCondition checks a condition as a grant of these actions would, and
+// returns what a grant would refuse in it, "" when it would take it. Only
+// the condition's own refusal is returned as text: one about the actions is
+// an error, as it is for a grant. It reads no proposal and writes nothing.
+func (k *Kernel) CheckCondition(ctx context.Context, actions []string, condition string) (string, error) {
+	if a, ok := actor.From(ctx); !ok || a.Kind != actor.Person {
+		return "", fault.New(fault.PermissionDenied, "only a person checks a condition")
+	}
+	if _, ok := actor.TenantFrom(ctx); !ok {
+		return "", fault.New(fault.InvalidArgument, "no tenant in scope")
+	}
+	draft := mandates.Draft{Actions: actions, MaxRisk: mandates.RiskLow, BudgetCount: 1}
+	// The terms other than the condition are checked first, on their own,
+	// so a refusal of them is never taken for one of the condition.
+	if _, err := k.Mandates.CheckDraft(ctx, draft); err != nil {
+		return "", err
+	}
+	draft.Condition = condition
+	_, err := k.Mandates.CheckDraft(ctx, draft)
+	if err != nil && fault.CodeOf(err) == fault.InvalidArgument {
+		return fault.Message(err), nil
+	}
+	return "", err
+}
+
 // TryMandate tries a draft mandate against the proposals already made, as
 // docs/design-trying.md sets out: what it would have allowed, what it would
 // have left to a person and why, and how that compares with what people

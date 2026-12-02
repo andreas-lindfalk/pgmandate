@@ -59,6 +59,13 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 		}
 		input.AgentId = &id
 	}
+	if req.GetReplaces() != "" {
+		id, err := parseId(req.GetReplaces(), "replaced mandate id")
+		if err != nil {
+			return nil, err
+		}
+		input.Replaces = &id
+	}
 	m, notes, err := h.kernel.GrantChecked(ctx, input, req.GetAnyway())
 	if err != nil {
 		return nil, fault.ToConnect(err)
@@ -155,4 +162,12 @@ func toTried(list []proposals.TriedProposal) []*mandatev1.TriedProposal {
 		}
 	}
 	return out
+}
+
+func (h *mandateHandler) CheckCondition(ctx context.Context, req *mandatev1.CheckConditionRequest) (*mandatev1.CheckConditionResponse, error) {
+	problem, err := h.kernel.CheckCondition(ctx, req.GetActions(), req.GetCondition())
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.CheckConditionResponse{Problem: problem}, nil
 }

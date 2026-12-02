@@ -63,7 +63,7 @@ A dry run fits on any step: the agent proposes what it is about to do anyway, an
 - **Expiry:** a proposal nobody decides in time expires; nothing is done.
 - **Policy reference:** the section of your own policy a mandate rests on, recorded with every decision it allows.
 - **Condition:** a CEL expression on the payload (`payload.*`), the action, and facts (`facts.*`). A condition that cannot be evaluated never allows.
-- **Budget:** executions a mandate may allow per UTC calendar month. It counts executions, not amounts.
+- **Budget:** executions a mandate may allow per UTC calendar month. It counts executions, not amounts. A mandate is never changed: changing one grants a replacement and revokes the old one together, and the replacement's budget counts from zero, so a change can give a spent budget a new start this month.
 - **Receiver and delivery:** a decided proposal is delivered, signed with the server's key and addressed to the action's **audience**, to the receiver, which answers *done*, *refused* or *unknown*. The receiver checks the facts it relies on again, against its own records, when it writes.
 - **Checker and facts:** a read-only service beside your system that pgmandate asks about each proposal of an action that declares facts, before any mandate decides. It answers with facts signed by its own key, for its own **check audience**.
 - **Dry run:** an agent's mode in which nothing is carried out; a person can give each proposal a verdict, so the record can be measured.

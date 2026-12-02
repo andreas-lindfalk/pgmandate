@@ -100,7 +100,13 @@ func CompileCondition(source string) (Plan, error) {
 	}
 	checked, issues := env.Compile(source)
 	if issues != nil && issues.Err() != nil {
-		return Plan{}, conditionError("the condition is not valid CEL: %s", strings.TrimSpace(issues.String()))
+		text := strings.TrimSpace(issues.String())
+		// A bare word is the commonest mistake: a field without payload. or
+		// facts. in front, or a text value without quotes.
+		if readsABareWord(source, text) {
+			text += "\nA field is named payload.<field> or facts.<field>, and a text value is in quotes, as in payload.team == \"billing\"."
+		}
+		return Plan{}, conditionError("the condition is not valid CEL: %s", text)
 	}
 	if !checked.OutputType().IsExactType(cel.BoolType) {
 		return Plan{}, conditionError("the condition must be true or false, not %s: compare the field, as in payload.flag == true", checked.OutputType())
@@ -108,6 +114,22 @@ func CompileCondition(source string) (Plan, error) {
 	native := checked.NativeRep()
 	c := compiler{info: native.SourceInfo()}
 	return c.condition(native.Expr())
+}
+
+// undeclared finds the names CEL reports as undeclared.
+var undeclared = regexp.MustCompile(`undeclared reference to '([A-Za-z_][A-Za-z0-9_]*)'`)
+
+// readsABareWord says whether CEL refused a name that is not called as a
+// function: a field without payload. or facts. in front, or a text value
+// without quotes. An unknown function is refused alike, and needs other
+// advice.
+func readsABareWord(source, issues string) bool {
+	for _, m := range undeclared.FindAllStringSubmatch(issues, -1) {
+		if !regexp.MustCompile(`\b` + regexp.QuoteMeta(m[1]) + `\s*\(`).MatchString(source) {
+			return true
+		}
+	}
+	return false
 }
 
 func conditionError(format string, args ...any) error {

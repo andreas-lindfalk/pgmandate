@@ -29,6 +29,8 @@ It ends with the commands for what to do next:
 
 Each `make demo` adds another tenant with the same name; `make reset` starts clean. `make demo-ui-gifs` records the README's films of the UI: from a clean `make reset && make up && make demo`, with `make run` and the demo's receiver running, as `MANDATE_AGENT_TOKEN=<the token it printed> make demo-ui-gifs`. It needs Playwright's Chromium (`cd web && pnpm exec playwright install chromium`) and ffmpeg, and since it approves the demo's refund and grants a mandate, each recording starts from that clean reset again ([web/scripts/record-ui.mjs](../web/scripts/record-ui.mjs)). `make demo-terminal-gif` records its terminal film (with vhs and tmux).
 
+`make demo-large` seeds one tenant, *Harbor Analytics*, with a tenant's volume, to try the web UI on: 5,000 proposals from four agents over eight actions, about 20,000 events, and every outcome the record can hold. It takes about three minutes, and runs through the agent contract and a receiver and a checker of its own, which stop when it ends; then `make run` and sign in as `maya@harbor.example` (owner) or `tom@harbor.example` (reviewer). `make test-e2e` runs the browser tests of the lists and the decision panel against that server ([web/e2e](../web/e2e)); CI runs them on the same tenant of 5,000 proposals.
+
 ## The quickstart's sign-in
 
 The Docker quickstart's setup link works once, for 30 minutes, and only while nothing is set up; a restart prints a new one. When your session runs out, get back in with a single-use link:
@@ -149,7 +151,7 @@ What holds today, and what does not yet:
 
 **Migrate first, then deploy the new version.** `pgmandate migrate` says what it did in one line, such as `schema level 13 → 14` or `schema already at level 14`. A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
 
-Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low. Migration `0017` does the same for deliveries and checks of facts: while its two indexes are built, deliveries and checks wait.
+Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low. Migration `0017` does the same for deliveries and checks of facts: while its two indexes are built, deliveries and checks wait. Migration `0018` builds one on the log, for the filter by who on *Evidence*: while it is built, nothing is written to the log, so every decision, delivery and agent call waits.
 
 ### Keeping the log's head
 
@@ -178,7 +180,7 @@ The chain must still have that hash at that sequence number, however far it has 
 | `pgmandate_jobs_oldest_seconds{queue,state}` | gauge | over 300: jobs are due and not done, waiting to run (`available`), to be tried again (`retryable`), or running that long (`running`): the queue is stuck |
 | `pgmandate_jobs_failed_last_hour{queue,kind}` | gauge | above 0: jobs failed for good, as a tenant's sweep that keeps failing, which is tried again for a moment and then given up |
 | `pgmandate_sweep_last_seconds` | gauge | over 300: the sweep has stopped, so nothing expires or is finished. Never absent: with no sweep completed in the last day, it is the time since the server started, so a server that restarts more often than the threshold keeps it low; alert on the server being down, or restarting, for that |
-| `pgmandate_deliveries_stuck{tenant,status}` | gauge | above 0: deliveries a person must settle (`unknown`) or send again (`not_sent`, in the last day) |
+| `pgmandate_deliveries_stuck{tenant,status}` | gauge | above 0: deliveries a person can and must act on: settle one whose outcome is `unknown`, or send again one `not_sent` while it still may be. One never sent past that is final, as a refusal is, and is counted by `delivery_ends_total` instead (migration `0018`, `mandate.delivery_needs_person`) |
 | `pgmandate_waiting_oldest_seconds{tenant}` | gauge | over a working day: proposals wait for a person too long |
 | `pgmandate_budgets_nearly_spent{tenant}` | gauge | above 0: mandates at 80% of the month's budget, about to stop allowing |
 | `pgmandate_db_connections{state}` | gauge | `acquired` at `max` for minutes: the pool is exhausted |

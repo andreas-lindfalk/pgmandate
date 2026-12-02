@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/evidence.proto.
  */
 export const file_mandate_v1_evidence: GenFile = /*@__PURE__*/
-  fileDesc("ChltYW5kYXRlL3YxL2V2aWRlbmNlLnByb3RvEgptYW5kYXRlLnYxIsYBCgVFdmVudBILCgNzZXEYASABKAMSDAoEdHlwZRgCIAEoCRISCgphY3Rvcl9raW5kGAMgASgJEhAKCGFjdG9yX2lkGAQgASgJEhIKCmFjdG9yX25hbWUYBSABKAkSEgoKc3ViamVjdF9pZBgGIAEoCRIOCgZydW5faWQYByABKAkSFAoMcGF5bG9hZF9qc29uGAggASgJEi4KCmNyZWF0ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjYKEUxpc3RFdmVudHNSZXF1ZXN0EhIKCnN1YmplY3RfaWQYASABKAkSDQoFbGltaXQYAiABKAUiNwoSTGlzdEV2ZW50c1Jlc3BvbnNlEiEKBmV2ZW50cxgBIAMoCzIRLm1hbmRhdGUudjEuRXZlbnQiFAoSVmVyaWZ5Q2hhaW5SZXF1ZXN0Ik4KE1ZlcmlmeUNoYWluUmVzcG9uc2USCgoCb2sYASABKAgSDgoGZXZlbnRzGAIgASgDEg0KBWVycm9yGAMgASgJEgwKBGhlYWQYBCABKAkiFAoSRXhwb3J0Q2hhaW5SZXF1ZXN0IiQKE0V4cG9ydENoYWluUmVzcG9uc2USDQoFanNvbmwYASABKAkiegoWRXhwb3J0RGVjaXNpb25zUmVxdWVzdBIYChBpbmNsdWRlX2RyeV9ydW5zGAEgASgIEhQKDGFsbF9kcnlfcnVucxgCIAEoCBIUCgx3aXRoX2FjY291bnQYAyABKAgSGgoSaW5jbHVkZV9ub19hY3Rpb25zGAQgASgIIigKF0V4cG9ydERlY2lzaW9uc1Jlc3BvbnNlEg0KBWpzb25sGAEgASgJMtoCCg9FdmlkZW5jZVNlcnZpY2USSwoKTGlzdEV2ZW50cxIdLm1hbmRhdGUudjEuTGlzdEV2ZW50c1JlcXVlc3QaHi5tYW5kYXRlLnYxLkxpc3RFdmVudHNSZXNwb25zZRJOCgtWZXJpZnlDaGFpbhIeLm1hbmRhdGUudjEuVmVyaWZ5Q2hhaW5SZXF1ZXN0Gh8ubWFuZGF0ZS52MS5WZXJpZnlDaGFpblJlc3BvbnNlEk4KC0V4cG9ydENoYWluEh4ubWFuZGF0ZS52MS5FeHBvcnRDaGFpblJlcXVlc3QaHy5tYW5kYXRlLnYxLkV4cG9ydENoYWluUmVzcG9uc2USWgoPRXhwb3J0RGVjaXNpb25zEiIubWFuZGF0ZS52MS5FeHBvcnREZWNpc2lvbnNSZXF1ZXN0GiMubWFuZGF0ZS52MS5FeHBvcnREZWNpc2lvbnNSZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChltYW5kYXRlL3YxL2V2aWRlbmNlLnByb3RvEgptYW5kYXRlLnYxIvMBCgVFdmVudBILCgNzZXEYASABKAMSDAoEdHlwZRgCIAEoCRISCgphY3Rvcl9raW5kGAMgASgJEhAKCGFjdG9yX2lkGAQgASgJEhIKCmFjdG9yX25hbWUYBSABKAkSEgoKc3ViamVjdF9pZBgGIAEoCRIOCgZydW5faWQYByABKAkSFAoMcGF5bG9hZF9qc29uGAggASgJEi4KCmNyZWF0ZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhUKDXN1YmplY3RfbGFiZWwYCiABKAkSFAoMc3ViamVjdF9raW5kGAsgASgJItUBChFMaXN0RXZlbnRzUmVxdWVzdBISCgpzdWJqZWN0X2lkGAEgASgJEg0KBWxpbWl0GAIgASgFEhIKCmJlZm9yZV9zZXEYAyABKAMSDQoFdHlwZXMYBCADKAkSEgoKYWN0b3Jfa2luZBgFIAEoCRIQCghhY3Rvcl9pZBgGIAEoCRIpCgVzaW5jZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKQoFdW50aWwYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkUKEkxpc3RFdmVudHNSZXNwb25zZRIhCgZldmVudHMYASADKAsyES5tYW5kYXRlLnYxLkV2ZW50EgwKBG1vcmUYAiABKAgiFAoSVmVyaWZ5Q2hhaW5SZXF1ZXN0Ik4KE1ZlcmlmeUNoYWluUmVzcG9uc2USCgoCb2sYASABKAgSDgoGZXZlbnRzGAIgASgDEg0KBWVycm9yGAMgASgJEgwKBGhlYWQYBCABKAkiFAoSRXhwb3J0Q2hhaW5SZXF1ZXN0IiQKE0V4cG9ydENoYWluUmVzcG9uc2USDQoFanNvbmwYASABKAkiegoWRXhwb3J0RGVjaXNpb25zUmVxdWVzdBIYChBpbmNsdWRlX2RyeV9ydW5zGAEgASgIEhQKDGFsbF9kcnlfcnVucxgCIAEoCBIUCgx3aXRoX2FjY291bnQYAyABKAgSGgoSaW5jbHVkZV9ub19hY3Rpb25zGAQgASgIIigKF0V4cG9ydERlY2lzaW9uc1Jlc3BvbnNlEg0KBWpzb25sGAEgASgJMtoCCg9FdmlkZW5jZVNlcnZpY2USSwoKTGlzdEV2ZW50cxIdLm1hbmRhdGUudjEuTGlzdEV2ZW50c1JlcXVlc3QaHi5tYW5kYXRlLnYxLkxpc3RFdmVudHNSZXNwb25zZRJOCgtWZXJpZnlDaGFpbhIeLm1hbmRhdGUudjEuVmVyaWZ5Q2hhaW5SZXF1ZXN0Gh8ubWFuZGF0ZS52MS5WZXJpZnlDaGFpblJlc3BvbnNlEk4KC0V4cG9ydENoYWluEh4ubWFuZGF0ZS52MS5FeHBvcnRDaGFpblJlcXVlc3QaHy5tYW5kYXRlLnYxLkV4cG9ydENoYWluUmVzcG9uc2USWgoPRXhwb3J0RGVjaXNpb25zEiIubWFuZGF0ZS52MS5FeHBvcnREZWNpc2lvbnNSZXF1ZXN0GiMubWFuZGF0ZS52MS5FeHBvcnREZWNpc2lvbnNSZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Event
@@ -62,6 +62,23 @@ export type Event = Message<"mandate.v1.Event"> & {
    * @generated from field: google.protobuf.Timestamp created_at = 9;
    */
   createdAt?: Timestamp | undefined;
+
+  /**
+   * What the subject is called, as a person reads it: a proposal's title,
+   * an agent's or a person's name, a mandate's policy reference, an action's
+   * key. Empty when the subject is gone or has no name.
+   *
+   * @generated from field: string subject_label = 10;
+   */
+  subjectLabel: string;
+
+  /**
+   * What kind of thing the subject is: proposal, agent, mandate, action,
+   * person, token or tenant; empty when it is not known.
+   *
+   * @generated from field: string subject_kind = 11;
+   */
+  subjectKind: string;
 };
 
 /**
@@ -72,10 +89,17 @@ export const EventSchema: GenMessage<Event> = /*@__PURE__*/
   messageDesc(file_mandate_v1_evidence, 0);
 
 /**
+ * ListEventsRequest lists the log newest first, a page at a time, with
+ * every filter given applied together. Before 0.3.0 it listed the events
+ * about a subject oldest first, up to 1000; a client that wants a
+ * proposal's history in order reads GetProposal's history, or reverses.
+ *
  * @generated from message mandate.v1.ListEventsRequest
  */
 export type ListEventsRequest = Message<"mandate.v1.ListEventsRequest"> & {
   /**
+   * Only events about this proposal, agent, mandate, action or person.
+   *
    * @generated from field: string subject_id = 1;
    */
   subjectId: string;
@@ -84,6 +108,47 @@ export type ListEventsRequest = Message<"mandate.v1.ListEventsRequest"> & {
    * @generated from field: int32 limit = 2;
    */
   limit: number;
+
+  /**
+   * The next page: only events before this sequence number (the last
+   * event of the page before). 0 for the newest.
+   *
+   * @generated from field: int64 before_seq = 3;
+   */
+  beforeSeq: bigint;
+
+  /**
+   * Only events of these types, such as proposal.approved.
+   *
+   * @generated from field: repeated string types = 4;
+   */
+  types: string[];
+
+  /**
+   * Only events by this kind of actor (person, agent or system), and, when
+   * actor_id is set, by this person or agent.
+   *
+   * @generated from field: string actor_kind = 5;
+   */
+  actorKind: string;
+
+  /**
+   * @generated from field: string actor_id = 6;
+   */
+  actorId: string;
+
+  /**
+   * Only events from since, and before until. A time range is read from
+   * the newest event back to its start: there is no index on time.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 7;
+   */
+  since?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp until = 8;
+   */
+  until?: Timestamp | undefined;
 };
 
 /**
@@ -101,6 +166,14 @@ export type ListEventsResponse = Message<"mandate.v1.ListEventsResponse"> & {
    * @generated from field: repeated mandate.v1.Event events = 1;
    */
   events: Event[];
+
+  /**
+   * Whether older events match the filters too: ask again with before_seq
+   * set to the last event's seq.
+   *
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
 };
 
 /**

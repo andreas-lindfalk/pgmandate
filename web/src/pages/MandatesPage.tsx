@@ -1,8 +1,9 @@
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlaskConical, Plus, ScrollText } from "lucide-react";
 import * as React from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -12,9 +13,12 @@ import { Select } from "@/components/ui/select";
 import type { Mandate, TriedProposal, TryCounts, TryMandateResponse, TryReason } from "@/gen/mandate/v1/mandates_pb";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
-import { singleClick, useFocusBack } from "@/lib/utils";
+import { cn, singleClick, useFocusBack } from "@/lib/utils";
 import { countOf, durationLabel, executions, formatDate, reasonLabel, riskLabel, riskTone, shortId } from "@/lib/format";
+import { agentLabels } from "@/lib/names";
+import { RiskBadge } from "@/components/ui/badges";
 import { useSession } from "@/lib/session";
+import { conditionFields, exampleFor } from "@/lib/conditions";
 
 /** Whether a mandate pattern covers an action key: the server's rule. */
 function covers(pattern: string, key: string) {
@@ -27,7 +31,138 @@ function covers(pattern: string, key: string) {
  * try the draft against the proposals already made before anything is
  * granted.
  */
-function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?: boolean }) {
+/** What a grant starts from when a link asks for one: from a proposal that waits because no mandate allows it. */
+// The value most of the list shares; 0 for an empty list.
+function mostCommon(values: bigint[] | number[]): number {
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(Number(v), (counts.get(Number(v)) ?? 0) + 1);
+  let best = 0;
+  let most = 0;
+  for (const [v, n] of counts) if (n > most) [best, most] = [v, n];
+  return best;
+}
+
+// The condition checked as it is written, as a grant of the same actions
+// would check it: a pause in typing asks the server, which says what it
+// would refuse, so a mistake is found before Grant or Try.
+function ConditionCheck({ condition, patterns }: { condition: string; patterns: string[] }) {
+  const typed = condition.trim();
+  const [settled, setSettled] = React.useState(typed);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(typed), 400);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+  const check = useQuery({
+    queryKey: ["mandates", "condition", patterns, settled],
+    queryFn: () => api.mandates.checkCondition({ actions: patterns, condition: settled }),
+    enabled: !!settled && patterns.length > 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+  let line: React.ReactNode = null;
+  if (!typed) line = null;
+  else if (patterns.length === 0) line = <span className="text-muted">Choose the actions first: the condition is checked against their payloads.</span>;
+  else if (settled !== typed || check.isFetching) line = <span className="text-muted">Checking…</span>;
+  else if (check.isError)
+    // A mistake in the other terms, such as a pattern that is not one, is
+    // said as it is; anything else is the check's own failure.
+    line =
+      ConnectError.from(check.error).code === Code.InvalidArgument ? (
+        <span className="text-danger-ink">{errorText(check.error)}</span>
+      ) : (
+        <span className="text-muted">Could not check it now; Grant and Try check it again.</span>
+      );
+  else if (check.data?.problem) line = <span className="whitespace-pre-wrap font-mono text-[12px] text-danger-ink">{check.data.problem}</span>;
+  else if (check.data) line = <span className="text-success">A grant would take this condition.</span>;
+  return (
+    <p role="status" aria-live="polite" className="-mt-2 min-h-5 text-[12.5px]">
+      {line}
+    </p>
+  );
+}
+
+// The fields a condition may name, from the schemas of the actions it
+// would cover, each to put in with a click, and an example to start from.
+function ConditionFields({
+  covered,
+  patterns,
+  onPick,
+}: {
+  covered: Parameters<typeof conditionFields>[0];
+  patterns: string[];
+  onPick: (text: string) => void;
+}) {
+  if (patterns.length === 0) return null;
+  const { fields, unschemed } = conditionFields(covered);
+  const all = covered.length;
+  return (
+    <div className="-mt-2 flex flex-col gap-1.5 text-[12.5px]">
+      {fields.length > 0 ? (
+        <>
+          <p className="text-muted">Fields you can use. Click one to put it in.</p>
+          <ul className="flex flex-wrap gap-1.5" aria-label="Fields you can use">
+            {fields.map((f) => (
+              <li key={f.path}>
+                <button
+                  type="button"
+                  onClick={() => onPick(f.path)}
+                  title={f.actions.length < all ? `Only in ${f.actions.join(", ")}` : undefined}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface px-2 py-0.5 hover:bg-sunken focus-visible:outline-2 focus-visible:outline-accent sm:min-h-8"
+                >
+                  <span className="font-mono text-[12px]">{f.path}</span>
+                  <span className="text-muted">
+                    {f.values.length ? f.values.slice(0, 3).join(" | ") + (f.values.length > 3 ? " …" : "") : f.type}
+                    {f.actions.length < all ? ` · ${f.actions.length === 1 ? f.actions[0] : `${f.actions.length} of ${all} actions`}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted">
+            For example:{" "}
+            {examplesOf(fields).map((e, i) => (
+              <React.Fragment key={e}>
+                {i > 0 ? ", " : null}
+                <button type="button" onClick={() => onPick(e)} className="font-mono text-[12px] text-accent underline underline-offset-2 hover:no-underline">
+                  {e}
+                </button>
+              </React.Fragment>
+            ))}
+          </p>
+        </>
+      ) : null}
+      {unschemed.length > 0 ? (
+        <p className="text-muted">
+          {unschemed.join(", ")} {unschemed.length === 1 ? "has" : "have"} no payload schema: a condition may name any payload field there, and its name cannot be checked.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+// Up to two examples: a number and a string or a flag, when there are.
+function examplesOf(fields: ReturnType<typeof conditionFields>["fields"]): string[] {
+  const payload = fields.filter((f) => f.path.startsWith("payload."));
+  const pick = [
+    payload.find((f) => f.type === "number"),
+    payload.find((f) => f.values.length > 1) ?? payload.find((f) => f.type === "boolean"),
+  ].filter((f) => !!f);
+  return (pick.length ? pick : fields.slice(0, 1)).map(exampleFor);
+}
+
+type GrantStart = {
+  agentId: string;
+  actions: string[];
+  risk: string;
+  budget?: string;
+  condition?: string;
+  department?: string;
+  // A change: the mandate the grant replaces, and its policy reference.
+  policy?: string;
+  replaces?: string;
+};
+
+function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () => void; tryOnly?: boolean; start?: GrantStart; onClosed?: () => void }) {
   const [open, setOpen] = React.useState(false);
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const actions = useQuery({ queryKey: ["actions"], queryFn: () => api.actions.listActions({}) });
@@ -40,6 +175,12 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
   const [days, setDays] = React.useState("90");
   const [department, setDepartment] = React.useState("");
   const [condition, setCondition] = React.useState("");
+  // The grant is taken in three steps, so each shows only what it asks.
+  const [step, setStep] = React.useState(1);
+  // A condition is asked for on purpose; one already written stays shown.
+  const [conditionOpen, setConditionOpen] = React.useState(false);
+  // A change whose mandate ended meanwhile goes on as a new grant.
+  const [replaceDropped, setReplaceDropped] = React.useState(false);
   const [since, setSince] = React.useState("");
   const [until, setUntil] = React.useState("");
   // The last try, with the terms it was for: shown only while they still are.
@@ -50,6 +191,54 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
   // The terms the person said they are accountable for; ticked only while
   // the terms are still those.
   const [accountableFor, setAccountableFor] = React.useState<string | null>(null);
+  // Where the caret was in the condition, for a field put in with a click.
+  const caret = React.useRef<number | null>(null);
+
+  // A link that asks for a grant opens the dialog with its terms filled in,
+  // to try against the record before granting: once per link, set while
+  // rendering. Every other field starts as it does on any opening.
+  const startKey = start ? JSON.stringify(start) : "";
+  const [startedFor, setStartedFor] = React.useState("");
+  if (start && startKey !== startedFor) {
+    setStartedFor(startKey);
+    // A fresh draft, as any opening starts: nothing of an earlier one stays.
+    fresh(start);
+    setOpen(true);
+  }
+  // The link is gone once the dialog closes: the same link opens it again.
+  if (!start && startedFor) setStartedFor("");
+
+  // The terms a grant starts from: a link's, such as a replacement that
+  // keeps the condition and the department of the mandate it replaces, or
+  // none. Everything else starts as on any opening.
+  function fill(from?: GrantStart) {
+    setAgentId(from?.agentId ?? "");
+    setPicked(from?.actions.filter((a) => !a.includes("*")) ?? []);
+    setPattern(from?.actions.filter((a) => a.includes("*")).join(", ") ?? "");
+    setMaxRisk(from?.risk === "medium" ? "medium" : "low");
+    setBudget(from?.budget ?? "100");
+    setCondition(from?.condition ?? "");
+    setDepartment(from?.department ?? "");
+  }
+
+  // Every field as an opening starts it, from a link's terms or none. A try
+  // answer that lands later is shown only while its terms are the draft's.
+  function fresh(from?: GrantStart) {
+    fill(from);
+    // A link's terms name the agent and the actions: it opens on trying
+    // and granting, with the steps before it a click back.
+    // A change opens on the limits, which are what a change most often
+    // is about.
+    setStep(from?.replaces ? 2 : from?.agentId && from.actions.length ? 3 : 1);
+    setConditionOpen(false);
+    setReplaceDropped(false);
+    setPolicy(from?.policy ?? "");
+    setDays("90");
+    setSince("");
+    setUntil("");
+    setTried(null);
+    setAccountableFor(null);
+  }
 
   // Every opening starts empty: a grant cancelled half way never comes
   // back with its actions still ticked.
@@ -57,22 +246,14 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
     opening.current += 1;
     if (next) {
       tryDraft.reset();
-      setAgentId("");
-      setPicked([]);
-      setPattern("");
-      setMaxRisk("low");
-      setBudget("100");
-      setPolicy("");
-      setDays("90");
-      setDepartment("");
-      setCondition("");
-      setSince("");
-      setUntil("");
-      setTried(null);
-      setAccountableFor(null);
+      caret.current = null;
+      fresh(start);
     }
     setOpen(next);
+    // Every way of closing, a grant included, ends a link's start.
+    if (!next) onClosed?.();
   };
+
 
   // "I am accountable" is for the terms as they were when it was ticked;
   // any change to them asks for it again.
@@ -81,9 +262,17 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
 
   const patterns = picked.concat(pattern.split(",").map((e) => e.trim()).filter(Boolean));
   const defined = actions.data?.actions ?? [];
+  // Actions a change carried over that can no longer be granted: removed
+  // since, or never carried out without a person. They have no box to
+  // untick, so they are named, to remove.
+  const grantable = new Set(defined.filter((a) => a.mayExecute && a.risk !== "high").map((a) => a.key));
+  const stalePicked = actions.data ? picked.filter((k) => !grantable.has(k)) : [];
   const rank: Record<string, number> = { low: 0, medium: 1, high: 2 };
   // What the mandate will really let through: covered, delegable, and within the risk.
   const covered = defined.filter((a) => patterns.some((p) => covers(p, a.key)));
+  // The wait most delegable actions share, said once above the list; a row
+  // says its own only when it differs.
+  const usualWait = mostCommon(defined.filter((a) => a.mayExecute && a.risk !== "high").map((a) => a.waitSeconds));
   const effective = covered.filter((a) => a.mayExecute && rank[a.risk] <= rank[maxRisk]);
   const agentName = agentId === "*" ? "Every agent of the tenant" : ((agents.data?.agents ?? []).find((a) => a.id === agentId)?.name ?? "");
   // The preview speaks for what is defined today, so it and the grant wait
@@ -92,9 +281,43 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
   const loaded = !!actions.data && !!agents.data;
   // A budget is a whole number of executions: BigInt refuses anything else.
   const budgetValid = Number.isInteger(Number(budget)) && Number(budget) > 0;
-  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && accountable;
+  // Days are a whole number, 1 to 366, as the server holds them.
+  const daysValid = days.trim() !== "" && Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 366;
+  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && accountable && stalePicked.length === 0;
   // A try needs only the terms that decide something.
   const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid;
+  const showCondition = conditionOpen || !!condition;
+  // Moving to a step puts the focus on its first control, so a keyboard
+  // stays in the dialog's flow: the button that moved on may be gone
+  // (Next becomes Grant), and the new step's fields are above it.
+  const stepRefs = [React.useRef<HTMLDivElement>(null), React.useRef<HTMLDivElement>(null), React.useRef<HTMLDivElement>(null)];
+  const goTo = (n: number) => {
+    setStep(n);
+    requestAnimationFrame(() => {
+      const first = stepRefs[n - 1].current?.querySelector<HTMLElement>("input:not([disabled]), textarea, select, button:not([disabled]), [href]");
+      first?.focus();
+    });
+  };
+  // The mandate this grant replaces, when it is a change.
+  const replacing = tryOnly || replaceDropped ? undefined : start?.replaces;
+  const stepNames = ["What it covers", "Its limits", tryOnly ? "Try it" : "Check and grant"];
+  const stepDone = (n: number): boolean =>
+    n === 1 ? loaded && !!agentId && patterns.length > 0 : n === 2 ? stepDone(1) && budgetValid && (tryOnly || daysValid) : false;
+  // What holds the step's button back, said beside it.
+  const stepHint = (n: number) =>
+    n === 1
+      ? "Choose an agent and at least one action."
+      : n === 2
+        ? !budgetValid
+          ? "The budget is a whole number, 1 or more."
+          : "Valid for is a whole number of days, 1 to 366."
+        : stalePicked.length
+          ? "Remove what can no longer be granted."
+          : !policy.trim()
+            ? "Give the policy reference this mandate rests on."
+            : !accountable
+              ? "Tick that you are accountable for this delegation."
+              : "";
   const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), since, until].join("|");
 
   // The request and its terms are taken when Try is clicked, and travel with
@@ -106,7 +329,8 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
       if (openedAt === opening.current) setTried({ terms, result });
     },
     onError: (error) => {
-      if (!isConditionError(errorText(error))) toast.error("Could not try it", { description: errorText(error) });
+      if (isConditionError(errorText(error))) showConditionError();
+      else toast.error("Could not try it", { description: errorText(error) });
     },
   });
   const runTry = () => {
@@ -142,22 +366,33 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
         department,
         condition,
         anyway,
+        replaces: replacing ?? "",
       }),
     onSuccess: (response) => {
       // What did not stop the grant is said with it.
-      toast.success("Mandate granted", response.notes.length ? { description: response.notes.join(" ") } : undefined);
-      setOpen(false);
+      toast.success(replacing ? "Mandate changed" : "Mandate granted", response.notes.length ? { description: response.notes.join(" ") } : undefined);
+      onOpenChange(false);
       setAccountableFor(null);
       onDone();
     },
     onError: (error) => {
       const text = errorText(error);
-      if (!isConditionError(text) && !isGrantProblem(text)) toast.error("Could not grant", { description: text });
+      if (isConditionError(text)) showConditionError();
+      else if (!isGrantProblem(text) && !isReplacedEnded(text)) toast.error("Could not grant", { description: text });
     },
   });
   // A grant that would not allow what it seems to is shown above the
   // button, with the choice to grant it anyway.
   const isGrantProblem = (text: string) => text.startsWith("this mandate would not do what it seems to");
+  // The mandate a change replaces ended meanwhile: it can go on as a new grant.
+  const isReplacedEnded = (text: string) => text.includes("the mandate it replaces is no longer in force");
+  // A condition refused on Grant or Try is shown where it is written, on
+  // the limits step, with the caret in it.
+  const showConditionError = () => {
+    setConditionOpen(true);
+    setStep(2);
+    requestAnimationFrame(() => conditionRef.current?.focus());
+  };
   // A refusal of the condition is shown at the field, where it can be fixed:
   // only when there is one, and the server's message is about it.
   const isConditionError = (text: string) => !!condition.trim() && /\bcondition\b/i.test(text) && !isGrantProblem(text);
@@ -166,12 +401,39 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
   const latest = grant.submittedAt >= tryDraft.submittedAt ? grant : tryDraft;
   const refusal = latest.isError ? errorText(latest.error) : "";
   const conditionError = isConditionError(refusal) ? refusal : "";
+  // A field or an example picked below the condition goes in at the caret,
+  // joined to what is there with &&.
+  const conditionRef = React.useRef<HTMLTextAreaElement>(null);
+  const insertCondition = (text: string) => {
+    const field = conditionRef.current;
+    // The caret as the field last had it: a click on a field's button takes
+    // the focus from the textarea before it lands.
+    const at = Math.min(caret.current ?? condition.length, condition.length);
+    const before = condition.slice(0, at).trimEnd();
+    const after = condition.slice(at).trimStart();
+    const whole = /^payload\.|^facts\./.test(text) && / /.test(text);
+    const joined = before && whole && !/(&&|\|\||\(|!)$/.test(before) ? `${before} && ${text}` : before ? `${before} ${text}` : text;
+    const next = after ? `${joined} ${after}` : joined;
+    setCondition(next);
+    caret.current = joined.length;
+    if (grant.isError) grant.reset();
+    if (tryDraft.isError) tryDraft.reset();
+    requestAnimationFrame(() => {
+      // Only while the text is still what was put in: an edit in between
+      // keeps its own caret.
+      if (!field || field.value !== next) return;
+      field.focus();
+      field.setSelectionRange(joined.length, joined.length);
+    });
+  };
   // "Grant it anyway" stands only beside the terms that were checked: an
   // edit since asks again, with a plain Grant.
   const grantProblem = latest === grant && isGrantProblem(refusal) && grant.variables?.terms === terms ? refusal : "";
+  // Two agents may share a name: the options tell them apart (lib/names.ts).
+  const optionLabels = agentLabels(agents.data?.agents ?? []);
   const agentOptions = (agents.data?.agents ?? [])
     .filter((a) => !a.revokedAt)
-    .map((a) => ({ value: a.id, label: a.name }))
+    .map((a) => ({ value: a.id, label: optionLabels.get(a.id) ?? a.name }))
     .concat([{ value: "*", label: "Every agent of the tenant" }]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -187,24 +449,68 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
         )}
       </DialogTrigger>
       <DialogContent
+        keepOnOutsideClick
         className="w-[min(820px,calc(100vw-32px))]"
-        title={tryOnly ? "Try a mandate" : "Grant a mandate"}
+        title={tryOnly ? "Try a mandate" : replacing ? `Change ${start?.policy ?? "a mandate"}` : "Grant a mandate"}
         description={
           tryOnly
             ? "See what a mandate would have done to the proposals already made, and how that compares with what people decided. Nothing is granted."
-            : "A mandate lets an agent have actions carried out without anyone looking, within the limits you set here."
+            : replacing
+              ? "A mandate is never edited in place. Change what you need: granting puts a new mandate with these terms in its place, and revokes the old one at the same moment."
+              : "A mandate lets an agent have actions carried out without anyone looking, within the limits you set here."
         }
       >
         <form
           className="flex flex-col gap-4"
+          // The checks are in code and said at their fields: the browser's
+          // own cannot show its bubble on a field in a hidden step.
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (tryOnly) runTry();
+            // Enter moves on a step, and grants or tries only on the last.
+            if (step < 3) {
+              if (stepDone(step)) goTo(step + 1);
+            } else if (tryOnly) runTry();
             else if (ready) grant.mutate({ anyway: false, terms });
           }}
         >
-          <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
-            <div className="flex flex-col gap-4">
+          <ol className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]" aria-label="Steps">
+            {stepNames.map((name, i) => {
+              const n = i + 1;
+              const reachable = n === 1 || stepDone(n - 1);
+              return (
+                <li key={name}>
+                  <button
+                    type="button"
+                    disabled={!reachable}
+                    aria-current={step === n ? "step" : undefined}
+                    onClick={() => goTo(n)}
+                    className={cn(
+                      "inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] px-1 disabled:opacity-50 sm:min-h-8",
+                      step === n ? "font-medium text-foreground" : "text-muted hover:text-foreground",
+                    )}
+                  >
+                    <span className={cn("grid size-5 place-items-center rounded-full border text-[11px]", step === n ? "border-foreground bg-foreground text-background" : "border-border")}>{n}</span>
+                    {name}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="sr-only" aria-live="polite">
+            Step {step} of 3: {stepNames[step - 1]}
+          </p>
+          {stalePicked.length > 0 ? (
+            <Card className="border-warning/50 bg-warning-soft p-3 text-[13px] text-warning-ink" role="alert">
+              <p>
+                {stalePicked.join(", ")} can no longer be granted: removed since, or never carried out without a person.{" "}
+                <button type="button" className="font-medium underline underline-offset-2" onClick={() => setPicked(picked.filter((k) => grantable.has(k)))}>
+                  Remove {stalePicked.length === 1 ? "it" : "them"}
+                </button>
+              </p>
+            </Card>
+          ) : null}
+          <div hidden={step !== 1} ref={stepRefs[0]} className="flex flex-col gap-4">
           <Field label="Agent" htmlFor="agent">
             {agents.data ? (
               <Select id="agent" value={agentId} onValueChange={setAgentId} options={agentOptions} placeholder="Choose an agent" />
@@ -216,7 +522,12 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
           </Field>
           {agents.isError && agents.data ? <StaleNote error={agents.error} className="-mt-2" /> : null}
           <fieldset>
-            <legend className="mb-1.5 text-[13px] font-medium">Actions</legend>
+            <legend className="text-[13px] font-medium">Actions</legend>
+            {usualWait ? (
+              <p className="mb-1.5 text-[12.5px] text-muted">What the mandate does not cover waits up to {durationLabel(usualWait)} for a person.</p>
+            ) : (
+              <div className="mb-1.5" />
+            )}
             {!actions.data ? (
               actions.isError ? (
                 <ErrorState className="py-4" title="Could not load the actions" error={actions.error} onRetry={() => actions.refetch()} />
@@ -224,14 +535,14 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                 <Skeleton className="h-20" />
               )
             ) : defined.length === 0 ? (
-              <p className="text-[13px] text-muted">No actions are defined yet. Define one under Agents & actions first.</p>
+              <p className="text-[13px] text-muted">No actions are defined yet. Define one under Actions first.</p>
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {defined.map((a) => {
                   const never = !a.mayExecute || a.risk === "high";
                   return (
                     <li key={a.key}>
-                      <label className={never ? "flex items-center gap-2 text-[13.5px] text-muted" : "flex items-center gap-2 text-[13.5px]"}>
+                      <label className={cn("flex min-h-10 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13.5px] sm:min-h-0", never && "text-muted")}>
                         <input
                           type="checkbox"
                           disabled={never}
@@ -240,7 +551,11 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                         />
                         <span className="font-mono text-[12.5px]">{a.key}</span>
                         <Badge tone={riskTone[a.risk] ?? "neutral"}>{riskLabel[a.risk]}</Badge>
-                        <span className="text-muted">{never ? "always waits for a person" : `waits up to ${durationLabel(a.waitSeconds)} for a person otherwise`}</span>
+                        {never ? (
+                          <span className="text-[12.5px] text-muted">never without a person</span>
+                        ) : Number(a.waitSeconds) !== usualWait ? (
+                          <span className="text-[12.5px] text-muted">waits up to {durationLabel(a.waitSeconds)}</span>
+                        ) : null}
                       </label>
                     </li>
                   );
@@ -260,9 +575,9 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
               <p className="mt-1 text-xs text-muted">A key, a prefix such as tickets.*, or * for every action, including ones defined later.</p>
             </details>
           </fieldset>
-            </div>
-            <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4">
+          </div>
+          <div hidden={step !== 2} ref={stepRefs[1]} className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Up to risk" htmlFor="risk" hint="High is never delegated.">
               <Select
                 id="risk"
@@ -274,7 +589,7 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                 ]}
               />
             </Field>
-            <Field label="Budget, executions per month" htmlFor="budget" hint="Once this many have run this month, further proposals wait for a person.">
+            <Field label="Budget per month" htmlFor="budget" hint="How many it may carry out each month; past that, proposals wait for a person.">
               <Input id="budget" type="number" min={1} step={1} value={budget} onChange={(e) => setBudget(e.target.value)} aria-invalid={!!budget && !budgetValid} aria-describedby={budget && !budgetValid ? "budget-error" : undefined} />
               {budget && !budgetValid ? (
                 <p id="budget-error" className="mt-1 text-[12px] text-danger-ink">
@@ -282,38 +597,39 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                 </p>
               ) : null}
             </Field>
+            {tryOnly ? null : (
+            <Field label="Valid for, days" htmlFor="days" hint="1 to 366.">
+              <Input id="days" type="number" min={1} max={366} value={days} onChange={(e) => setDays(e.target.value)} aria-invalid={!daysValid} aria-describedby={!daysValid ? "days-error" : undefined} />
+              {!daysValid ? (
+                <p id="days-error" className="mt-1 text-[12px] text-danger-ink">
+                  A whole number of days, 1 to 366.
+                </p>
+              ) : null}
+            </Field>
+            )}
           </div>
-          {tryOnly ? null : (
+          {showCondition ? (
             <>
-          <Field label="Policy reference" htmlFor="policy" hint="The document this mandate rests on, such as AI-POLICY-2026-01 §4. Recorded with every decision; the document itself is not stored or checked.">
-            <Input id="policy" value={policy} onChange={(e) => setPolicy(e.target.value)} />
-          </Field>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Valid for, days" htmlFor="days">
-              <Input id="days" type="number" min={1} max={366} value={days} onChange={(e) => setDays(e.target.value)} />
-            </Field>
-            <Field label="Department" htmlFor="department" hint="A label for finding things. It limits nothing yet.">
-              <Input id="department" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="optional" />
-            </Field>
-          </div>
-            </>
-          )}
-            </div>
-          </div>
           <Field
             label="Condition on the payload, optional"
             htmlFor="condition"
-            hint={
-              'Narrows the mandate to proposals whose payload meets it, such as payload.amount <= 500 && payload.currency in ["EUR", "SEK"]. ' +
-              "Fields are compared with values (== != < <= > >= in) and combined with && || !. Where an action has a checker, facts.field reads what " +
-              "the system holds, such as facts.amount_paid <= 50. The database checks it again on every use."
-            }
+            hint="Without one, the mandate allows any payload. Compare a field with a value (== != < <= > >= in) and join comparisons with && || !."
           >
             <Textarea
               id="condition"
+              ref={conditionRef}
               value={condition}
+              onSelect={(e) => {
+                caret.current = e.currentTarget.selectionStart;
+              }}
+              // A click on a field's button blurs the textarea first: where
+              // the caret stood then is where the field goes in.
+              onBlur={(e) => {
+                caret.current = e.currentTarget.selectionStart;
+              }}
               onChange={(e) => {
                 setCondition(e.target.value);
+                caret.current = e.target.selectionStart;
                 if (grant.isError) grant.reset();
                 if (tryDraft.isError) tryDraft.reset();
               }}
@@ -330,15 +646,39 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
             <p id="condition-error" role="alert" className="-mt-2 overflow-x-auto whitespace-pre font-mono text-[12px] text-danger-ink">
               {conditionError}
             </p>
-          ) : null}
+          ) : (
+            <ConditionCheck condition={condition} patterns={patterns} />
+          )}
+          <ConditionFields covered={covered} patterns={patterns} onPick={insertCondition} />
+            </>
+          ) : (
+            <div>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setConditionOpen(true)}>
+                <Plus /> Add a condition on the payload
+              </Button>
+              <p className="mt-1 text-[12.5px] text-muted">Without one, the mandate allows any payload, such as any amount.</p>
+            </div>
+          )}
+          </div>
+          <div hidden={step !== 3} ref={stepRefs[2]} className="flex flex-col gap-4">
+          {tryOnly ? null : (
+            <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+          <Field label="Policy reference" htmlFor="policy" hint="The document this mandate rests on, such as AI-POLICY-2026-01 §4. Recorded with every decision; the document itself is not stored or checked.">
+            <Input id="policy" value={policy} onChange={(e) => setPolicy(e.target.value)} />
+          </Field>
+            <Field label="Department" htmlFor="department" hint="A label; it limits nothing.">
+              <Input id="department" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="optional" />
+            </Field>
+            </div>
+          )}
           <Card className="flex flex-col gap-3 p-4">
+            <div>
+              <p className="text-[13.5px] font-medium">Try it against the record</p>
+              <p className="text-[12.5px] text-muted">
+                What these terms would have done to the proposals made so far, set against what people decided. Nothing is granted or written.
+              </p>
+            </div>
             <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-[13.5px] font-medium">Try it against the record</p>
-                <p className="text-[12.5px] text-muted">
-                  What these terms would have done to the proposals made so far, set against what people decided. Nothing is granted or written.
-                </p>
-              </div>
               <Field label="Made from, UTC" htmlFor="since">
                 <Input
                   id="since"
@@ -374,6 +714,8 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                 <FlaskConical /> Try against the record
               </Button>
             </div>
+            {/* Said once under the row, so the button lines up with the dates. */}
+            <p className="-mt-1 text-[12px] text-muted">Leave a date empty to try from the start, or up to now.</p>
             {!canTry && loaded ? (
               <p className="text-[12.5px] text-muted">To try, choose an agent, at least one action and a whole budget.</p>
             ) : null}
@@ -404,6 +746,11 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
                 )}
                 . The budget counts executions, not money.
               </p>
+              {replacing ? (
+                <p className="mt-1">
+                  It replaces {start?.policy}, which is revoked when this is granted. Its budget starts from zero this month, and its days count from today.
+                </p>
+              ) : null}
               {patterns.includes("*") ? <p className="mt-1">The pattern * also covers every action defined later.</p> : null}
               {covered.length > effective.length ? (
                 <p className="mt-1">
@@ -413,6 +760,25 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
               <label className="mt-3 flex items-center gap-2 font-medium">
                 <input type="checkbox" checked={accountable} onChange={(e) => setAccountableFor(e.target.checked ? terms : null)} />I am accountable for this delegation
               </label>
+            </Card>
+          ) : null}
+          {latest === grant && grant.isError && isReplacedEnded(refusal) && replacing ? (
+            <Card className="border-danger/50 p-3 text-[13px]" role="alert">
+              <p className="font-medium">{start?.policy} is no longer in force.</p>
+              <p className="mt-1 text-muted">It was revoked or ran out while this was open, so there is nothing to replace.</p>
+              <div className="mt-2 flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setReplaceDropped(true);
+                    grant.reset();
+                  }}
+                >
+                  Grant it as a new mandate
+                </Button>
+              </div>
             </Card>
           ) : null}
           {grantProblem && !tryOnly ? (
@@ -426,13 +792,26 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
               </div>
             </Card>
           ) : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {loaded && (step < 3 ? !stepDone(step) : !tryOnly && !ready) && stepHint(step) ? (
+              <p className="mr-auto text-[12.5px] text-muted">{stepHint(step)}</p>
+            ) : null}
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {tryOnly ? "Close" : "Cancel"}
             </Button>
-            {tryOnly ? null : (
+            {step > 1 ? (
+              <Button type="button" variant="secondary" onClick={() => goTo(step - 1)}>
+                Back
+              </Button>
+            ) : null}
+            {step < 3 ? (
+              <Button type="button" disabled={!stepDone(step)} onClick={() => goTo(step + 1)}>
+                Next
+              </Button>
+            ) : tryOnly ? null : (
               <Button type="submit" loading={grant.isPending} disabled={!ready}>
-                Grant mandate
+                {replacing ? "Grant the change" : "Grant mandate"}
               </Button>
             )}
           </div>
@@ -492,11 +871,13 @@ function TriedList({ title, total, list, empty }: { title: string; total: bigint
           {list.map((p) => (
             <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-[12.5px]">
               <span className="font-mono text-muted">{formatDate(p.proposedAt)}</span>
-              <span className="font-mono">{p.action}</span>
+              {/* What it was leads, the action and its risk; the agent's title follows, marked as the agent's. */}
               {/* A new tab, so the draft and its results stay where they are. */}
-              <Link to={`/inbox/${p.id}`} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-accent underline-offset-4 hover:underline">
-                {p.title}
+              <Link to={`/inbox/${p.id}`} target="_blank" rel="noopener noreferrer" className="font-mono text-accent underline decoration-border-strong underline-offset-4 hover:decoration-current">
+                {p.action}
               </Link>
+              <RiskBadge risk={p.risk} />
+              <span className="min-w-0 flex-1 truncate italic text-muted">“{p.title}”</span>
               {p.dryRun ? <Badge tone="neutral">dry run</Badge> : null}
               <span className="w-full text-muted">
                 {verdictText(p)}
@@ -640,14 +1021,44 @@ function TryResults({ result, everyAgent, windowed }: { result: TryMandateRespon
   );
 }
 
+// The address that opens the grant on a mandate's terms, to change it: the
+// grant replaces it (GrantMandateRequest.replaces).
+function changeLink(mandate: Mandate) {
+  return `/mandates?${new URLSearchParams({
+    grant: "1",
+    agent: mandate.agentId || "*",
+    action: mandate.actions.join(","),
+    risk: mandate.maxRisk,
+    budget: String(mandate.budgetCount),
+    condition: mandate.condition,
+    department: mandate.department,
+    policy: mandate.policyRef,
+    replaces: mandate.id,
+  })}`;
+}
+
+// What a mandate's actions read as in a sentence: a pattern as the family
+// it covers.
+function actionsText(actions: string[]) {
+  return actions.map((a) => (a === "*" ? "every action" : a.endsWith(".*") ? `any ${a.slice(0, -2)} action` : a)).join(", ");
+}
+
+// The first day of next month, UTC, when every budget starts again.
+function nextMonth(now: Date) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+}
+
 function MandateRow({
   mandate,
+  linked,
   agentName,
   agentRevoked,
   canRevoke,
   onChanged,
 }: {
   mandate: Mandate;
+  /** Whether a link opened the page on this mandate. */
+  linked: boolean;
   agentName: string;
   agentRevoked: boolean;
   canRevoke: boolean;
@@ -660,6 +1071,9 @@ function MandateRow({
     onSuccess: () => {
       toast.success("Mandate revoked");
       onChanged();
+      // The row goes from the list: focus goes to the list's heading, not
+      // to the top of the page.
+      document.getElementById("mandates-count")?.focus();
     },
     onError: (error) => toast.error("Could not revoke", { description: errorText(error) }),
   });
@@ -668,26 +1082,57 @@ function MandateRow({
   const share = budget ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
   // The clock is read once per mount: a mandate that expires while the page is open shows on the next refresh.
   const [now] = React.useState(() => new Date());
-  const expired = !!mandate.validUntil && timestampDate(mandate.validUntil) < now;
+  const until = mandate.validUntil ? timestampDate(mandate.validUntil) : null;
+  const expired = !!until && until < now;
   // A revoked agent can no longer propose, so its mandates can no longer
   // apply, though the server still lists them as not revoked and not expired.
   const ended = !!mandate.revokedAt || expired || agentRevoked;
+  const daysLeft = until ? Math.max(0, Math.ceil((until.getTime() - now.getTime()) / 86_400_000)) : 0;
+  const spentOut = !ended && budget > 0 && spent >= budget;
   return (
-    <li className="border-t border-border px-5 py-4 first:border-t-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="font-medium">{agentName}</p>
-        <span className="font-mono text-[12px] text-accent">{mandate.actions.join(", ")}</span>
-        <Badge tone={mandate.maxRisk === "medium" ? "warning" : "success"}>up to {riskLabel[mandate.maxRisk]?.toLowerCase()} risk</Badge>
-        {mandate.department ? <Badge tone="neutral">{mandate.department}</Badge> : null}
-        {mandate.revokedAt ? (
-          <Badge tone="neutral">revoked</Badge>
-        ) : expired ? (
-          <Badge tone="neutral">expired</Badge>
-        ) : agentRevoked ? (
-          <Badge tone="neutral">agent revoked</Badge>
-        ) : null}
+    <li id={`mandate-${mandate.id}`} className={cn("scroll-mt-4 border-t border-border px-5 py-4 first:border-t-0", linked && "bg-selected")} aria-current={linked || undefined}>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* The policy it rests on names it: it is what a decision cites. */}
+            <h3 className="font-medium">{mandate.policyRef}</h3>
+            {mandate.revokedAt ? (
+              <Badge tone="neutral">revoked</Badge>
+            ) : expired ? (
+              <Badge tone="neutral">expired</Badge>
+            ) : agentRevoked ? (
+              <Badge tone="neutral">agent revoked</Badge>
+            ) : spentOut ? (
+              <Badge tone="danger">budget spent</Badge>
+            ) : (
+              <Badge tone="success">in force</Badge>
+            )}
+            {mandate.department ? <Badge tone="neutral">{mandate.department}</Badge> : null}
+          </div>
+          {/* What it does, as one sentence: who, what, how far, on what. */}
+          <p className="mt-1 text-[14px] leading-relaxed">
+            <span className="font-medium">{agentName}</span> {ended ? "could have" : "may have"}{" "}
+            <span className="font-mono text-[12.5px]">{actionsText(mandate.actions)}</span> carried out without a person, up to{" "}
+            <span className="font-medium">{riskLabel[mandate.maxRisk]?.toLowerCase()} risk</span>
+            {mandate.condition ? (
+              <>
+                , only when <code className="font-mono text-[12.5px]">{mandate.condition}</code>
+              </>
+            ) : (
+              <>, whatever the payload says</>
+            )}
+            .
+          </p>
+        </div>
         {canRevoke && !ended ? (
-          <div className="ml-auto flex gap-2">
+          <div className="flex gap-2 sm:shrink-0">
+            {confirming ? null : (
+              <Button variant="secondary" size="sm" asChild>
+                <Link to={changeLink(mandate)} aria-label={`Change ${mandate.policyRef}`}>
+                  Change
+                </Link>
+              </Button>
+            )}
             {confirming ? (
               <>
                 {/* Cancel takes the trigger's place, so the click that armed this never lands on the danger button. */}
@@ -699,30 +1144,61 @@ function MandateRow({
                 </Button>
               </>
             ) : (
-              <Button variant="secondary" size="sm" ref={revokeTrigger()} onClick={() => setConfirming(true)}>
+              <Button variant="ghost" size="sm" ref={revokeTrigger()} onClick={() => setConfirming(true)}>
                 Revoke
               </Button>
             )}
           </div>
         ) : null}
       </div>
-      {mandate.condition ? (
-        <p className="mt-1 text-[13px]">
-          <span className="text-muted">Only when </span>
-          <code className="font-mono text-[12px]">{mandate.condition}</code>
+      {confirming ? (
+        <p className="mt-2 text-[13px] text-danger-ink" role="status">
+          Revoking takes effect at once: {agentName}&rsquo;s {mandate.actions.join(", ")} wait for a person from now on, unless another mandate allows
+          them. What it allowed stays in the record.
         </p>
       ) : null}
-      <p className="mt-1 text-[12.5px] text-muted">
-        Policy {mandate.policyRef} · valid {formatDate(mandate.validFrom)} to {formatDate(mandate.validUntil)} · {shortId(mandate.id)}
-      </p>
-      <div className="mt-2 flex items-center gap-3">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label="Budget used this month">
-          <div className={share >= 100 ? "h-full bg-danger" : share >= 80 ? "h-full bg-warning" : "h-full bg-success"} style={{ width: `${share}%` }} />
+      <dl className="mt-3 grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <dt className="text-[12px] text-muted">{ended ? "Budget" : "Budget this month"}</dt>
+          <dd className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-border-strong" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label="Budget used this month">
+              <div className={share >= 100 ? "h-full bg-danger" : share >= 80 ? "h-full bg-warning" : "h-full bg-success"} style={{ width: `${share}%` }} />
+            </div>
+            <span className="shrink-0 font-mono text-[12px] tabular-nums text-muted">
+              {/* The label says it is executions this month; the figure stays short. */}
+              {ended ? `${spent} of ${budget} used, before it ended` : `${spent} of ${budget} used · ${spent >= budget ? "none" : budget - spent} left`}
+            </span>
+          </dd>
         </div>
-        <span className="font-mono text-[12px] text-muted">
-          {spent} / {executions(budget)} this month
-        </span>
-      </div>
+        <div>
+          <dt className="text-[12px] text-muted">Valid</dt>
+          <dd className="mt-1">
+            {formatDate(mandate.validFrom)} to {formatDate(mandate.validUntil)}
+            {!ended ? <span className="text-muted"> · {countOf(daysLeft, "day", "days")} left</span> : null}
+          </dd>
+        </div>
+      </dl>
+      {spentOut ? (
+        <p className="mt-2 text-[13px]">
+          <span className="text-muted">
+            What it covers waits for a person until the budget starts again on {formatDate(timestampFromDate(nextMonth(now)))}.
+          </span>
+          {canRevoke ? (
+            <>
+              <span className="text-muted"> To allow more before then, </span>
+              <Link to={changeLink(mandate)} className="inline-flex min-h-10 items-center font-medium underline underline-offset-2 sm:min-h-0">
+                change it
+              </Link>
+              <span className="text-muted">: the replacement&rsquo;s budget counts from zero.</span>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      <p className="mt-2 text-[12.5px]">
+        <Link to={`/inbox?view=history&mandate=${mandate.id}`} className="inline-flex min-h-10 items-center underline underline-offset-2 sm:min-h-0">
+          What it allowed
+        </Link>
+      </p>
     </li>
   );
 }
@@ -730,10 +1206,39 @@ function MandateRow({
 export function MandatesPage() {
   const session = useSession();
   const queryClient = useQueryClient();
-  const [includeEnded, setIncludeEnded] = React.useState(false);
-  const mandates = useQuery({ queryKey: ["mandates", includeEnded], queryFn: () => api.mandates.listMandates({ includeEnded }) });
+  // A link to one mandate (#mandate-<id>, from a decision) shows the ended
+  // ones too, since the mandate it names may have ended since.
+  const [includeEnded, setIncludeEnded] = React.useState(() => window.location.hash.startsWith("#mandate-"));
+  const list0 = useQuery({ queryKey: ["mandates", includeEnded], queryFn: () => api.mandates.listMandates({ includeEnded }) });
+  // The mandate a link names, marked, and scrolled to once its row is there.
+  const { hash } = useLocation();
+  // /mandates?grant=1&agent=…&action=…&risk=…: a grant to start from.
+  const [params, setParams] = useSearchParams();
+  const grantStart: GrantStart | undefined =
+    params.get("grant") && params.get("agent") && params.get("action")
+      ? {
+          agentId: params.get("agent")!,
+          actions: params.get("action")!.split(","),
+          risk: params.get("risk") ?? "low",
+          budget: params.get("budget") ?? undefined,
+          condition: params.get("condition") ?? undefined,
+          department: params.get("department") ?? undefined,
+          policy: params.get("policy") ?? undefined,
+          replaces: params.get("replaces") ?? undefined,
+        }
+      : undefined;
+  const linked = hash.startsWith("#mandate-") ? hash.slice("#mandate-".length) : "";
+  const scrolled = React.useRef("");
+  React.useEffect(() => {
+    if (!linked || scrolled.current === linked || !list0.data) return;
+    const row = document.getElementById(`mandate-${linked}`);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    scrolled.current = linked;
+  }, [linked, list0.data]);
+  const mandates = list0;
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
-  const names = new Map((agents.data?.agents ?? []).map((a) => [a.id, a.name]));
+  const names = agentLabels(agents.data?.agents ?? []);
   const revokedAgents = new Set((agents.data?.agents ?? []).filter((a) => !!a.revokedAt).map((a) => a.id));
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["mandates"] });
@@ -750,16 +1255,20 @@ export function MandatesPage() {
         }
         title="Mandates"
       >
-        <label className="mr-2 flex items-center gap-2 text-[13px] text-muted">
+        <label className="mr-2 flex min-h-10 items-center gap-2 text-[13px] text-muted">
           <input type="checkbox" checked={includeEnded} onChange={(e) => setIncludeEnded(e.target.checked)} /> Show ended
         </label>
-        {session.isOwner ? <GrantDialog onDone={refresh} /> : <GrantDialog onDone={refresh} tryOnly />}
+        {session.isOwner ? (
+          <GrantDialog onDone={refresh} start={grantStart} onClosed={() => grantStart && setParams(new URLSearchParams(), { replace: true })} />
+        ) : (
+          <GrantDialog onDone={refresh} tryOnly />
+        )}
       </PageHeader>
       <div className="max-w-5xl px-6 py-6 lg:px-8">
         <p className="mb-6 max-w-2xl text-[15px] leading-relaxed text-foreground/85">
-          A mandate lets an agent have actions carried out without a person: up to a risk, within a budget per calendar month, resting on a
-          policy reference, until a date. Everything outside a mandate waits in the inbox, and the database checks each use of a mandate
-          against what is written here.{session.isOwner ? "" : " You are a reviewer here; owners grant and revoke mandates."}
+          A mandate lets an agent have actions carried out without a person, within the limits it states. Whatever no mandate allows waits in the
+          inbox. To change a mandate, use <span className="font-medium">Change</span>: a new one with your terms takes its place in one step.
+          {session.isOwner ? "" : " You are a reviewer here; owners grant, change and revoke mandates."}
         </p>
         {mandates.isError && mandates.data ? <StaleNote error={mandates.error} className="mb-2" /> : null}
         {mandates.isPending ? (
@@ -772,11 +1281,16 @@ export function MandatesPage() {
           </EmptyState>
         ) : (
           <Card>
+            <h2 id="mandates-count" tabIndex={-1} className="label-mono border-b border-border px-5 py-2.5 text-[11px] text-muted outline-none">
+              {list.length} {list.length === 1 ? "mandate" : "mandates"}
+              {includeEnded ? ", ended ones included" : " in force"}
+            </h2>
             <ul>
               {list.map((m) => (
                 <MandateRow
                   key={m.id}
                   mandate={m}
+                  linked={m.id === linked}
                   agentName={m.agentId ? (names.get(m.agentId) ?? shortId(m.agentId)) : "Every agent"}
                   agentRevoked={!!m.agentId && revokedAgents.has(m.agentId)}
                   canRevoke={session.isOwner}

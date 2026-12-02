@@ -22,32 +22,45 @@ type Counted struct {
 	Newest  time.Time
 }
 
-// Trouble is a delivery or a check of facts that went wrong, or needs a
-// person: Kind is the delivery's status (refused, not_sent, unknown) or
-// the check's outcome (refused, failed), Detail what was recorded.
-type Trouble struct {
-	ProposalId uuid.UUID
-	AgentId    uuid.UUID
-	Action     string
-	Title      string
-	Delivery   bool
-	Kind       string
-	Detail     string
-	At         time.Time
+// FollowUp is a delivery a person must act on for it to end: settle an
+// unknown outcome (Status unknown) from SettlesFrom, or send again one never
+// sent (Status not_sent) until SendsUntil.
+type FollowUp struct {
+	ProposalId  uuid.UUID
+	AgentId     uuid.UUID
+	Action      string
+	Title       string
+	Status      string
+	Detail      string
+	Url         string
+	At          time.Time
+	SettlesFrom time.Time
+	SendsUntil  time.Time
+}
+
+// Group counts what needs attention of one kind, next step, action and
+// receiver host. NextStep is settle or send_again for what a person must act
+// on, and empty for what went wrong with nothing left to do in pgmandate;
+// Ready counts those a person can act on now.
+type Group struct {
+	Kind, NextStep, Action, Host string
+	N, Ready                     int64
+	Oldest, Newest               time.Time
+	// Detail is the newest failure recorded in the group.
+	Detail string
 }
 
 // Recorded is what the overview reads from the record for a window, in
-// one transaction: the counts, and the deliveries and checks in trouble.
+// one transaction: the counts, what a person must follow up, and what
+// needs attention counted by group.
 type Recorded struct {
 	Counts []Counted
 	// FailedDeliveries are the deliveries that ended without being done in
 	// the window, counted by agent and action (Status empty, Newest unset).
 	FailedDeliveries []Counted
-	Deliveries       []Trouble
-	Checks           []Trouble
-	// DeliveriesTotal and ChecksTotal count what the two lists, cut at 200,
-	// would hold.
-	DeliveriesTotal, ChecksTotal int64
+	// FollowUp is cut at 200, the oldest first; the groups count all of it.
+	FollowUp []FollowUp
+	Groups   []Group
 }
 
 // Overview reads the record of a window [since, until) for the overview.
@@ -69,26 +82,21 @@ func (s *Service) Overview(ctx context.Context, since, until time.Time) (Recorde
 		for _, f := range failed {
 			out.FailedDeliveries = append(out.FailedDeliveries, Counted{AgentId: f.AgentId, Action: f.Action, N: f.N})
 		}
-		deliveries, err := q.OverviewDeliveries(ctx, repo.OverviewDeliveriesParams{Since: since, Until: until})
+		follow, err := q.OverviewFollowUp(ctx)
 		if err != nil {
 			return err
 		}
-		for _, d := range deliveries {
-			out.Deliveries = append(out.Deliveries, Trouble{ProposalId: d.ProposalId, AgentId: d.AgentId, Action: d.Action, Title: d.Title,
-				Delivery: true, Kind: d.Status, Detail: d.LastError, At: d.At})
+		for _, f := range follow {
+			out.FollowUp = append(out.FollowUp, FollowUp{ProposalId: f.ProposalId, AgentId: f.AgentId, Action: f.Action, Title: f.Title,
+				Status: f.Status, Detail: f.LastError, Url: f.Url, At: f.At, SettlesFrom: f.SettlesFrom, SendsUntil: f.SendsUntil})
 		}
-		totals, err := q.OverviewTroubleTotals(ctx, repo.OverviewTroubleTotalsParams{Since: since, Until: until})
+		groups, err := q.OverviewAttentionGroups(ctx, repo.OverviewAttentionGroupsParams{Since: since, Until: until})
 		if err != nil {
 			return err
 		}
-		out.DeliveriesTotal, out.ChecksTotal = totals.Deliveries, totals.Checks
-		checks, err := q.OverviewChecks(ctx, repo.OverviewChecksParams{Since: since, Until: until})
-		if err != nil {
-			return err
-		}
-		for _, c := range checks {
-			out.Checks = append(out.Checks, Trouble{ProposalId: c.ProposalId, AgentId: c.AgentId, Action: c.Action, Title: c.Title,
-				Kind: c.Outcome, Detail: c.Failure, At: c.AnsweredAt})
+		for _, g := range groups {
+			out.Groups = append(out.Groups, Group{Kind: g.Kind, NextStep: g.NextStep, Action: g.Action, Host: g.Host, N: g.N, Ready: g.Ready,
+				Oldest: g.Oldest, Newest: g.Newest, Detail: g.Detail})
 		}
 		return nil
 	})

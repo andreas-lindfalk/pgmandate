@@ -8,11 +8,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +34,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/auth"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
+	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
@@ -608,6 +611,352 @@ func (s *ApiSuite) Test_TheInboxFiltersByAgentAndAction() {
 	s.Require().Zero(none.GetTotal())
 	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{AgentId: "nope"})
 	s.code(err, connect.CodeInvalidArgument)
+}
+
+func (s *ApiSuite) Test_TheInboxPagesWithoutLosingOrRepeatingAProposal() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	propose := func(title string) string {
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.manual", Title: title, Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+		return p.Id.String()
+	}
+	var made []string
+	for i := range 7 {
+		made = append(made, propose(fmt.Sprintf("Waiting %d", i)))
+	}
+	// pages lists every page; between returns the totals each page gave.
+	pages := func(oldestFirst bool, between func(page int)) (seen []string, totals []int64) {
+		token := ""
+		for page := 0; page < 10; page++ {
+			resp, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", Limit: 3, OldestFirst: oldestFirst, PageToken: token})
+			s.Require().NoError(err)
+			s.Require().LessOrEqual(len(resp.GetProposals()), 3)
+			for _, p := range resp.GetProposals() {
+				seen = append(seen, p.GetId())
+			}
+			totals = append(totals, resp.GetTotal())
+			if between != nil {
+				between(page)
+			}
+			if token = resp.GetNextPageToken(); token == "" {
+				return seen, totals
+			}
+		}
+		s.FailNow("the pages do not end")
+		return nil, nil
+	}
+
+	// Newest first. One that arrives after the first page does not move the
+	// pages after it: they go on from where the first ended.
+	var late string
+	seen, totals := pages(false, func(page int) {
+		if page == 0 {
+			late = propose("Late")
+		}
+	})
+	want := slices.Clone(made)
+	slices.Reverse(want)
+	s.Require().Equal(want, seen, "every proposal once, newest first, and the late one not in the middle")
+	s.Require().Equal(int64(7), totals[0], "the first page counts what matches")
+	for _, total := range totals[1:] {
+		s.Require().Zero(total, "the pages after it are not counted again")
+	}
+
+	// Oldest first, as a queue is worked: all eight, and a last page that is
+	// exactly full has no page after it.
+	seen, _ = pages(true, nil)
+	s.Require().Equal(append(slices.Clone(made), late), seen)
+	full, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", Limit: 4, OldestFirst: true})
+	s.Require().NoError(err)
+	s.Require().EqualValues(8, full.GetTotal(), "a first page counts the late one too")
+	last, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", Limit: 4, OldestFirst: true, PageToken: full.GetNextPageToken()})
+	s.Require().NoError(err)
+	s.Require().Len(last.GetProposals(), 4)
+	s.Require().Empty(last.GetNextPageToken(), "a full last page offers no empty page after it")
+	uncounted, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", NoTotal: true})
+	s.Require().NoError(err)
+	s.Require().Len(uncounted.GetProposals(), 8)
+	s.Require().Zero(uncounted.GetTotal(), "no_total leaves the count out")
+
+	// A page that is not full has nothing after it, with no limit asked too.
+	one, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{})
+	s.Require().NoError(err)
+	s.Require().Len(one.GetProposals(), 8)
+	s.Require().Empty(one.GetNextPageToken())
+
+	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{PageToken: "not-a-token"})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
+func (s *ApiSuite) Test_TheInboxSearchesTitlesAndPayloadsAndListsWhatAMandateAllowed() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	other := s.W.NewTenant(s.T(), "Other")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	for _, p := range []struct{ title, payload string }{
+		{"Refund ORD-1003", `{"note":"x"}`},
+		{"Refund ORD-1004", `{"note":"50% off"}`},
+		{"Reply to T-9", `{"note":"about ord-1003"}`},
+		{"Reply to T-10", `{"note":"5000 off"}`},
+	} {
+		_, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.manual", Title: p.title, Payload: json.RawMessage(p.payload), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+	}
+	_, _, err := s.W.Kernel.Proposals.Propose(other.Agent, proposals.Input{Action: "test.manual", Title: "Refund ORD-1003", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+	s.Require().NoError(err)
+
+	titles := func(req *mandatev1.ListProposalsRequest) []string {
+		resp, err := s.props.ListProposals(reviewer, req)
+		s.Require().NoError(err)
+		var out []string
+		for _, p := range resp.GetProposals() {
+			out = append(out, p.GetTitle())
+		}
+		s.Require().EqualValues(len(out), resp.GetTotal(), "the total counts what the search finds")
+		return out
+	}
+	s.Require().ElementsMatch([]string{"Refund ORD-1003", "Reply to T-9"}, titles(&mandatev1.ListProposalsRequest{Search: "ord-1003"}),
+		"the title and the payload, in any case, and only this tenant's")
+	s.Require().Equal([]string{"Refund ORD-1004"}, titles(&mandatev1.ListProposalsRequest{Search: "50%"}), "a % in the search is a %, not a wildcard")
+	s.Require().Empty(titles(&mandatev1.ListProposalsRequest{Search: "ord-1003", Since: timestamppb.New(time.Now().Add(time.Hour))}), "since holds a search too")
+	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Search: strings.Repeat("x", 201)})
+	s.code(err, connect.CodeInvalidArgument)
+
+	m, err := s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{AgentId: &t.AgentId, Actions: []string{"test.low"}, MaxRisk: mandates.RiskLow, BudgetCount: 10, PolicyRef: "P-1", Days: 30})
+	s.Require().NoError(err)
+	var allowed []string
+	for range 2 {
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.low", Title: "Allowed", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+		// This suite runs no jobs: the execution is run as its job would.
+		s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, p.Id))
+		allowed = append(allowed, p.Id.String())
+	}
+	resp, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{MandateId: m.Id.String()})
+	s.Require().NoError(err)
+	var got []string
+	for _, p := range resp.GetProposals() {
+		s.Require().Equal("executed", p.GetStatus())
+		got = append(got, p.GetId())
+	}
+	s.Require().ElementsMatch(allowed, got, "what the mandate allowed, and nothing else")
+	none, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{MandateId: uuid.NewString()})
+	s.Require().NoError(err)
+	s.Require().Empty(none.GetProposals())
+	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{MandateId: "nope"})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
+func (s *ApiSuite) Test_NeedsYouFiltersByWhyProposalsWait() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	waits := func(action string) string {
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: action, Title: action, Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+		// This suite runs no jobs: the execution is run as its job would,
+		// and records why it waits.
+		s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, p.Id))
+		return p.Id.String()
+	}
+	noMandate := []string{waits("test.low"), waits("test.low")}
+	personDecides := waits("test.manual")
+
+	var seen []string
+	token := ""
+	for i := range 3 {
+		page, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Family: "no_mandate", Limit: 1, OldestFirst: true, PageToken: token})
+		s.Require().NoError(err)
+		if i == 0 {
+			s.Require().EqualValues(2, page.GetTotal(), "counted on the first page")
+		} else {
+			s.Require().Zero(page.GetTotal(), "and only there")
+		}
+		for _, p := range page.GetProposals() {
+			seen = append(seen, p.GetId())
+			s.Require().Equal("no_mandate", p.GetSkipFamily())
+		}
+		if token = page.GetNextPageToken(); token == "" {
+			break
+		}
+	}
+	s.Require().Equal(noMandate, seen, "a page at a time, oldest first, each once")
+
+	// The proposal a page ended on is decided before the next page: the
+	// next page still goes on after its place, never from the top again.
+	first, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Family: "no_mandate", Limit: 1, OldestFirst: true})
+	s.Require().NoError(err)
+	ended := uuid.MustParse(first.GetProposals()[0].GetId())
+	_, err = s.W.Kernel.Proposals.RejectWith(t.Reviewer, ended, "Not this one.", "")
+	s.Require().NoError(err)
+	next, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Family: "no_mandate", Limit: 1, OldestFirst: true, PageToken: first.GetNextPageToken()})
+	s.Require().NoError(err)
+	s.Require().Len(next.GetProposals(), 1)
+	s.Require().Equal(noMandate[1], next.GetProposals()[0].GetId())
+	s.Require().Empty(next.GetNextPageToken())
+	decides, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Family: "person_decides"})
+	s.Require().NoError(err)
+	s.Require().Len(decides.GetProposals(), 1)
+	s.Require().Equal(personDecides, decides.GetProposals()[0].GetId())
+	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Family: "stuck"})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
+func (s *ApiSuite) Test_EvidencePagesNewestFirstAndFilters() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	other := s.W.NewTenant(s.T(), "Other")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	// A second agent with the same name as the first: the filter by who
+	// holds an id, never a name.
+	twin, err := s.W.Kernel.Agents.Create(t.Owner, "bot", "", "live")
+	s.Require().NoError(err)
+	twinCtx := actor.AsAgent(context.Background(), t.Id, twin.Id)
+	var ids []uuid.UUID
+	for i := range 4 {
+		agent := t.Agent
+		if i == 3 {
+			agent = twinCtx
+		}
+		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Action: "test.manual", Title: fmt.Sprintf("Waiting %d", i), Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+		ids = append(ids, p.Id)
+	}
+	for _, id := range ids[:2] {
+		_, err := s.W.Kernel.Proposals.Approve(t.Reviewer, id, proposals.Decision{})
+		s.Require().NoError(err)
+	}
+	_, _, err = s.W.Kernel.Proposals.Propose(other.Agent, proposals.Input{Action: "test.manual", Title: "Elsewhere", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+	s.Require().NoError(err)
+
+	all, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{})
+	s.Require().NoError(err)
+	s.Require().False(all.GetMore())
+	for i := 1; i < len(all.GetEvents()); i++ {
+		s.Require().Greater(all.GetEvents()[i-1].GetSeq(), all.GetEvents()[i].GetSeq(), "newest first")
+	}
+	for _, e := range all.GetEvents() {
+		s.Require().NotEqual("Elsewhere", e.GetSubjectLabel(), "only this tenant's log")
+	}
+
+	// A page at a time: every event once.
+	var paged []int64
+	before := int64(0)
+	for {
+		page, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Limit: 4, BeforeSeq: before})
+		s.Require().NoError(err)
+		for _, e := range page.GetEvents() {
+			paged = append(paged, e.GetSeq())
+		}
+		if !page.GetMore() {
+			break
+		}
+		before = page.GetEvents()[len(page.GetEvents())-1].GetSeq()
+	}
+	var want []int64
+	for _, e := range all.GetEvents() {
+		want = append(want, e.GetSeq())
+	}
+	s.Require().Equal(want, paged)
+
+	approved, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Types: []string{"proposal.approved"}})
+	s.Require().NoError(err)
+	s.Require().Len(approved.GetEvents(), 2)
+	for _, e := range approved.GetEvents() {
+		s.Require().Equal("proposal", e.GetSubjectKind())
+		s.Require().Contains([]string{"Waiting 0", "Waiting 1"}, e.GetSubjectLabel(), "a proposal is named by its title")
+		s.Require().Equal(t.ReviewerId.String(), e.GetActorId())
+	}
+
+	byTwin, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{ActorKind: "agent", ActorId: twin.Id.String()})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(byTwin.GetEvents())
+	for _, e := range byTwin.GetEvents() {
+		s.Require().Equal(twin.Id.String(), e.GetActorId(), "only the twin's, though both are called bot")
+	}
+	people, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{ActorKind: "person"})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(people.GetEvents())
+	for _, e := range people.GetEvents() {
+		s.Require().Equal("person", e.GetActorKind())
+	}
+	about, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{SubjectId: ids[3].String()})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(about.GetEvents())
+	for _, e := range about.GetEvents() {
+		s.Require().Equal(ids[3].String(), e.GetSubjectId())
+	}
+	agentNamed, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{SubjectId: twin.Id.String()})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(agentNamed.GetEvents())
+	s.Require().Equal("agent", agentNamed.GetEvents()[0].GetSubjectKind())
+	s.Require().Equal("bot", agentNamed.GetEvents()[0].GetSubjectLabel())
+
+	// A time range: from the third newest event's time, and before the newest's.
+	events := all.GetEvents()
+	since, until := events[2].GetCreatedAt(), events[0].GetCreatedAt()
+	ranged, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Since: since, Until: until})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(ranged.GetEvents())
+	for _, e := range ranged.GetEvents() {
+		s.Require().False(e.GetCreatedAt().AsTime().Before(since.AsTime()), "from since")
+		s.Require().True(e.GetCreatedAt().AsTime().Before(until.AsTime()), "before until")
+	}
+	var inRange int
+	for _, e := range events {
+		if !e.GetCreatedAt().AsTime().Before(since.AsTime()) && e.GetCreatedAt().AsTime().Before(until.AsTime()) {
+			inRange++
+		}
+	}
+	s.Require().Len(ranged.GetEvents(), inRange, "every event in the range")
+	early, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Until: timestamppb.New(time.Now().Add(-24 * time.Hour))})
+	s.Require().NoError(err)
+	s.Require().Empty(early.GetEvents(), "nothing before the tenant began")
+
+	// A page goes on from where it ended, whatever arrives meanwhile.
+	first, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Limit: 3})
+	s.Require().NoError(err)
+	s.Require().True(first.GetMore())
+	_, _, err = s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.manual", Title: "Meanwhile", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+	s.Require().NoError(err)
+	second, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{Limit: 3, BeforeSeq: first.GetEvents()[2].GetSeq()})
+	s.Require().NoError(err)
+	s.Require().Equal(all.GetEvents()[3].GetSeq(), second.GetEvents()[0].GetSeq(), "the next page starts after the last one shown, not at what arrived")
+
+	// A mandate and an action are subjects too, named.
+	m, err := s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{AgentId: &t.AgentId, Actions: []string{"test.low"}, MaxRisk: mandates.RiskLow, BudgetCount: 3, PolicyRef: "POL-EV", Days: 30})
+	s.Require().NoError(err)
+	aboutMandate, err := s.evidence.ListEvents(reviewer, &mandatev1.ListEventsRequest{SubjectId: m.Id.String()})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(aboutMandate.GetEvents())
+	s.Require().Equal("mandate", aboutMandate.GetEvents()[0].GetSubjectKind())
+	s.Require().Equal("POL-EV", aboutMandate.GetEvents()[0].GetSubjectLabel())
+
+	// Another tenant's ids, as filters, find nothing of theirs.
+	theirs, err := s.W.Kernel.Proposals.List(other.Owner, proposals.Filter{})
+	s.Require().NoError(err)
+	s.Require().NotEmpty(theirs)
+	for _, req := range []*mandatev1.ListEventsRequest{
+		{SubjectId: theirs[0].Id.String()},
+		{ActorKind: "agent", ActorId: other.AgentId.String()},
+		{SubjectId: other.Id.String()},
+	} {
+		got, err := s.evidence.ListEvents(reviewer, req)
+		s.Require().NoError(err)
+		s.Require().Empty(got.GetEvents(), "another tenant's events stay theirs")
+	}
+	foreign, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{AgentId: other.AgentId.String()})
+	s.Require().NoError(err)
+	s.Require().Empty(foreign.GetProposals())
+
+	for _, req := range []*mandatev1.ListEventsRequest{
+		{ActorKind: "robot"},
+		{Types: []string{"Proposal Approved"}},
+		{Since: until, Until: since},
+		{BeforeSeq: -1},
+		{ActorId: "nope"},
+	} {
+		_, err := s.evidence.ListEvents(reviewer, req)
+		s.code(err, connect.CodeInvalidArgument)
+	}
 }
 
 func (s *ApiSuite) Test_AnUnknownStatusIsRefusedNotAnEmptyQueue() {
@@ -1613,4 +1962,120 @@ func (s *ApiSuite) Test_TheFactsAReviewerSees() {
 	s.Require().Equal("timeout", f.GetFailure())
 	s.Require().Equal("the checker did not answer in time", f.GetFailureText())
 	s.Require().EqualValues(2, f.GetChecks())
+}
+
+// A condition is checked as it is written, as a grant of the same actions
+// would check it: a field no action has, a string against a number and
+// text that is not a condition are each said, and nothing is written.
+func (s *ApiSuite) Test_AConditionIsCheckedWhileWritten() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	_, err := s.actions.DefineAction(owner, &mandatev1.DefineActionRequest{
+		Key: "refunds.issue", Description: "refund", Risk: "low", MayExecute: true, Connector: "builtin",
+		SchemaJson: `{"type":"object","properties":{"amount":{"type":"number"},"currency":{"type":"string"}}}`,
+	})
+	s.Require().NoError(err)
+	check := func(condition string, actions ...string) string {
+		got, err := s.mandates.CheckCondition(reviewer, &mandatev1.CheckConditionRequest{Actions: actions, Condition: condition})
+		s.Require().NoError(err, condition)
+		return got.GetProblem()
+	}
+	s.Require().Empty(check(`payload.amount <= 500 && payload.currency in ["EUR", "SEK"]`, "refunds.issue"))
+	s.Require().Empty(check(``, "refunds.issue"), "no condition is no problem")
+	s.Require().Contains(check(`payload.amout <= 500`, "refunds.issue"), "names payload.amout, which no action")
+	s.Require().Contains(check(`payload.amount <= "500"`, "refunds.issue"), "compares payload.amount with a string")
+	s.Require().Contains(check(`mupp == tjoho`, "refunds.*"), "condition")
+	s.Require().Contains(check(`payload.amount`, "refunds.issue"), "must be true or false")
+
+	// Terms other than the condition are refused as errors, never shown as
+	// the condition's problem.
+	_, err = s.mandates.CheckCondition(reviewer, &mandatev1.CheckConditionRequest{Condition: `payload.amount <= 5`})
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.mandates.CheckCondition(reviewer, &mandatev1.CheckConditionRequest{Actions: []string{"not a pattern!"}, Condition: `payload.amount <= 5`})
+	s.code(err, connect.CodeInvalidArgument)
+	// Only a person of a tenant.
+	_, err = s.mandates.CheckCondition(context.Background(), &mandatev1.CheckConditionRequest{Actions: []string{"refunds.issue"}, Condition: `payload.amount <= 5`})
+	s.code(err, connect.CodeUnauthenticated)
+
+	list, err := s.mandates.ListMandates(owner, &mandatev1.ListMandatesRequest{IncludeEnded: true})
+	s.Require().NoError(err)
+	s.Require().Empty(list.GetMandates(), "nothing is granted")
+}
+
+// A mandate is changed by a grant that replaces it: the new one is granted
+// and the old one revoked together, each recorded with the other. Only an
+// owner may, only a mandate of the tenant still in force is replaced, and a
+// grant refused leaves the old one in force.
+func (s *ApiSuite) Test_AGrantReplacesAMandateInOneStep() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	other := s.W.NewTenant(s.T(), "Other")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	otherOwner := as(s.login("owner-"+other.Id.String()[:8]+"@test.example"), other.Id.String())
+	grant := func(ctx context.Context, budget int64, replaces string) (*mandatev1.Mandate, error) {
+		got, err := s.mandates.GrantMandate(ctx, &mandatev1.GrantMandateRequest{
+			AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: budget, PolicyRef: "P-1", Days: 30, Replaces: replaces,
+		})
+		return got.GetMandate(), err
+	}
+	inForce := func() []string {
+		list, err := s.mandates.ListMandates(owner, &mandatev1.ListMandatesRequest{})
+		s.Require().NoError(err)
+		var ids []string
+		for _, m := range list.GetMandates() {
+			ids = append(ids, m.GetId())
+		}
+		return ids
+	}
+	first, err := grant(owner, 10, "")
+	s.Require().NoError(err)
+
+	second, err := grant(owner, 20, first.GetId())
+	s.Require().NoError(err)
+	s.Require().Equal([]string{second.GetId()}, inForce(), "the old one is revoked with the grant")
+	s.Require().EqualValues(20, second.GetBudgetCount())
+	events, err := s.evidence.ListEvents(owner, &mandatev1.ListEventsRequest{SubjectId: first.GetId()})
+	s.Require().NoError(err)
+	var revoked map[string]any
+	for _, e := range events.GetEvents() {
+		if e.GetType() == "mandate.revoked" {
+			s.Require().NoError(json.Unmarshal([]byte(e.GetPayloadJson()), &revoked))
+		}
+	}
+	s.Require().Equal(second.GetId(), revoked["replacedBy"])
+	events, err = s.evidence.ListEvents(owner, &mandatev1.ListEventsRequest{SubjectId: second.GetId()})
+	s.Require().NoError(err)
+	s.Require().Contains(events.GetEvents()[0].GetPayloadJson(), first.GetId(), "the grant names what it replaced")
+
+	// What is no longer in force is not replaced, and nothing is granted.
+	_, err = grant(owner, 30, first.GetId())
+	s.code(err, connect.CodeFailedPrecondition)
+	s.Require().Equal([]string{second.GetId()}, inForce())
+	// A reviewer neither grants nor replaces; another tenant's owner cannot
+	// see the mandate at all; a grant refused for its own terms keeps the
+	// old one in force.
+	_, err = grant(reviewer, 30, second.GetId())
+	s.code(err, connect.CodePermissionDenied)
+	_, err = s.mandates.GrantMandate(otherOwner, &mandatev1.GrantMandateRequest{Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 1, PolicyRef: "P", Days: 1, Replaces: second.GetId()})
+	s.code(err, connect.CodeNotFound)
+	_, err = s.mandates.GrantMandate(owner, &mandatev1.GrantMandateRequest{AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "high", BudgetCount: 1, PolicyRef: "P", Days: 1, Replaces: second.GetId()})
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = grant(owner, 30, "not an id")
+	s.code(err, connect.CodeInvalidArgument)
+	s.Require().Equal([]string{second.GetId()}, inForce())
+
+	// Two owners replace the same mandate at once: one replacement wins,
+	// the other is refused, and one mandate is in force.
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := grant(owner, 40, second.GetId())
+			results <- err
+		}()
+	}
+	won, lost := <-results, <-results
+	s.Require().True((won == nil) != (lost == nil), "exactly one replacement: %v, %v", won, lost)
+	s.Require().Len(inForce(), 1)
+	s.Require().NotEqual(second.GetId(), inForce()[0])
 }

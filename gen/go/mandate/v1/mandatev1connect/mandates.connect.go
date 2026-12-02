@@ -45,6 +45,9 @@ const (
 	// MandateServiceTryMandateProcedure is the fully-qualified name of the MandateService's TryMandate
 	// RPC.
 	MandateServiceTryMandateProcedure = "/mandate.v1.MandateService/TryMandate"
+	// MandateServiceCheckConditionProcedure is the fully-qualified name of the MandateService's
+	// CheckCondition RPC.
+	MandateServiceCheckConditionProcedure = "/mandate.v1.MandateService/CheckCondition"
 )
 
 // MandateServiceClient is a client for the mandate.v1.MandateService service.
@@ -57,6 +60,10 @@ type MandateServiceClient interface {
 	// how that compares with what people decided. Any person of the tenant
 	// may; nothing is granted and nothing is written (docs/design-trying.md).
 	TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error)
+	// CheckCondition checks a condition as a grant would, against the schemas
+	// of the actions it would cover, while a person writes it. Any person of
+	// the tenant may; nothing is read from the record and nothing is written.
+	CheckCondition(context.Context, *v1.CheckConditionRequest) (*v1.CheckConditionResponse, error)
 }
 
 // NewMandateServiceClient constructs a client for the mandate.v1.MandateService service. By
@@ -94,15 +101,22 @@ func NewMandateServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(mandateServiceMethods.ByName("TryMandate")),
 			connect.WithClientOptions(opts...),
 		),
+		checkCondition: connect.NewClient[v1.CheckConditionRequest, v1.CheckConditionResponse](
+			httpClient,
+			baseURL+MandateServiceCheckConditionProcedure,
+			connect.WithSchema(mandateServiceMethods.ByName("CheckCondition")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // mandateServiceClient implements MandateServiceClient.
 type mandateServiceClient struct {
-	listMandates  *connect.Client[v1.ListMandatesRequest, v1.ListMandatesResponse]
-	grantMandate  *connect.Client[v1.GrantMandateRequest, v1.GrantMandateResponse]
-	revokeMandate *connect.Client[v1.RevokeMandateRequest, v1.RevokeMandateResponse]
-	tryMandate    *connect.Client[v1.TryMandateRequest, v1.TryMandateResponse]
+	listMandates   *connect.Client[v1.ListMandatesRequest, v1.ListMandatesResponse]
+	grantMandate   *connect.Client[v1.GrantMandateRequest, v1.GrantMandateResponse]
+	revokeMandate  *connect.Client[v1.RevokeMandateRequest, v1.RevokeMandateResponse]
+	tryMandate     *connect.Client[v1.TryMandateRequest, v1.TryMandateResponse]
+	checkCondition *connect.Client[v1.CheckConditionRequest, v1.CheckConditionResponse]
 }
 
 // ListMandates calls mandate.v1.MandateService.ListMandates.
@@ -141,6 +155,15 @@ func (c *mandateServiceClient) TryMandate(ctx context.Context, req *v1.TryMandat
 	return nil, err
 }
 
+// CheckCondition calls mandate.v1.MandateService.CheckCondition.
+func (c *mandateServiceClient) CheckCondition(ctx context.Context, req *v1.CheckConditionRequest) (*v1.CheckConditionResponse, error) {
+	response, err := c.checkCondition.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // MandateServiceHandler is an implementation of the mandate.v1.MandateService service.
 type MandateServiceHandler interface {
 	ListMandates(context.Context, *v1.ListMandatesRequest) (*v1.ListMandatesResponse, error)
@@ -151,6 +174,10 @@ type MandateServiceHandler interface {
 	// how that compares with what people decided. Any person of the tenant
 	// may; nothing is granted and nothing is written (docs/design-trying.md).
 	TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error)
+	// CheckCondition checks a condition as a grant would, against the schemas
+	// of the actions it would cover, while a person writes it. Any person of
+	// the tenant may; nothing is read from the record and nothing is written.
+	CheckCondition(context.Context, *v1.CheckConditionRequest) (*v1.CheckConditionResponse, error)
 }
 
 // NewMandateServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -184,6 +211,12 @@ func NewMandateServiceHandler(svc MandateServiceHandler, opts ...connect.Handler
 		connect.WithSchema(mandateServiceMethods.ByName("TryMandate")),
 		connect.WithHandlerOptions(opts...),
 	)
+	mandateServiceCheckConditionHandler := connect.NewUnaryHandlerSimple(
+		MandateServiceCheckConditionProcedure,
+		svc.CheckCondition,
+		connect.WithSchema(mandateServiceMethods.ByName("CheckCondition")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/mandate.v1.MandateService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MandateServiceListMandatesProcedure:
@@ -194,6 +227,8 @@ func NewMandateServiceHandler(svc MandateServiceHandler, opts ...connect.Handler
 			mandateServiceRevokeMandateHandler.ServeHTTP(w, r)
 		case MandateServiceTryMandateProcedure:
 			mandateServiceTryMandateHandler.ServeHTTP(w, r)
+		case MandateServiceCheckConditionProcedure:
+			mandateServiceCheckConditionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -217,4 +252,8 @@ func (UnimplementedMandateServiceHandler) RevokeMandate(context.Context, *v1.Rev
 
 func (UnimplementedMandateServiceHandler) TryMandate(context.Context, *v1.TryMandateRequest) (*v1.TryMandateResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.MandateService.TryMandate is not implemented"))
+}
+
+func (UnimplementedMandateServiceHandler) CheckCondition(context.Context, *v1.CheckConditionRequest) (*v1.CheckConditionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.MandateService.CheckCondition is not implemented"))
 }

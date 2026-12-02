@@ -56,11 +56,38 @@ message GetOverviewResponse {
   // them in waiting_total, the newest 500 by family in waiting.
   repeated WaitingFamily waiting = 5;
   int64 waiting_total = 6;
+  // What a person must follow up for a delivery to end, the oldest first:
+  // at most 200 in attention, all of it counted in attention_total.
   repeated Attention attention = 7;
   repeated BudgetUse budgets = 8;
-  // How much needs attention in all; attention lists at most the newest
-  // 200 deliveries and 200 checks of it.
   int64 attention_total = 9;
+  // What needs attention, counted by kind, next step, action and receiver:
+  // what a person must follow up, and what went wrong in the window with
+  // nothing left to do in pgmandate.
+  repeated AttentionGroup attention_groups = 10;
+}
+
+// What needs attention of one kind, next step, action and receiver host:
+// one line for what one outage left behind.
+message AttentionGroup {
+  // delivery_unknown, delivery_not_sent, delivery_refused, check_refused or
+  // check_failed. Kinds may be added.
+  string kind = 1;
+  // settle or send_again for what a person must act on; empty for what is
+  // final, with nothing left to do in pgmandate.
+  string next_step = 2;
+  string action = 3;
+  // The receiver's host; empty for a check.
+  string host = 4;
+  int64 count = 5;
+  // How many a person can act on now: an unknown outcome once it may be
+  // settled.
+  int64 ready = 6;
+  google.protobuf.Timestamp oldest = 7;
+  google.protobuf.Timestamp newest = 8;
+  // The newest failure recorded in the group, such as a receiver that could
+  // not be reached.
+  string detail = 9;
 }
 
 // What one action, or one agent, did in the window: live proposals by what
@@ -90,19 +117,23 @@ message WaitingFamily {
   int64 count = 3;
 }
 
-// A delivery or a check of facts that went wrong, or needs a person.
+// A delivery a person must act on for it to end.
 message Attention {
+  reserved 7;
+  reserved "stuck";
   string proposal_id = 1;
   string agent = 2;
   string action = 3;
   string title = 4;
-  // delivery_refused, delivery_not_sent, delivery_unknown, check_refused,
-  // check_failed or facts. Kinds may be added.
+  // delivery_unknown or delivery_not_sent. Kinds may be added.
   string kind = 5;
   string text = 6;
-  // A person must act for it to end.
-  bool stuck = 7;
   google.protobuf.Timestamp at = 8;
+  // settle (from until) or send_again (until until).
+  string next_step = 9;
+  google.protobuf.Timestamp until = 10;
+  // The receiver's host.
+  string host = 11;
 }
 
 // A mandate in force that has used 80% or more of its month's budget.
@@ -373,12 +404,44 @@ message ListProposalsRequest {
   // Only the proposals of one agent, or of one action; total included.
   string agent_id = 6;
   string action = 7;
+  // The next page: next_page_token from the page before. Rows that arrive
+  // meanwhile do not move it. Empty for the first page.
+  string page_token = 8;
+  // Only proposals whose title or payload holds this text, in any case.
+  // A search is held to a window: since, or the last 30 days.
+  string search = 9;
+  // Only what this mandate carried out (executed under it).
+  string mandate_id = 10;
+  // Only proposals made from this time.
+  google.protobuf.Timestamp since = 11;
+  // Leave the total out (0), for a lookup that does not show it: counting
+  // reads every proposal that matches.
+  bool no_total = 12;
+  // Only proposals whose delivery is: follow_up (a person must settle it or
+  // send it again), not_sent (never sent, and past sending again), refused,
+  // or unknown. Any other value is refused with invalid_argument.
+  string delivery = 13;
+  // Only what this person decided.
+  string decided_by = 14;
+  // Only live proposals already decided whose newest check of facts was
+  // refused, or failed in another way, as the overview counts them: refused
+  // or failed. Any other value is refused.
+  string check = 15;
+  // Only proposals waiting for a person for reasons of this family
+  // (person_decides, attention, facts, no_mandate, budget_spent), among at
+  // most 500 waiting, read in the order asked for: the 500 that have waited
+  // longest, oldest first. It implies status pending. Any other value is
+  // refused.
+  string family = 16;
 }
 
 message ListProposalsResponse {
   repeated Proposal proposals = 1;
-  // How many proposals have the status asked for, beyond the limit too.
+  // How many proposals match the filters, beyond the limit too. Counted on
+  // the first page only (no page_token); 0 on the pages after it.
   int64 total = 2;
+  // The token for the next page; empty when there is none.
+  string next_page_token = 3;
 }
 
 message GetProposalRequest {

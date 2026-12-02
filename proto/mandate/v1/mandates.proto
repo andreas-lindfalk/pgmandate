@@ -19,6 +19,10 @@ service MandateService {
   // how that compares with what people decided. Any person of the tenant
   // may; nothing is granted and nothing is written (docs/design-trying.md).
   rpc TryMandate(TryMandateRequest) returns (TryMandateResponse);
+  // CheckCondition checks a condition as a grant would, against the schemas
+  // of the actions it would cover, while a person writes it. Any person of
+  // the tenant may; nothing is read from the record and nothing is written.
+  rpc CheckCondition(CheckConditionRequest) returns (CheckConditionResponse);
 }
 
 message Mandate {
@@ -68,6 +72,12 @@ message GrantMandateRequest {
   // an action does not declare) is refused with FailedPrecondition, naming
   // each problem, unless anyway is set.
   bool anyway = 9;
+  // Optional: the id of a mandate in force this one replaces. A mandate is
+  // never changed in place: the new one is granted and the old one revoked
+  // in one transaction, so there is no moment with both or with neither.
+  // The replacement's budget counts from zero this month, as any new
+  // mandate's does: a replace can give a spent budget a new start.
+  string replaces = 10;
 }
 
 message GrantMandateResponse {
@@ -96,6 +106,19 @@ message TryMandateRequest {
   // until. Without them, the whole record.
   google.protobuf.Timestamp since = 6;
   google.protobuf.Timestamp until = 7;
+}
+
+message CheckConditionRequest {
+  // The action keys and patterns the mandate would cover, as for a grant.
+  repeated string actions = 1;
+  string condition = 2;
+}
+
+message CheckConditionResponse {
+  // What a grant would refuse in the condition, as it would say it; empty
+  // when a grant would take it. A request that is wrong in other ways (no
+  // actions, a pattern that is not one) is refused as an error instead.
+  string problem = 1;
 }
 
 // How many proposals had each verdict; none when nobody gave one.

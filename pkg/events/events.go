@@ -221,6 +221,87 @@ func List(ctx context.Context, tx pgx.Tx, subjectId *uuid.UUID, limit int) ([]St
 	})
 }
 
+// PageFilter is what Page keeps. Every filter given applies.
+type PageFilter struct {
+	// SubjectId keeps the events about one proposal, agent, mandate, action
+	// or person (events_subject_idx).
+	SubjectId *uuid.UUID
+	// Types keeps the events of these types.
+	Types []string
+	// ActorKind keeps the events by people, agents or the system, and
+	// ActorId by one of them (events_actor_idx).
+	ActorKind string
+	ActorId   *uuid.UUID
+	// Since and Until keep the events from Since and before Until.
+	Since, Until *time.Time
+	// Before keeps the events before this sequence number: the next page.
+	Before int64
+	Limit  int
+}
+
+// maxPage is the most events a page holds.
+const maxPage = 500
+
+// Page lists the newest events that match, newest first, and whether older
+// ones match too. A time range becomes a range of sequence numbers: an
+// event's time is never earlier than the one before it (Append), so the
+// range is exact, and reading it stops at its start instead of reading the
+// whole log back.
+func Page(ctx context.Context, tx pgx.Tx, f PageFilter) ([]Stored, bool, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > maxPage {
+		limit = maxPage
+	}
+	var types []string
+	if len(f.Types) > 0 {
+		types = f.Types
+	}
+	var actorKind *string
+	if f.ActorKind != "" {
+		actorKind = &f.ActorKind
+	}
+	var before *int64
+	if f.Before > 0 {
+		before = &f.Before
+	}
+	// One more than the page, to know whether there are more.
+	rows, err := tx.Query(ctx, `WITH bounds AS (
+			SELECT
+				-- The newest event before until, and the newest before since.
+				CASE WHEN $6::timestamptz IS NULL THEN NULL
+					ELSE coalesce((SELECT seq FROM mandate.events WHERE created_at < $6 ORDER BY seq DESC LIMIT 1), 0) END AS hi,
+				CASE WHEN $5::timestamptz IS NULL THEN 0
+					ELSE coalesce((SELECT seq FROM mandate.events WHERE created_at < $5 ORDER BY seq DESC LIMIT 1), 0) END AS lo
+		)
+		SELECT e.seq, e.type, e.actor_kind, e.actor_id, e.subject_id, e.run_id, e.payload, e.created_at
+		FROM mandate.events e, bounds b
+		WHERE ($1::uuid IS NULL OR e.subject_id = $1)
+			AND ($2::text[] IS NULL OR e.type = ANY ($2))
+			AND ($3::text IS NULL OR e.actor_kind = $3)
+			AND ($4::uuid IS NULL OR e.actor_id = $4)
+			AND e.seq > b.lo
+			AND (b.hi IS NULL OR e.seq <= b.hi)
+			AND ($7::bigint IS NULL OR e.seq < $7)
+		ORDER BY e.seq DESC
+		LIMIT $8`, f.SubjectId, types, actorKind, f.ActorId, f.Since, f.Until, before, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stored, error) {
+		var stored Stored
+		err := row.Scan(&stored.Seq, &stored.Type, &stored.ActorKind, &stored.ActorId, &stored.SubjectId,
+			&stored.RunId, &stored.Payload, &stored.CreatedAt)
+		return stored, err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(list) > limit {
+		return list[:limit], true, nil
+	}
+	return list, false, nil
+}
+
 // Last returns the newest event of a type about a subject, if any.
 func Last(ctx context.Context, tx pgx.Tx, subjectId uuid.UUID, eventType string) (Stored, bool, error) {
 	var stored Stored

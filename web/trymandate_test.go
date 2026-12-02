@@ -22,13 +22,13 @@ func TestADraftMandateIsTriedBeforeItIsGranted(t *testing.T) {
 	require.Positive(t, end)
 	dialog := src[start : start+end]
 
-	require.Contains(t, src, `{session.isOwner ? <GrantDialog onDone={refresh} /> : <GrantDialog onDone={refresh} tryOnly />}`, "a reviewer tries too")
+	require.Regexp(t, `session\.isOwner \? \(\s+<GrantDialog onDone=\{refresh\}[\s\S]*?/>\s+\) : \(\s+<GrantDialog onDone=\{refresh\} tryOnly />`, src, "a reviewer tries too")
 	require.Contains(t, dialog, "api.mandates.tryMandate(request),")
 	require.Contains(t, dialog, `agentId: agentId === "*" ? "" : agentId,`)
 	require.Contains(t, dialog, "const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid;", "a try needs only the terms that decide")
 	// A fraction would throw in BigInt in the click handler, with no message.
 	require.Contains(t, dialog, "const budgetValid = Number.isInteger(Number(budget)) && Number(budget) > 0;")
-	require.Contains(t, dialog, "const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && accountable;")
+	require.Contains(t, dialog, "const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && accountable && stalePicked.length === 0;", "an action that can no longer be granted is removed first")
 	require.Contains(t, dialog, "const tryTerms = [agentId, patterns.join(\",\"), maxRisk, budget, condition.trim(), since, until].join(\"|\");")
 	// Days are UTC days, as the budget's months are and as the command line
 	// reads them, so the same date means the same window everywhere.
@@ -53,7 +53,7 @@ func TestADraftMandateIsTriedBeforeItIsGranted(t *testing.T) {
 	require.Positive(t, policyAt)
 	require.Contains(t, dialog[:policyAt], "{tryOnly ? null : (", "the grant's own fields are left out of a try")
 	require.Contains(t, dialog, "{!tryOnly && agentId && patterns.length > 0 && loaded ? (", "the accountability preview is the grant's")
-	require.Contains(t, dialog, "{tryOnly ? null : (\n              <Button type=\"submit\" loading={grant.isPending} disabled={!ready}>")
+	require.Contains(t, dialog, ") : tryOnly ? null : (\n              <Button type=\"submit\" loading={grant.isPending} disabled={!ready}>")
 
 	// The results link each proposal to its page, and say what the figures
 	// are not.

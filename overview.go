@@ -2,6 +2,7 @@ package pgmandate
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -9,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
-	"github.com/andreas-lindfalk/pgmandate/modules/facts"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 )
@@ -25,12 +25,30 @@ type Overview struct {
 	// WaitingTotal counts them all, Waiting the newest 500 by family.
 	Waiting      []WaitingFamily
 	WaitingTotal int64
-	Attention    []Attention
-	// AttentionTotal counts all that needs attention; Attention lists the
-	// newest 200 deliveries and 200 checks of it, and the waiting proposals
-	// among the newest 500 whose facts were not confirmed.
+	// Attention is what a person must follow up for a delivery to end, the
+	// oldest first, cut at 200; AttentionTotal counts all of it.
+	Attention      []Attention
 	AttentionTotal int64
-	Budgets        []BudgetUse
+	// Groups count what needs attention by kind, next step, action and
+	// receiver: what a person must follow up, and what went wrong in the
+	// window with nothing left to do in pgmandate.
+	Groups  []AttentionGroup
+	Budgets []BudgetUse
+}
+
+// AttentionGroup is what needs attention of one kind, next step, action and
+// receiver host, counted: one line for what one outage left behind. Kind is
+// delivery_unknown, delivery_not_sent, delivery_refused, check_refused or
+// check_failed. NextStep is settle or send_again for what a person must act
+// on, and empty for what is final; Ready counts those a person can act on
+// now (an unknown outcome once it may be settled).
+type AttentionGroup struct {
+	Kind, NextStep, Action, Host string
+	Count, Ready                 int64
+	Oldest, Newest               time.Time
+	// Detail is the newest failure recorded, such as a receiver that could
+	// not be reached.
+	Detail string
 }
 
 // OverviewRow is what one action, or one agent, did in the window. Live
@@ -59,21 +77,21 @@ type WaitingFamily struct {
 	Count  int64
 }
 
-// Attention is a delivery or a check of facts that went wrong, or needs a
-// person. Stuck: a person must act for it to end: an outcome unknown, or an
-// approval never delivered.
+// Attention is a delivery a person must act on for it to end
+// (mandate.delivery_needs_person). NextStep is settle, for an outcome that
+// is unknown (Kind delivery_unknown), from Until; or send_again, for one
+// never sent (Kind delivery_not_sent), until Until. Host is the receiver's.
 type Attention struct {
 	ProposalId uuid.UUID
 	Agent      string
 	Action     string
 	Title      string
-	// Kind is delivery_refused, delivery_not_sent, delivery_unknown,
-	// check_refused, check_failed or facts (a waiting proposal whose facts
-	// were not confirmed, such as a claim that disagrees).
-	Kind  string
-	Text  string
-	Stuck bool
-	At    time.Time
+	Kind       string
+	NextStep   string
+	Text       string
+	Host       string
+	Until      time.Time
+	At         time.Time
 }
 
 // BudgetUse is a mandate in force that has used most of its month's budget.
@@ -140,36 +158,30 @@ func (k *Kernel) Overview(ctx context.Context, since, until time.Time) (Overview
 		row(byAction, f.Action, "").FailedDeliveries += f.N
 		row(byAgent, f.AgentId.String(), names[f.AgentId]).FailedDeliveries += f.N
 	}
-	troubled := map[uuid.UUID]bool{}
-	for _, d := range recorded.Deliveries {
-		a := Attention{ProposalId: d.ProposalId, Agent: names[d.AgentId], Action: d.Action, Title: d.Title, At: d.At}
-		switch d.Kind {
-		case deliveries.StatusRefused:
-			a.Kind, a.Text = "delivery_refused", "The receiving system refused it. It is final: nothing was done, and it is not sent again."
-		case deliveries.StatusNotSent:
-			a.Kind, a.Text, a.Stuck = "delivery_not_sent", "Decided, and never delivered: nothing was done. Propose it again, or do it by hand.", true
-		default:
-			a.Kind, a.Text, a.Stuck = "delivery_unknown", "Delivered, and whether it was done is unknown: settle it once the work can no longer happen.", true
-		}
-		if d.Detail != "" {
-			a.Text += " " + strings.ToUpper(d.Detail[:1]) + d.Detail[1:] + "."
-		}
-		out.Attention = append(out.Attention, a)
-		troubled[d.ProposalId] = true
-	}
-	for _, c := range recorded.Checks {
-		a := Attention{ProposalId: c.ProposalId, Agent: names[c.AgentId], Action: c.Action, Title: c.Title, At: c.At}
-		if c.Kind == facts.OutcomeRefused {
-			a.Kind, a.Text = "check_refused", "The checker refused the check: the system holds nothing it names, so a person decides."
+	for _, f := range recorded.FollowUp {
+		a := Attention{ProposalId: f.ProposalId, Agent: names[f.AgentId], Action: f.Action, Title: f.Title, Host: hostOf(f.Url), At: f.At}
+		if f.Status == deliveries.StatusUnknown {
+			a.Kind, a.NextStep, a.Until = "delivery_unknown", "settle", f.SettlesFrom
+			a.Text = "Delivered, and whether " + a.Host + " did it is unknown. Check there, then settle it on the proposal."
 		} else {
-			a.Kind, a.Text = "check_failed", "The check of its facts failed: "+facts.Describe(c.Detail)+"."
+			a.Kind, a.NextStep, a.Until = "delivery_not_sent", "send_again", f.SendsUntil
+			a.Text = "It never reached " + a.Host + ", so nothing was done. Send it again once the receiver is back."
+		}
+		if f.Detail != "" {
+			a.Text += " The last failure: " + f.Detail + "."
 		}
 		out.Attention = append(out.Attention, a)
-		troubled[c.ProposalId] = true
+	}
+	for _, g := range recorded.Groups {
+		out.Groups = append(out.Groups, AttentionGroup{Kind: g.Kind, NextStep: g.NextStep, Action: g.Action, Host: g.Host, Count: g.N, Ready: g.Ready, Oldest: g.Oldest, Newest: g.Newest, Detail: g.Detail})
+		if g.NextStep != "" {
+			out.AttentionTotal += g.N
+		}
 	}
 
-	// What waits now, live, by family; a waiting proposal whose facts were
-	// not confirmed, and is not listed already, needs attention too.
+	// What waits now, live, by family. A waiting proposal whose facts were
+	// not confirmed is a person's to decide, in the inbox: counted here in
+	// its family, not listed again.
 	live := false
 	if out.WaitingTotal, err = k.Proposals.Count(ctx, proposals.StatusPending, &live, false); err != nil {
 		return out, err
@@ -189,12 +201,7 @@ func (k *Kernel) Overview(ctx context.Context, since, until time.Time) (Overview
 			families[""]++
 			continue
 		}
-		r := proposals.ReasonFor(reason, p.ShownRisk())
-		families[r.Family]++
-		if r.Family == proposals.FamilyFacts && !troubled[p.Id] {
-			created, _ := time.Parse(time.RFC3339Nano, p.CreatedAt)
-			out.Attention = append(out.Attention, Attention{ProposalId: p.Id, Agent: names[p.AgentId], Action: p.Action, Title: p.Title, Kind: "facts", Text: r.Person, At: created})
-		}
+		families[proposals.ReasonFor(reason, p.ShownRisk()).Family]++
 	}
 	for _, family := range append(slices.Clone(proposals.Families), "") {
 		if n := families[family]; n > 0 {
@@ -205,15 +212,6 @@ func (k *Kernel) Overview(ctx context.Context, since, until time.Time) (Overview
 			out.Waiting = append(out.Waiting, WaitingFamily{Family: family, Label: label, Count: n})
 		}
 	}
-	slices.SortStableFunc(out.Attention, func(a, b Attention) int { return b.At.Compare(a.At) })
-	facts := int64(0)
-	for _, a := range out.Attention {
-		if a.Kind == "facts" {
-			facts++
-		}
-	}
-	out.AttentionTotal = recorded.DeliveriesTotal + recorded.ChecksTotal + facts
-
 	// Budgets nearly spent this month.
 	inForce, err := k.Mandates.List(ctx, false)
 	if err != nil {
@@ -242,4 +240,14 @@ func (k *Kernel) Overview(ctx context.Context, since, until time.Time) (Overview
 	slices.SortFunc(out.Actions, func(a, b OverviewRow) int { return strings.Compare(a.Key, b.Key) })
 	slices.SortFunc(out.Agents, func(a, b OverviewRow) int { return strings.Compare(a.Name+a.Key, b.Name+b.Key) })
 	return out, nil
+}
+
+// hostOf is the host of a receiver's address, as a person names the system;
+// "the receiver" when the address has none to read, never the address as it
+// is, which may hold a user and password.
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return "the receiver"
 }
