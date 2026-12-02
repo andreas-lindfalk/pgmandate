@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net/url"
 	"slices"
 	"sort"
@@ -817,29 +818,66 @@ func keyIds(keys []actions.FactKey) []string {
 }
 
 // sameJson says whether two JSON texts say the same, whatever their
-// spacing and the order of their keys; none equals none.
+// spacing, the order of their keys and the way a number is written: 1,
+// 1.0 and 1e0 are one number, and a whole number past 53 bits is not
+// rounded into its neighbour. None equals none.
 func sameJson(a, b json.RawMessage) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return len(a) == len(b)
 	}
-	// With every digit: a whole number past 53 bits is not rounded into
-	// its neighbour.
-	read := func(raw json.RawMessage) ([]byte, bool) {
+	read := func(raw json.RawMessage) (any, bool) {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.UseNumber()
 		var value any
-		if decoder.Decode(&value) != nil {
-			return nil, false
-		}
-		out, err := json.Marshal(value)
-		return out, err == nil
+		return value, decoder.Decode(&value) == nil
 	}
-	l, okLeft := read(a)
-	r, okRight := read(b)
+	left, okLeft := read(a)
+	right, okRight := read(b)
 	if !okLeft || !okRight {
 		return bytes.Equal(a, b)
 	}
-	return bytes.Equal(l, r)
+	return sameValue(left, right)
+}
+
+func sameValue(a, b any) bool {
+	switch left := a.(type) {
+	case json.Number:
+		right, ok := b.(json.Number)
+		if !ok {
+			return false
+		}
+		// Exactly, as fractions: no float is in between.
+		l, okLeft := new(big.Rat).SetString(left.String())
+		r, okRight := new(big.Rat).SetString(right.String())
+		if !okLeft || !okRight {
+			return left == right
+		}
+		return l.Cmp(r) == 0
+	case map[string]any:
+		right, ok := b.(map[string]any)
+		if !ok || len(left) != len(right) {
+			return false
+		}
+		for key, value := range left {
+			other, has := right[key]
+			if !has || !sameValue(value, other) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		right, ok := b.([]any)
+		if !ok || len(left) != len(right) {
+			return false
+		}
+		for i := range left {
+			if !sameValue(left[i], right[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return a == b
 }
 
 func hostOf(raw string) string {

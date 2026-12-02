@@ -95,9 +95,20 @@ func TestAFileIsReadStrictly(t *testing.T) {
 		"version: 1\nactions: [{key: a.b, risk: low, schema_file: }]\n": "schema_file is there with nothing after it",
 		"version: 1\nagents: [{name: bot, mode: live, limits: }]\n":     "limits is there with nothing after it",
 		// A whole number is one: a fraction would be cut to it without a word.
-		"version: 1\nmandates: [{actions: [a.b], budget: 1.5, policy: P, until: 2027-03-01}]\n": "budget is a whole number, and this says 1.5",
-		"version: 1.9\n": "version",
-		"version: 1\nagents: [{name: bot, mode: live, limits: {per_minute: 2.9, per_hour: 5}}]\n": "per_minute is a whole number",
+		"version: 1\nmandates: [{actions: [a.b], budget: 1.5, policy: P, until: 2027-03-01}]\n": "budget is a whole number in plain digits, and this says 1.5",
+		"version: 1.9\n": "version is a whole number in plain digits",
+		"version: 1\nagents: [{name: bot, mode: live, limits: {per_minute: 2.9, per_hour: 5}}]\n": "per_minute is a whole number in plain digits",
+		// In plain digits: a budget should not need working out.
+		"version: 1\nmandates: [{actions: [a.b], budget: 0x10, policy: P, until: 2027-03-01}]\n":  "budget is a whole number in plain digits, and this says 0x10",
+		"version: 1\nmandates: [{actions: [a.b], budget: 0o17, policy: P, until: 2027-03-01}]\n":  "budget is a whole number in plain digits",
+		"version: 1\nmandates: [{actions: [a.b], budget: 1_000, policy: P, until: 2027-03-01}]\n": "budget is a whole number in plain digits",
+		"version: 0x1\n": "version is a whole number in plain digits",
+		// A schema with nothing after it is not "no schema".
+		"version: 1\nactions: [{key: a.b, risk: low, schema: }]\n":          "schema is there with nothing after it",
+		"version: 1\nactions: [{key: a.b, risk: low, schema: ~}]\n":         "schema is there with nothing after it",
+		"version: 1\nactions: [{key: a.b, risk: low, facts: {schema: }}]\n": "schema is there with nothing after it",
+		// A key twice in one entry is refused, whichever would win.
+		"version: 1\nmandates:\n  - actions: [a.b]\n    policy: P\n    until: 2027-03-01\n    budget: 5\n    budget: 500\n": `mapping key "budget" already defined`,
 		// An action named twice in one mandate is not a way past the check
 		// below.
 		"version: 1\nmandates: [{actions: [a.b, a.b], budget: 1, policy: P, until: 2027-03-01}]\n": "names an action twice",
@@ -161,6 +172,31 @@ func TestASchemaIsReadFromBesideTheFile(t *testing.T) {
 	write("{key: a.b, risk: low, schema_file: missing.json}")
 	_, err = Read(path)
 	require.ErrorContains(t, err, "action a.b: its schema")
+
+	// A schema is stored, and shown to everyone in the tenant and to its
+	// agents. So a schema file is read only from the setup file's own
+	// folder and below: never from above it, from the root, or through a
+	// link that leads out, where a pipeline's secret might lie.
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.json")
+	require.NoError(t, os.WriteFile(secret, []byte(`{"client_secret":"s3cr3t"}`), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "schemas"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "schemas", "ok.json"), []byte(`{"type":"object"}`), 0o600))
+	require.NoError(t, os.Symlink(secret, filepath.Join(dir, "schemas", "link.json")))
+	rel, err := filepath.Rel(dir, secret)
+	require.NoError(t, err)
+	for _, name := range []string{rel, secret, "schemas/../../" + filepath.Base(outside) + "/secret.json", "schemas/link.json"} {
+		write("{key: a.b, risk: low, schema_file: '" + name + "'}")
+		file, err := Read(path)
+		require.Error(t, err, "%s was read: %v", name, file.Actions)
+		require.NotContains(t, err.Error(), "s3cr3t")
+	}
+	write("{key: a.b, risk: low, schema_file: " + rel + "}")
+	_, err = Read(path)
+	require.ErrorContains(t, err, "a schema file is beside the setup file or below it")
+	write("{key: a.b, risk: low, schema_file: schemas/ok.json}")
+	_, err = Read(path)
+	require.NoError(t, err, "a folder below is fine")
 	_, err = Read(filepath.Join(dir, "none.yaml"))
 	require.ErrorContains(t, err, "the setup file")
 }
@@ -231,6 +267,25 @@ func TestAGrantEndsOnTheFilesDate(t *testing.T) {
 func TestSchemasAreComparedWithEveryDigit(t *testing.T) {
 	require.True(t, sameJson([]byte(`{"a": 1, "b": [1, 2]}`), []byte(`{"b":[1,2],"a":1}`)))
 	require.False(t, sameJson([]byte(`{"maximum": 9007199254740992}`), []byte(`{"maximum": 9007199254740993}`)))
+	// A number is the same however it is written: the database keeps 1.0
+	// as it was stored, and YAML writes it back as 1.
+	require.True(t, sameJson([]byte(`{"a": 1.0, "b": 1.50, "c": 1e2, "d": [0.10]}`), []byte(`{"a": 1, "b": 1.5, "c": 100, "d": [0.1]}`)))
+	require.False(t, sameJson([]byte(`{"a": 1}`), []byte(`{"a": "1"}`)))
+	require.False(t, sameJson([]byte(`{"a": 1}`), []byte(`{"a": true}`)))
+	require.False(t, sameJson([]byte(`{"a": [1, 2]}`), []byte(`{"a": [2, 1]}`)))
+	require.False(t, sameJson([]byte(`{"a": 1}`), []byte(`{"a": 1, "b": null}`)))
+	// What a tenant's schema is written out as reads back as the same.
+	for _, stored := range []string{`{"maximum": 1.0}`, `{"multipleOf": 1.50}`, `{"maximum": 1e2}`, `{"maximum": 100}`, `{"big": 12345678901234567890123}`} {
+		value, err := yamlOf([]byte(stored))
+		require.NoError(t, err)
+		out, err := File{Version: 1, Actions: []Action{{Key: "a.b", Risk: "low", Schema: Schema{Value: value}}}}.Marshal()
+		require.NoError(t, err)
+		back, err := Parse(out)
+		require.NoError(t, err, string(out))
+		in, err := back.Actions[0].input()
+		require.NoError(t, err)
+		require.True(t, sameJson([]byte(stored), in.Schema), "%s was written as %s and read back as %s", stored, out, in.Schema)
+	}
 	require.False(t, sameJson([]byte(`{"a": 1}`), nil))
 	require.True(t, sameJson(nil, nil))
 }

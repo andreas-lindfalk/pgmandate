@@ -82,7 +82,7 @@ actions:
       required: [order_id, amount_paid]
       properties:
         order_id: {type: string, maxLength: 40}
-        amount_paid: {type: number}
+        amount_paid: {type: number, multipleOf: 0.50, maximum: 1e4}
     fields:
       - {path: order_id, label: Order, link: "https://shop.example/orders/{value}"}
     facts:

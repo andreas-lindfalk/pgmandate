@@ -141,6 +141,9 @@ func (s Schema) IsZero() bool { return s.Value == nil }
 
 var wholeNumber = regexp.MustCompile(`^-?[0-9]+$`)
 
+// digits is a whole number as a person writes one.
+var digits = regexp.MustCompile(`^[0-9]+$`)
+
 // plain reads a YAML node as the JSON it says: mappings with text keys,
 // lists, and scalars by what they are, with anything YAML would read as
 // more than JSON has (a date, a binary) kept as its text.
@@ -345,7 +348,19 @@ func schemaFrom(dir, key, what string, inPlace Schema, file string) (Schema, err
 	if !inPlace.IsZero() {
 		return Schema{}, fmt.Errorf("action %s: its %s is given in place and by file; give one", key, what)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, file)) //nolint:gosec // named by the setup file, beside it
+	// Only from the setup file's own folder and below, symbolic links
+	// included: a schema is stored and shown to everyone in the tenant, and
+	// to its agents, so a file from anywhere else, such as a pipeline's
+	// secret, must not be read into one.
+	if !filepath.IsLocal(file) {
+		return Schema{}, fmt.Errorf("action %s: its %s is in %s: a schema file is beside the setup file or below it, named without .. or a path from the root", key, what, file)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Schema{}, fmt.Errorf("action %s: its %s: %w", key, what, err)
+	}
+	defer root.Close() //nolint:errcheck
+	raw, err := root.ReadFile(file)
 	if err != nil {
 		return Schema{}, fmt.Errorf("action %s: its %s: %w", key, what, err)
 	}
@@ -390,16 +405,20 @@ func strict(node *yaml.Node, depth int) error {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			key, value := node.Content[i], node.Content[i+1]
-			if key.Value == "schema" && depth > 0 {
-				continue
-			}
 			nothing := value.Kind == yaml.ScalarNode && (value.ShortTag() == "!!null" || (value.ShortTag() == "!!str" && strings.TrimSpace(value.Value) == ""))
 			// A list of the file that is there and empty asks for nothing.
 			if nothing && depth > 0 {
 				return fmt.Errorf("line %d: %s is there with nothing after it: give it a value, or leave the line out%s", key.Line, key.Value, leftOut[key.Value])
 			}
-			if integerKeys[key.Value] && value.Kind == yaml.ScalarNode && value.ShortTag() != "!!int" {
-				return fmt.Errorf("line %d: %s is a whole number, and this says %s", key.Line, key.Value, value.Value)
+			// What a schema holds is the schema's own: a null there is a
+			// value like any other.
+			if key.Value == "schema" && depth > 0 {
+				continue
+			}
+			// In plain digits: YAML also reads 0x10 and 1_000 as whole
+			// numbers, and a budget should not need working out.
+			if integerKeys[key.Value] && value.Kind == yaml.ScalarNode && !digits.MatchString(value.Value) {
+				return fmt.Errorf("line %d: %s is a whole number in plain digits, and this says %s", key.Line, key.Value, value.Value)
 			}
 			if err := strict(value, depth+1); err != nil {
 				return err
