@@ -44,15 +44,36 @@ fi
 tenant="$(call /mandate.v1.AuthService/Me "$session" '{}' | jq -r '.tenants[0].tenantId')"
 echo "smoke: set up tenant $tenant"
 
-echo "smoke: an agent, an action, a proposal and a decision"
-agent="$(call /mandate.v1.AgentService/CreateAgent "$session" '{"name": "smoke-bot", "mode": "live"}' "$tenant" | jq -r '.agent.id')"
-agent_token="$(call /mandate.v1.AgentService/IssueToken "$session" "$(jq -n --arg a "$agent" '{agentId: $a, days: 1}')" "$tenant" | jq -r '.secret')"
+# The quickstart's setup file, staged as the README stages it, in a folder
+# the container reads (this one, as /quickstart).
+work="$here/.smoke"
+rm -rf "$work" && mkdir -p "$work" && chmod a+rx "$work"
+# A date well within a year, so the example's own date never fails CI.
+valid_until="$(date -u -d '+300 days' +%F 2>/dev/null || date -u -v+300d +%F)"
+# stage MARKER: removes the "# " from the lines under each comment that
+# starts with MARKER, down to the next empty line.
+stage() {
+  awk -v m="# $1:" 'index($0, m) { on = 1; print; next } on && /^[[:space:]]*$/ { on = 0 } on { sub(/# /, "") } { print }'
+}
+pgm() { "${compose[@]}" exec -T pgmandate /pgmandate "$@"; }
+owner="sam@smoke.example"
+
+echo "smoke: the setup file is planned, then applied"
+sed "s/until: .*/until: $valid_until/" "$here/setup.yaml" >"$work/1.yaml"
+plan="$(pgm plan -as "$owner" -f /quickstart/.smoke/1.yaml)" || fail "the plan failed: $plan"
+grep -q "+ tickets.create" <<<"$plan" && grep -q "+ helpdesk-bot" <<<"$plan" && grep -q "2 changes. Nothing was changed" <<<"$plan" || fail "the plan does not say what it would change: $plan"
+[ "$(call /mandate.v1.ActionService/ListActions "$session" '{}' "$tenant" | jq -r '.actions | length')" = "0" ] || fail "a plan changed something"
+applied="$(pgm apply -as "$owner" -f /quickstart/.smoke/1.yaml -yes)" || fail "the apply failed: $applied"
+audience="$(sed -n 's/.*tickets.create: tell the receiver at [^ ]* its audience //p' <<<"$applied")"
+[ -n "$audience" ] || fail "the apply did not say the action's audience: $applied"
+grep -q "mnd_" <<<"$applied" && fail "the apply printed a token"
+pgm plan -as "$owner" -f /quickstart/.smoke/1.yaml -fail-on-changes >/dev/null || fail "applied, the tenant is not as the file says"
+agent_token="$(pgm agent token -as "$owner" -agent helpdesk-bot -days 1 | sed -n 's/^token //p')"
+[ -n "$agent_token" ] || fail "no token for the agent the file registered"
+
+echo "smoke: a proposal and a decision"
 # The action is delivered to a receiver in the same container, as the
 # README's quickstart does it.
-audience="$(call /mandate.v1.ActionService/DefineAction "$session" '{"key": "tickets.create", "description": "Open a ticket", "risk": "low",
-  "schemaJson": "{\"type\":\"object\",\"required\":[\"subject\"],\"properties\":{\"subject\":{\"type\":\"string\"}}}",
-  "connector": "webhook", "connectorUrl": "http://127.0.0.1:8586/"}' "$tenant" | jq -r '.action.audience')"
-[ -n "$audience" ] && [ "$audience" != "null" ] || fail "the action has no audience"
 "${compose[@]}" exec -d pgmandate /pgmandate receiver -tenant "$tenant" -audience "$audience"
 proposal="$(call /mandate.agent.v1.AgentService/Propose "$agent_token" '{"action": "tickets.create", "title": "Printer jams",
   "payloadJson": "{\"subject\":\"Printer jams\"}", "idempotencyKey": "smoke:1", "rationale": "The smoke test proposes."}' | jq -r '.proposal.proposalId')"
@@ -73,30 +94,39 @@ done
 [ "$delivery" = "done" ] || fail "the delivery is $delivery: $(jq -c '.proposal.delivery' <<<"$read")"
 jq -e '.proposal.resultJson | fromjson | .reference' <<<"$read" >/dev/null || fail "no result from the receiver: $(jq -c '.proposal' <<<"$read")"
 
-echo "smoke: a rule on facts, tried with the stand-in checker"
-# What the README's facts steps do: the stand-in's key, an action checked at
-# its address, the stand-in started with the audience that prints, and a
-# mandate that decides on what the facts file holds.
-checker_key="$("${compose[@]}" exec -T pgmandate /pgmandate checker key | sed -n 's/^public key  *//p')"
+echo "smoke: a mandate added to the file is one change, and then allows"
+stage Mandate <"$work/1.yaml" >"$work/2.yaml"
+plan="$(pgm plan -as "$owner" -f /quickstart/.smoke/2.yaml)" || fail "the plan of the mandate failed: $plan"
+grep -q "helpdesk-bot may have tickets.\* carried out without a person" <<<"$plan" && grep -q "1 change. Nothing was changed" <<<"$plan" || fail "the plan does not say the mandate: $plan"
+pgm apply -as "$owner" -f /quickstart/.smoke/2.yaml -yes >/dev/null || fail "the mandate was not applied"
+second="$(call /mandate.agent.v1.AgentService/Propose "$agent_token" '{"action": "tickets.create", "title": "Printer jams again",
+  "payloadJson": "{\"subject\":\"Printer jams again\"}", "idempotencyKey": "smoke:2", "rationale": "The smoke test proposes."}' | jq -r '.proposal.proposalId')"
+allowed=""
+for _ in $(seq 1 30); do
+  allowed="$(call /mandate.agent.v1.AgentService/GetProposal "$agent_token" "{\"proposalId\": \"$second\"}" | jq -r '.proposal.status')"
+  [ "$allowed" = "executed" ] && break
+  sleep 1
+done
+[ "$allowed" = "executed" ] || fail "under the mandate the proposal is $allowed, not executed"
+
+echo "smoke: a rule on facts, from the file and the stand-in checker"
+# What the README's facts steps do: the stand-in's key into the file, the
+# action and its mandate uncommented, and the stand-in started with the
+# audience the apply prints. The refund's deliveries go to a receiver of
+# their own here, since the first one cannot be started again.
+checker_key="$(pgm checker key | sed -n 's/^public key  *//p')"
 [ -n "$checker_key" ] || fail "the stand-in checker printed no public key"
-refund_schema='{"type":"object","required":["order_id","amount_paid"],"properties":{"order_id":{"type":"string"},"amount_paid":{"type":"number"}}}'
-refund_facts='{"type":"object","properties":{"order_id":{"type":"string"},"customer_id":{"type":"string"},"amount_paid":{"type":"number"}}}'
-refund_action="$(jq -n --arg key "$checker_key" --arg schema "$refund_schema" --arg facts "$refund_facts" '{key: "refunds.issue", description: "Refund an order",
-  risk: "low", mayExecute: true, schemaJson: $schema, connector: "webhook", connectorUrl: "http://127.0.0.1:8588/",
-  factsSchemaJson: $facts, checkUrl: "http://127.0.0.1:8587/", factKeys: [$key], factPairs: [{claim: "amount_paid", fact: "amount_paid"}]}')"
-defined="$(call /mandate.v1.ActionService/DefineAction "$session" "$refund_action" "$tenant")"
-refund_audience="$(jq -r '.action.audience' <<<"$defined")"
-check_audience="$(jq -r '.action.checkAudience' <<<"$defined")"
-[ -n "$check_audience" ] && [ "$check_audience" != "null" ] || fail "the action has no check audience"
+stage Facts <"$work/2.yaml" | sed -e "s|PUT THE PUBLIC KEY HERE|$checker_key|" -e '/key: refunds.issue/,/schema:/ s|url: http://127.0.0.1:8586/|url: http://127.0.0.1:8588/|' >"$work/3.yaml"
+applied="$(pgm apply -as "$owner" -f /quickstart/.smoke/3.yaml -yes)" || fail "the facts were not applied: $applied"
+refund_audience="$(sed -n 's/.*refunds.issue: tell the receiver at [^ ]* its audience //p' <<<"$applied")"
+check_audience="$(sed -n 's/.*refunds.issue: tell the checker at [^ ]* its audience //p' <<<"$applied")"
+[ -n "$refund_audience" ] && [ -n "$check_audience" ] || fail "the apply did not say the refund's audiences: $applied"
 # Both run in the server's container, as the first receiver does.
 start_stand_ins() {
   "${compose[@]}" exec -d pgmandate /pgmandate receiver -addr 127.0.0.1:8588 -tenant "$tenant" -audience "$refund_audience"
-  "${compose[@]}" exec -d pgmandate /pgmandate checker -tenant "$tenant" -audience "$check_audience" -facts /facts/facts.json
+  "${compose[@]}" exec -d pgmandate /pgmandate checker -tenant "$tenant" -audience "$check_audience" -facts /quickstart/facts/facts.json
 }
 start_stand_ins
-grant="$(jq -n --arg a "$agent" '{agentId: $a, actions: ["refunds.issue"], maxRisk: "low", budgetCount: 10, policyRef: "SMOKE-FACTS-1", days: 1,
-  condition: "facts.amount_paid <= 50"}')"
-call /mandate.v1.MandateService/GrantMandate "$session" "$grant" "$tenant" >/dev/null || fail "the mandate on facts was not granted"
 
 # refund ORDER CLAIMED KEY WANT: proposes, waits until the proposal is
 # executed (WANT executed), or until its check ended as WANT says (attested

@@ -119,36 +119,65 @@ type NewAgent struct {
 	OnlyProposes bool
 }
 
+// Checked returns the agent as CreateWith would register it, its text
+// trimmed and its mode filled in, or why CreateWith would refuse it. It
+// reads nothing: for a plan of a setup that is not applied yet
+// (docs/design-apply-file.md).
+func (input NewAgent) Checked() (NewAgent, error) {
+	if input.Mode == ModeLive && input.OnlyProposes {
+		return input, fault.New(fault.InvalidArgument, "only proposing is for an agent in dry run; a live agent's proposals are carried out once allowed")
+	}
+	if input.Mode == "" {
+		input.Mode = ModeDryRun
+	}
+	if input.Mode != ModeLive && input.Mode != ModeDryRun {
+		return input, fault.New(fault.InvalidArgument, "the mode is live or dry_run")
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	input.Department = strings.TrimSpace(input.Department)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > maxName {
+		return input, fault.New(fault.InvalidArgument, "the name must be 1 to 80 characters")
+	}
+	if utf8.RuneCountInString(input.Department) > 100 {
+		return input, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
+	}
+	return input, nil
+}
+
+// CheckLimits says whether SetLimits would take the limits.
+func CheckLimits(perMinute, perHour int) error {
+	switch {
+	case perMinute < 1 || perMinute > 10_000:
+		return fault.New(fault.InvalidArgument, "the limit per minute is 1 to 10000")
+	case perHour < perMinute || perHour > 100_000:
+		return fault.New(fault.InvalidArgument, "the limit per hour is at least the limit per minute and at most 100000")
+	}
+	return nil
+}
+
 // CreateWith is Create with every setting an agent starts with.
 func (s *Service) CreateWith(ctx context.Context, input NewAgent) (Agent, error) {
-	name, department, mode := input.Name, input.Department, input.Mode
-	if mode == ModeLive && input.OnlyProposes {
-		return Agent{}, fault.New(fault.InvalidArgument, "only proposing is for an agent in dry run; a live agent's proposals are carried out once allowed")
+	// An agent that only proposes and is live is refused before anything
+	// else, as it always was; the rest after the tenant.
+	if input.Mode == ModeLive && input.OnlyProposes {
+		_, err := input.Checked()
+		return Agent{}, err
 	}
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
 		return Agent{}, fault.New(fault.InvalidArgument, "no tenant in scope")
 	}
-	if mode == "" {
-		mode = ModeDryRun
+	input, err := input.Checked()
+	if err != nil {
+		return Agent{}, err
 	}
-	if mode != ModeLive && mode != ModeDryRun {
-		return Agent{}, fault.New(fault.InvalidArgument, "the mode is live or dry_run")
-	}
-	name = strings.TrimSpace(name)
-	department = strings.TrimSpace(department)
-	if name == "" || utf8.RuneCountInString(name) > maxName {
-		return Agent{}, fault.New(fault.InvalidArgument, "the name must be 1 to 80 characters")
-	}
-	if utf8.RuneCountInString(department) > 100 {
-		return Agent{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
-	}
+	name, department, mode := input.Name, input.Department, input.Mode
 	var dept *string
 	if department != "" {
 		dept = &department
 	}
 	agent := Agent{Id: uuid.New(), Name: name, Department: department}
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
 		if err := q.InsertAgent(ctx, repo.InsertAgentParams{Id: agent.Id, TenantId: tenantId, Name: name, Department: dept, Mode: mode, OnlyProposes: input.OnlyProposes}); err != nil {
 			return err
@@ -218,11 +247,8 @@ func (s *Service) Revoke(ctx context.Context, id uuid.UUID) error {
 // SetLimits sets how many proposals an agent that is not revoked may make
 // per minute and per hour. Only an owner may.
 func (s *Service) SetLimits(ctx context.Context, id uuid.UUID, perMinute, perHour int) (Agent, error) {
-	switch {
-	case perMinute < 1 || perMinute > 10_000:
-		return Agent{}, fault.New(fault.InvalidArgument, "the limit per minute is 1 to 10000")
-	case perHour < perMinute || perHour > 100_000:
-		return Agent{}, fault.New(fault.InvalidArgument, "the limit per hour is at least the limit per minute and at most 100000")
+	if err := CheckLimits(perMinute, perHour); err != nil {
+		return Agent{}, err
 	}
 	var result Agent
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {

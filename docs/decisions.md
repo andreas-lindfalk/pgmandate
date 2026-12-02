@@ -2,6 +2,31 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: a tenant's setup as a file
+
+Built as [design-apply-file.md](design-apply-file.md) sets out. No migration.
+
+- **`pgmandate setup`, `plan` and `apply`:** a tenant's actions, agents and mandates as one file, compared with the tenant in words, and applied as an owner. Every change is the call a person makes by hand, with its checks and its event. The file holds no secret and names no tenant.
+- **Mandates are exact:** one in force that the file does not have is revoked, and one whose terms changed is revoked and granted anew. Actions and agents the file does not have are left unless `-prune`.
+- **The file is read strictly:** `version: 1` is required, a key it does not know is an error, and an agent's mode, an action's risk and a mandate's last day are always said. A mandate holds until a date, not for a number of days.
+- **The plan asks the grant's own checks of the setup as it will be.** The checks were split so they can be asked over definitions not stored yet (`Kernel.CheckGrantOver`, `mandates.Input.CheckOver`, `actions.Input.AsDefined`); the grant and Define call the same code.
+- **It is not all or nothing, and the order holds what a transaction would.** Each call is its own transaction. Every mandate that goes or changes is revoked first, an agent leaving live mode leaves and a lowered limit is lowered next, then actions change, then agents go live and limits are raised, and every mandate that comes or changed is granted last. Between any two calls, what runs without a person is allowed by the tenant as it was or by the file, never by a mix neither has. A changed mandate is therefore not swapped in one transaction here, as *Change* in the UI does: what it covers waits for a person in between. One transaction around a whole apply would need the services to take one from their caller.
+- **The file is held to what a person wrote.** A value that starts with `!` (a tag to YAML, CEL's "not" to a person), `yes` for true, a number not in plain digits and a merge key are each refused, since each would grant something other than what the file seems to say. A schema file is read only from the setup file's folder and below.
+- **One apply of a tenant at a time,** under a lock in the database: two at once would each grant the same mandate.
+- **A key that is there with nothing after it is an error,** as is the same mandate twice: `agent:` with its value commented away would be every agent, and a mandate granted twice allows twice its budget.
+- **What is applied is what was shown:** the plan is built again after the answer, and a tenant that changed meanwhile stops the apply.
+- **No token from apply:** `pgmandate agent token` issues one. **`-as` may stand in for `-tenant`,** on every command that takes it, when the person belongs to one tenant.
+- **The quickstart is the file:** applied as shipped, then with its mandate, then with an action decided on facts. CI applies it stage by stage.
+
+## 2026-12-02: no release before the setup file and the README
+
+Changes the order below ("0.3.0 is released after the stand-in checker").
+
+- **0.3.0 waits for two more things:** setup from a file ([design-apply-file.md](design-apply-file.md)), then a README that is easier to take in. Nobody is waiting for a release, so one is cut when taking pgmandate into use is done as a whole, not part way.
+- **The setup file comes before the README,** since it changes what the README's first page says: the quickstart becomes a file to apply.
+- **Until the release, `main` is ahead of the published image.** The quickstart pulls the image, so its text says to build from the clone where it shows something newer.
+- **Limits per key come after the release,** as before.
+
 ## 2026-12-02: a stand-in checker on the command line
 
 Built as [design-checker-standin.md](design-checker-standin.md) sets out. No migration, and no change to the check contract or the kernel.

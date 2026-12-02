@@ -59,7 +59,7 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 
 The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
 
-- **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)) and a stand-in checker on the command line ([design-checker-standin.md](design-checker-standin.md)), both built; then setup from a file (`apply -f` with `plan`), and limits per key ([decisions.md](decisions.md)).
+- **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)) and a stand-in checker on the command line ([design-checker-standin.md](design-checker-standin.md)), and setup from a file ([design-apply-file.md](design-apply-file.md)), all built; then a README that is easier to take in, then 0.3.0; then limits per key ([decisions.md](decisions.md)).
 - **Facts a system attests,** with as-of times for replays: item 4. Steps 1 and 2 are built ([design-facts.md](design-facts.md#building-it-in-steps)): the check, the facts and the pairs, and conditions that read the facts. Steps 3 to 5 wait for a user.
 - **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3.
 - **Tests a mandate carries:** with the try, item 3. Small, and useful from the first grant, before there is any history to try against.
@@ -261,7 +261,7 @@ Ideas from research and practice that fit the scope's [principles](scope.md#prin
   - a chat notice that may carry the owner's field values, such as ids and links, still with none of the agent's text;
   - verdict reasons an owner can label in the team's own words; the stored codes stay as they are;
   - a change to configuration shown as before and after: the receiver's answer to a check, or evidence the reviewer reads as a diff.
-- **The command line for scripts:** `-json` output, and `apply -f` that sets up a tenant, its agents, actions and mandates from one file.
+- **The command line for scripts:** `-json` output on every command that lists. Setup from one file is built ([design-apply-file.md](design-apply-file.md)).
 
 ### When a team has the need
 
