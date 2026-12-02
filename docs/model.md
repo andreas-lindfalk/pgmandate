@@ -2,7 +2,7 @@
 
 **Where you end up:** your agent acts without a person, within limits you set, on facts your systems confirm. Everything else waits for a person.
 
-You get there a step at a time. On the first day a person decides everything; the last step, facts, is optional. This page is the model; [the README](../README.md#try-it) is the quickest way to try it, and [scope.md](scope.md) the long description.
+You get there a step at a time. On the first day a person decides everything; the last step, facts, is optional. This page is the model; [the quickstart](quickstart.md) is the quickest way to try it, and [scope.md](scope.md) the long description.
 
 ## Four nouns
 

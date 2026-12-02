@@ -2,6 +2,16 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: the README is one page again
+
+Built as [design-readme.md](design-readme.md) sets out. No change to the code but the smoke test and a test.
+
+- **The README is the front page, at a third of its length:** what it is, what it looks like, how it works, a quickstart of five steps, why not an API key and an approval step, whether it is for you, and where to read on. It says in its first lines what people search for, approvals and standing permissions for what AI agents change, and that pgmandate is a service with a Postgres of its own, not a Postgres extension.
+- **Nothing was dropped, it moved:** the whole quickstart to [quickstart.md](quickstart.md), the stack table to [scope.md](scope.md#where-it-fits), why Postgres to [design.md](design.md#why-postgres), a receiver and a checker in Go to [receivers.md](receivers.md), and the long answer to "why not an API key" to [landscape.md](landscape.md).
+- **Stills, not films.** The three GIFs showed a UI that is gone, and are removed with their tooling (`web/scripts/record-ui.mjs`, `docs/film/`, two make targets). Three pictures take their place, taken by `web/scripts/readme-shots.mjs` from a tenant that has walked the quickstart, so a reader who walks it sees the same screens. A film is weighed again if the portfolio example gets one.
+- **The quickstart in the docs is held to the one CI walks:** a test fails when the README or quickstart.md names a command, a flag, an address or a refund that `deploy/quickstart/smoke.sh` does not run. The smoke test now makes its first proposal with `pgmandate propose` and starts one receiver for both actions in the facts step, as the pages do.
+- **The status says 0.3.0,** which is the release that follows.
+
 ## 2026-12-02: a tenant's setup as a file
 
 Built as [design-apply-file.md](design-apply-file.md) sets out. No migration.

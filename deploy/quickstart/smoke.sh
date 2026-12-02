@@ -75,8 +75,10 @@ echo "smoke: a proposal and a decision"
 # The action is delivered to a receiver in the same container, as the
 # README's quickstart does it.
 "${compose[@]}" exec -d pgmandate /pgmandate receiver -tenant "$tenant" -audience "$audience"
-proposal="$(call /mandate.agent.v1.AgentService/Propose "$agent_token" '{"action": "tickets.create", "title": "Printer jams",
-  "payloadJson": "{\"subject\":\"Printer jams\"}", "idempotencyKey": "smoke:1", "rationale": "The smoke test proposes."}' | jq -r '.proposal.proposalId')"
+# The first proposal goes as the README's does, from the command line and so
+# over MCP; the later ones go as JSON over HTTP.
+proposed="$(pgm propose -token "$agent_token" -action tickets.create -title "Printer jams" -rationale "The smoke test proposes." -payload '{"subject":"Printer jams"}' -key smoke:1)" || fail "the agent's proposal was refused: $proposed"
+proposal="$(sed -n 's/.*"proposalId": *"\([^"]*\)".*/\1/p' <<<"$proposed" | head -1)"
 [ -n "$proposal" ] && [ "$proposal" != "null" ] || fail "the agent's proposal was not made"
 status="$(call /mandate.v1.ProposalService/ApproveProposal "$session" "$(jq -n --arg p "$proposal" '{id: $p, note: "Approved by the smoke test."}')" "$tenant" | jq -r '.proposal.status')"
 [ "$status" = "approved" ] || fail "the approval answered $status"
@@ -110,22 +112,34 @@ done
 [ "$allowed" = "executed" ] || fail "under the mandate the proposal is $allowed, not executed"
 
 echo "smoke: a rule on facts, from the file and the stand-in checker"
-# What the README's facts steps do: the stand-in's key into the file, the
-# action and its mandate uncommented, and the stand-in started with the
-# audience the apply prints. The refund's deliveries go to a receiver of
-# their own here, since the first one cannot be started again.
+# What the quickstart's facts steps do: the stand-in's key into the file, the
+# action and its mandate uncommented, the stand-in started with the audience
+# the apply prints, and the receiver stopped and started again with both
+# actions' audiences.
 checker_key="$(pgm checker key | sed -n 's/^public key  *//p')"
 [ -n "$checker_key" ] || fail "the stand-in checker printed no public key"
-stage Facts <"$work/2.yaml" | sed -e "s|PUT THE PUBLIC KEY HERE|$checker_key|" -e '/key: refunds.issue/,/schema:/ s|url: http://127.0.0.1:8586/|url: http://127.0.0.1:8588/|' >"$work/3.yaml"
+stage Facts <"$work/2.yaml" | sed -e "s|PUT THE PUBLIC KEY HERE|$checker_key|" >"$work/3.yaml"
 applied="$(pgm apply -as "$owner" -f /quickstart/.smoke/3.yaml -yes)" || fail "the facts were not applied: $applied"
 refund_audience="$(sed -n 's/.*refunds.issue: tell the receiver at [^ ]* its audience //p' <<<"$applied")"
 check_audience="$(sed -n 's/.*refunds.issue: tell the checker at [^ ]* its audience //p' <<<"$applied")"
 [ -n "$refund_audience" ] && [ -n "$check_audience" ] || fail "the apply did not say the refund's audiences: $applied"
 # Both run in the server's container, as the first receiver does.
 start_stand_ins() {
-  "${compose[@]}" exec -d pgmandate /pgmandate receiver -addr 127.0.0.1:8588 -tenant "$tenant" -audience "$refund_audience"
+  "${compose[@]}" exec -d pgmandate /pgmandate receiver -tenant "$tenant" -audience "$audience,$refund_audience"
   "${compose[@]}" exec -d pgmandate /pgmandate checker -tenant "$tenant" -audience "$check_audience" -facts /quickstart/facts/facts.json
 }
+# wait_up: until the server answers again.
+wait_up() {
+  for _ in $(seq 1 90); do
+    curl -sf "$url/healthz" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+# A person stops the first receiver with ctrl-c. Here it runs detached in an
+# image without a shell, so the container is restarted to stop it.
+"${compose[@]}" restart pgmandate >/dev/null 2>&1 || fail "the container was not restarted"
+wait_up || fail "the server did not come back after the restart"
 start_stand_ins
 
 # refund ORDER CLAIMED KEY WANT: proposes, waits until the proposal is
@@ -166,11 +180,7 @@ unknown="$(refund ORD-9999 20 smoke:facts:3 refused)"
 
 echo "smoke: the container made again keeps the stand-in's key and its records"
 "${compose[@]}" up -d --force-recreate pgmandate >/dev/null 2>&1 || fail "the container was not made again"
-for _ in $(seq 1 90); do
-  curl -sf "$url/healthz" >/dev/null 2>&1 && break
-  sleep 2
-done
-curl -sf "$url/healthz" >/dev/null || fail "the server did not come back"
+wait_up || fail "the server did not come back"
 start_stand_ins
 again_allowed="$(refund ORD-1002 35 smoke:facts:4 executed)"
 [ "$(jq -r '.status' <<<"$again_allowed")" = "executed" ] || fail "after the container was made again, the facts were not confirmed (a new key, or no facts file?): $again_allowed"

@@ -2,6 +2,37 @@
 
 The service next to your system that carries out a decided proposal. The front page is the [README](../README.md); runnable receivers are in [examples/](../examples/README.md).
 
+## A receiver in Go
+
+A receiver verifies the signature, accepts only its own audience and tenant, does nothing twice and nothing after the deadline. In Go, [examples/webhook](../examples/webhook) does all of that, and what you write is the check of the facts, the write and the answer:
+
+```go
+const keysUrl = "https://pgmandate.example/.well-known/pgmandate-keys"
+keys, err := sign.Fetch(ctx, http.DefaultClient, keysUrl)
+if err != nil {
+	log.Fatal(err)
+}
+receiver := webhook.NewReceiver(keys)
+receiver.Refresh = func(ctx context.Context) (sign.KeySet, error) { return sign.Fetch(ctx, http.DefaultClient, keysUrl) } // after a rotation, and every five minutes so a dropped key is revoked
+receiver.Trust(audience, tenantId) // what defining the action printed, never taken from the request
+receiver.Handle = func(d webhook.Received) (any, error) {
+	var refund Refund
+	if err := json.Unmarshal(d.Payload.Proposal.Payload, &refund); err != nil {
+		return nil, fmt.Errorf("%w: not a refund", webhook.ErrRefused)
+	}
+	order, ok := shop.Order(refund.OrderId) // the agent's claims, against your records
+	if !ok || refund.AmountCents > order.Refundable() {
+		return nil, fmt.Errorf("%w: the payload does not match the order", webhook.ErrRefused)
+	}
+	return shop.Refund(order, refund.AmountCents, d.DeliveryId) // done: the result is kept and shown to the agent
+}
+http.ListenAndServe(":8586", receiver)
+```
+
+Any language works: the contract is plain HTTPS, JSON and Ed25519, with a JSON Schema and a known answer to test against. The rest of this page is the contract, step by step.
+
+## The delivery
+
 A decided proposal is posted to its action's URL, under delivery contract v2:
 
 ```
@@ -77,5 +108,26 @@ pgmandate keeps an answer only when it verifies under a key the action trusts, e
 **A bound relative to what is recorded.** A condition compares a fact with a literal, never with another field. For "the amount asked is at most the amount paid", or "the new limit is at most twice the current one", answer the comparison as a fact: the check carries the payload, and the facts are signed for its digest, so `requested_within_paid: true` or `requested_ratio: 1.4` can be answered, defined in the facts schema's `description`, and read with a literal (`facts.requested_within_paid == true`). An action held to facts only needs no claim field for the amount, unless a condition also caps the raw request.
 
 **Before you write one,** `pgmandate checker` stands in for a checker: it does the verifying above and answers from a file of records, looked up by one field of the payload ([running.md](running.md#your-own-agent-your-own-system)). It is for trying an action's facts schema, its pairs and a mandate's condition, and it holds to the rules here that a file can hold to: no record is a refusal, never a fact filled in from the claim, and its answers are a replica's. It keeps no history and no answered check ids across a restart, so it is not a checker to run for real.
+
+**In Go.** In Go, [examples/checker](../examples/checker) verifies each check and signs the answer; what you write is the read:
+
+```go
+c, err := checker.New(checker.Config{
+	Audiences: map[string]string{"orders.refund": audience}, // what defining the action printed
+	TenantId:  tenantId,
+	Keys:      keys,   // pgmandate's published keys, as for a receiver
+	Signer:    signer, // the checker's own key; its public half is set on the action
+	Source:    sign.SourceSystemOfRecord,
+	Facts: func(ctx context.Context, check sign.Check) (any, any, error) {
+		order, ok := shop.Order(orderIdIn(check.Payload)) // read only, never write
+		if !ok {
+			return nil, map[string]any{"code": "no_such_order"}, nil // a refusal: a person decides
+		}
+		return map[string]any{"amount_paid": order.Paid, "order_age_days": order.AgeDays()}, nil, nil
+	},
+})
+```
+
+A mandate can then say `facts.amount_paid <= 50 && facts.order_age_days <= 30`, and an action can be held to facts only.
 
 [examples/checker](../examples/checker) is a reference checker in Go: it does all of the above for one or more actions, each under its own audience, and calls one function you write to read the facts. When an action's check URL changes, or it is defined again after removal, its audience is drawn anew, and the checker answers nothing for it until it is given the new one.

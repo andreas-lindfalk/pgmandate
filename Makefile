@@ -1,4 +1,4 @@
-.PHONY: up down reset gen web web-dev test test-e2e lint run migrate demo demo-large demo-terminal-gif demo-ui-gifs tidy check image
+.PHONY: up down reset gen web web-dev test test-e2e lint run migrate demo demo-large tidy check image
 
 COMPOSE := docker compose -f deploy/compose.yaml
 
@@ -50,12 +50,6 @@ demo: ## Play the demo against the local Postgres (a little over a minute)
 
 demo-large: ## Seed one tenant with 5000 proposals and every outcome, to try the web UI on (a few minutes; then make run)
 	go run ./cmd/pgmandate demo -large
-
-demo-terminal-gif: ## Record the terminal film into docs/terminal.gif (needs make up, vhs and tmux; see docs/film/terminal.tape)
-	vhs docs/film/terminal.tape
-
-demo-ui-gifs: ## Record the UI films into docs/ui-*.gif: after make demo, with make run and the demo's receiver running, MANDATE_AGENT_TOKEN=<the token it printed> make demo-ui-gifs (see web/scripts/record-ui.mjs)
-	cd web && node scripts/record-ui.mjs
 
 tidy:
 	go mod tidy

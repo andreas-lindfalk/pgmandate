@@ -219,6 +219,17 @@ pgmandate needs a Postgres of its own, tested on version 18: a database on a Pos
 
 ![Agents in any language call pgmandate's agent API over MCP or HTTP, directly or through an optional gateway; people use the UI and the people's API; both write to Postgres, which holds the rules, mandates and log; decided proposals go as signed deliveries to receivers next to your systems.](img/where-it-fits.svg)
 
+What each part needs:
+
+| Part | What it needs |
+|---|---|
+| pgmandate | One container, `ghcr.io/andreas-lindfalk/pgmandate`. |
+| Its database | A Postgres, tested on 18: a database on a server you already run, or a small managed one (Cloud SQL, RDS, Azure). Setup needs no superuser. |
+| Your agents | Any language and framework, over MCP or JSON over HTTP. |
+| Your receivers | Any language. The contract is HTTPS, JSON and an Ed25519 signature ([docs/receivers.md](receivers.md)). |
+| Your systems | Any database: MySQL, Spanner, Oracle, Postgres or none. Run as a service, pgmandate never touches them; the receivers do. |
+| Your people | The web UI, or your own admin tool over the people API. Sign-in is through your OpenID Connect provider. |
+
 ### As its own service (the main shape)
 
 This is one binary or container and a Postgres. The Postgres can be yours, on your premises, or managed by a cloud. It need not be a database your systems use: for a team on MySQL, Spanner or anything else, it is one small managed Postgres kept for pgmandate.
@@ -340,7 +351,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.2.0. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and the demo in the README shows the core loop.
+Version 0.3.0. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and [the quickstart](quickstart.md) walks the core loop, as CI does on every change.
 
 - No production users.
 - No external security review.
