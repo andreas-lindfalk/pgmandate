@@ -1,0 +1,89 @@
+# The showcase example, with only Docker:
+#
+#   docker compose -f examples/portfolio/compose.yaml up --build
+#
+# then open http://localhost:8600 and watch the day. It builds pgmandate and
+# the example from this clone, so the two always match. The first build
+# takes a few minutes.
+#
+#   http://localhost:8600           the day, as it happens
+#   http://localhost:8600/sign-in   pgmandate's own UI, signed in as Maya
+#
+# Simulation: no real money, no real securities, not investment advice.
+#
+# For trying it out, not for production: the database passwords are fixed
+# here, which is safe only because Postgres is reachable from this compose
+# network alone. To run the day again from the start:
+#   docker compose -f examples/portfolio/compose.yaml down -v
+
+name: pgmandate-portfolio
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: mandate
+      POSTGRES_USER: mandate_owner
+      POSTGRES_PASSWORD: portfolio-owner
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mandate_owner -d mandate"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # Not published: only pgmandate and Maya's command line reach it.
+
+  pgmandate:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    command: ["serve"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MANDATE_DATABASE_URL: postgres://mandate_owner:portfolio-owner@postgres:5432/mandate?sslmode=disable
+      MANDATE_APP_PASSWORD: portfolio-app
+      MANDATE_HTTP_ADDR: 0.0.0.0:8585
+      MANDATE_PUBLIC_URL: http://localhost:8585
+      MANDATE_SIGNING_KEY_FILE: /data/signing-key
+      MANDATE_SIGNING_KEY_CREATE: "true"
+      # The broker is another container on this network: a private address.
+      MANDATE_ALLOW_PRIVATE_CONNECTORS: "true"
+    volumes:
+      - data:/data
+    ports: ["127.0.0.1:8585:8585"]
+
+  # The simulated broker, the agent and Maya, in one process. It holds two
+  # things the agent inside it never gets: the broker's key, and Maya's way
+  # into pgmandate (the command line below, with the database's address, as
+  # whoever operates pgmandate has it).
+  portfolio:
+    build:
+      context: ../..
+      dockerfile: examples/portfolio/Dockerfile
+      additional_contexts:
+        pgmandate: service:pgmandate
+    depends_on:
+      - pgmandate
+    environment:
+      PORTFOLIO_PGMANDATE: /pgmandate
+      # Where this container reaches pgmandate, and where your browser does.
+      PORTFOLIO_PGMANDATE_URL: http://pgmandate:8585
+      PORTFOLIO_PGMANDATE_PUBLIC_URL: http://localhost:8585
+      PORTFOLIO_LISTEN: 0.0.0.0:8600
+      # The pause after each thing that happens; 0s plays the day at once.
+      PORTFOLIO_PACE: ${PORTFOLIO_PACE:-1500ms}
+      # Where pgmandate reaches the broker's doors.
+      PORTFOLIO_BROKER_URL: http://portfolio:8600
+      # For Maya's command line: the same database, and the address her
+      # sign-in links are made for.
+      MANDATE_DATABASE_URL: postgres://mandate_owner:portfolio-owner@postgres:5432/mandate?sslmode=disable
+      MANDATE_APP_PASSWORD: portfolio-app
+      MANDATE_PUBLIC_URL: http://localhost:8585
+    ports: ["127.0.0.1:8600:8600"]
+
+volumes:
+  postgres:
+  data:

@@ -1,0 +1,51 @@
+# The showcase example (examples/portfolio, docs/design-portfolio-example.md):
+# a trading agent on paper money, under mandates its owner set. Its day uses
+# pgmandate as an outsider would, through the command line, the people's API
+# and MCP, so a change anywhere in the server can change it. It runs on every
+# pull request, and nightly, since the day also depends on the date.
+name: portfolio
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Nightly, well away from the first and last hour of a month in UTC,
+    # when the mandates' counts start anew.
+    - cron: "17 3 * * *"
+jobs:
+  # The whole day against a server started from this commit's binary, held
+  # to its golden record.
+  day:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: The day, against its golden record
+        run: go test -tags portfolio -count=1 -timeout 600s ./examples/portfolio/
+  # The one command a viewer runs: build both images, play the day, and
+  # see that it reaches its end.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start
+        run: PORTFOLIO_PACE=0s docker compose -f examples/portfolio/compose.yaml up -d --build
+      - name: The day reaches its end
+        run: |
+          for i in $(seq 1 120); do
+            state="$(curl -fs http://localhost:8600/api/state | jq -r '.run.state' || true)"
+            [ "$state" = "done" ] && exit 0
+            [ "$state" = "failed" ] && break
+            sleep 2
+          done
+          curl -fs http://localhost:8600/api/state | jq '.run' || true
+          exit 1
+      - name: The page is served
+        run: curl -fs http://localhost:8600/ | grep -q "<title>"
+      - name: Logs
+        if: failure()
+        run: docker compose -f examples/portfolio/compose.yaml logs

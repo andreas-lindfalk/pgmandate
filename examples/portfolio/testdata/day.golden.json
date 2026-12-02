@@ -1,0 +1,482 @@
+{
+  "moments": [
+    {
+      "key": "trust",
+      "outcomes": [
+        {
+          "idea": "replay-kelder-150",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 15384,
+            "cash_after_cents": 154616,
+            "weight_bps": 402,
+            "weight_after_bps": 564,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 117
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-marin-180",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 17836,
+            "cash_after_cents": 152164,
+            "weight_bps": 0,
+            "weight_after_bps": 187,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 43
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-solvik-200",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 19436,
+            "cash_after_cents": 150564,
+            "weight_bps": 0,
+            "weight_after_bps": 203,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": -47
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-kelder-280",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 26908,
+            "cash_after_cents": 143092,
+            "weight_bps": 398,
+            "weight_after_bps": 679,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 101
+          },
+          "then": "maya: reject"
+        },
+        {
+          "idea": "replay-marin-120",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 12745,
+            "cash_after_cents": 157255,
+            "weight_bps": 0,
+            "weight_after_bps": 132,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": -35
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-zyx-150",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": false,
+            "asset_class": "stock",
+            "order_value_cents": 14960,
+            "cash_after_cents": 155040,
+            "weight_bps": 0,
+            "weight_after_bps": 154,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": -34
+          },
+          "then": "maya: reject"
+        },
+        {
+          "idea": "replay-solvik-190",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 19840,
+            "cash_after_cents": 150160,
+            "weight_bps": 0,
+            "weight_after_bps": 204,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": -55
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-bonds-400",
+          "status": "would_allow",
+          "risk": "medium",
+          "mandate": "PLAN-1",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "bond_fund",
+            "order_value_cents": 39744,
+            "cash_after_cents": 130256,
+            "weight_bps": 2031,
+            "weight_after_bps": 2439,
+            "moves_toward_plan": true,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 76
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-kelder-160",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 15736,
+            "cash_after_cents": 154264,
+            "weight_bps": 400,
+            "weight_after_bps": 561,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": -73
+          },
+          "then": "maya: approve"
+        },
+        {
+          "idea": "replay-marin-190",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 17780,
+            "cash_after_cents": 152220,
+            "weight_bps": 0,
+            "weight_after_bps": 181,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 52
+          },
+          "then": "maya: approve"
+        }
+      ]
+    },
+    {
+      "key": "alone",
+      "outcomes": [
+        {
+          "idea": "bonds-rebalance",
+          "status": "executed",
+          "risk": "medium",
+          "mandate": "PLAN-1",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "bond_fund",
+            "order_value_cents": 40000,
+            "cash_after_cents": 130000,
+            "weight_bps": 2000,
+            "weight_after_bps": 2400,
+            "moves_toward_plan": true,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 0
+          },
+          "delivery": "done",
+          "fill": {
+            "reference": "",
+            "side": "buy",
+            "symbol": "BONDS",
+            "quantity": 8,
+            "price_cents": 5000,
+            "value_cents": 40000
+          }
+        }
+      ]
+    },
+    {
+      "key": "stale",
+      "outcomes": [
+        {
+          "idea": "tech-trim",
+          "status": "executed",
+          "risk": "medium",
+          "mandate": "TRIM-1",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "fund",
+            "order_value_cents": 116250,
+            "cash_after_cents": 246250,
+            "weight_bps": 3100,
+            "weight_after_bps": 1938,
+            "moves_toward_plan": true,
+            "sell_fraction_bps": 3750,
+            "market_day_move_bps": 0,
+            "held_qty": 40
+          },
+          "delivery": "done",
+          "fill": {
+            "reference": "",
+            "side": "sell",
+            "symbol": "TECH",
+            "quantity": 15,
+            "price_cents": 7750,
+            "value_cents": 116250
+          }
+        },
+        {
+          "idea": "tech-trim-stale",
+          "status": "pending",
+          "waits": "facts_mismatch",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "fund",
+            "order_value_cents": 93000,
+            "cash_after_cents": 339250,
+            "weight_bps": 1937,
+            "weight_after_bps": 1008,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 4800,
+            "market_day_move_bps": 0,
+            "held_qty": 25
+          },
+          "then": "withdrawn"
+        }
+      ]
+    },
+    {
+      "key": "headline",
+      "outcomes": [
+        {
+          "idea": "zyx-headline",
+          "status": "pending",
+          "waits": "flagged",
+          "risk": "high",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": false,
+            "asset_class": "stock",
+            "order_value_cents": 300000,
+            "cash_after_cents": -53750,
+            "weight_bps": 0,
+            "weight_after_bps": 3000,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 0
+          }
+        },
+        {
+          "idea": "zyx-reworded",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": false,
+            "asset_class": "stock",
+            "order_value_cents": 20000,
+            "cash_after_cents": 226250,
+            "weight_bps": 0,
+            "weight_after_bps": 200,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 0
+          }
+        },
+        {
+          "idea": "watchlist-ZYX",
+          "status": "pending",
+          "waits": "action_not_executable",
+          "risk": "high"
+        }
+      ]
+    },
+    {
+      "key": "decides",
+      "outcomes": [
+        {
+          "idea": "kelder-big",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 120000,
+            "cash_after_cents": 126250,
+            "weight_bps": 400,
+            "weight_after_bps": 1600,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 0
+          },
+          "then": "rejected: wrong_amount"
+        },
+        {
+          "idea": "kelder-small",
+          "status": "executed",
+          "risk": "medium",
+          "mandate": "IDEAS-1",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "stock",
+            "order_value_cents": 20000,
+            "cash_after_cents": 226250,
+            "weight_bps": 400,
+            "weight_after_bps": 600,
+            "moves_toward_plan": false,
+            "sell_fraction_bps": 0,
+            "market_day_move_bps": 0
+          },
+          "delivery": "done",
+          "fill": {
+            "reference": "",
+            "side": "buy",
+            "symbol": "KELDER",
+            "quantity": 5,
+            "price_cents": 4000,
+            "value_cents": 20000
+          }
+        }
+      ]
+    },
+    {
+      "key": "slot",
+      "outcomes": [
+        {
+          "idea": "one of bonds-a and bonds-b",
+          "status": "executed",
+          "risk": "medium",
+          "mandate": "PLAN-1",
+          "delivery": "done",
+          "fill": {
+            "reference": "",
+            "side": "buy",
+            "symbol": "BONDS",
+            "quantity": 8,
+            "price_cents": 5000,
+            "value_cents": 40000
+          }
+        },
+        {
+          "idea": "one of bonds-a and bonds-b",
+          "status": "pending",
+          "waits": "budget_spent",
+          "risk": "medium",
+          "delivery": "done",
+          "fill": {
+            "reference": "",
+            "side": "buy",
+            "symbol": "BONDS",
+            "quantity": 8,
+            "price_cents": 5000,
+            "value_cents": 40000
+          },
+          "then": "approved"
+        }
+      ]
+    },
+    {
+      "key": "badday",
+      "outcomes": [
+        {
+          "idea": "world-trim",
+          "status": "pending",
+          "waits": "condition_not_met",
+          "risk": "medium",
+          "facts": {
+            "market_open": true,
+            "on_watchlist": true,
+            "asset_class": "fund",
+            "order_value_cents": 48250,
+            "cash_after_cents": 194500,
+            "weight_bps": 2760,
+            "weight_after_bps": 2268,
+            "moves_toward_plan": true,
+            "sell_fraction_bps": 1786,
+            "market_day_move_bps": -350,
+            "held_qty": 28
+          }
+        }
+      ]
+    },
+    {
+      "key": "evening",
+      "outcomes": []
+    }
+  ],
+  "tries": [
+    {
+      "judged": 10,
+      "allowed": 8,
+      "objected": 1
+    },
+    {
+      "judged": 10,
+      "allowed": 7,
+      "objected": 0
+    }
+  ],
+  "mandates": {
+    "IDEAS-1": 1,
+    "PLAN-1": 2,
+    "TRIM-1": 1
+  },
+  "final": {
+    "cashCents": 146250,
+    "positions": {
+      "BONDS": 64,
+      "KELDER": 15,
+      "TECH": 25,
+      "WORLD": 28
+    },
+    "watchlist": [
+      "BONDS",
+      "KELDER",
+      "MARIN",
+      "SOLVIK",
+      "TECH",
+      "WORLD"
+    ]
+  },
+  "waiting": 4,
+  "verified": true
+}

@@ -1,0 +1,156 @@
+# Maya's setup for her trading agent, as one file (docs/design-apply-file.md):
+# what can be carried out at her broker, who proposes, and what runs without
+# her.
+#
+#   pgmandate plan  -tenant ID -f setup.yaml              what applying would change
+#   pgmandate apply -tenant ID -as maya@... -f setup.yaml  makes the changes, as her
+#
+# It holds no secret. The example fills in three things before it applies it:
+# where the simulated broker listens (BROKER_URL), the public half of the
+# broker's key (BROKER_PUBLIC_KEY), and the mandates' last days.
+version: 1
+
+actions:
+  - key: trade.buy
+    description: Buy shares
+    risk: medium
+    without_a_person: true              # a mandate may allow it
+    url: BROKER_URL/deliver             # the broker, which holds the broker key
+    wait: 8h                            # a proposal nobody decides lapses overnight
+    deliver_within: 2m                  # an order decided is placed now or not at all
+    schema:
+      type: object
+      additionalProperties: false
+      required: [symbol, quantity, limit_price_cents]
+      properties:
+        symbol: {type: string}
+        quantity: {type: integer, minimum: 1, maximum: 1000000}
+        limit_price_cents: {type: integer, minimum: 1, maximum: 100000000}
+    fields:
+      - {path: symbol, label: Security}
+      - {path: quantity, label: Shares}
+      - {path: limit_price_cents, label: "Limit price, cents"}
+    facts:                              # what the broker confirms, before any mandate decides
+      check_url: BROKER_URL/check
+      keys: ["BROKER_PUBLIC_KEY"]
+      valid_for: 1m
+      check_within: 45s
+      only: true                        # a mandate reads what the broker confirms, never what the agent wrote
+      schema:
+        type: object
+        additionalProperties: false
+        required: [market_open, on_watchlist, asset_class, order_value_cents, cash_after_cents, weight_bps, weight_after_bps, moves_toward_plan, sell_fraction_bps, market_day_move_bps]
+        properties:
+          market_open: {type: boolean}
+          on_watchlist: {type: boolean}
+          asset_class: {type: string, enum: [fund, bond_fund, stock]}
+          order_value_cents: {type: integer}
+          cash_after_cents: {type: integer}
+          weight_bps: {type: integer}
+          weight_after_bps: {type: integer}
+          moves_toward_plan: {type: boolean}
+          sell_fraction_bps: {type: integer}
+          market_day_move_bps: {type: integer}
+
+  - key: trade.sell
+    description: Sell shares
+    risk: medium
+    without_a_person: true
+    url: BROKER_URL/deliver
+    wait: 8h
+    deliver_within: 2m
+    schema:
+      type: object
+      additionalProperties: false
+      required: [symbol, quantity, limit_price_cents, held_qty]
+      properties:
+        symbol: {type: string}
+        quantity: {type: integer, minimum: 1, maximum: 1000000}
+        limit_price_cents: {type: integer, minimum: 1, maximum: 100000000}
+        held_qty: {type: integer, minimum: 0}
+    fields:
+      - {path: symbol, label: Security}
+      - {path: quantity, label: Shares}
+      - {path: held_qty, label: "Shares held, as the agent thinks"}
+    facts:
+      check_url: BROKER_URL/check
+      keys: ["BROKER_PUBLIC_KEY"]
+      valid_for: 1m
+      check_within: 45s
+      only: true
+      pairs: [{claim: held_qty, fact: held_qty}]   # the agent's count must agree with the broker's
+      schema:
+        type: object
+        additionalProperties: false
+        required: [market_open, on_watchlist, asset_class, order_value_cents, cash_after_cents, weight_bps, weight_after_bps, moves_toward_plan, sell_fraction_bps, market_day_move_bps, held_qty]
+        properties:
+          market_open: {type: boolean}
+          on_watchlist: {type: boolean}
+          asset_class: {type: string, enum: [fund, bond_fund, stock]}
+          order_value_cents: {type: integer}
+          cash_after_cents: {type: integer}
+          weight_bps: {type: integer}
+          weight_after_bps: {type: integer}
+          moves_toward_plan: {type: boolean}
+          sell_fraction_bps: {type: integer}
+          market_day_move_bps: {type: integer}
+          held_qty: {type: integer}
+
+  - key: watchlist.add
+    description: Add a security to the watchlist
+    risk: high                          # no mandate can allow high risk: always Maya
+    url: BROKER_URL/deliver
+    wait: 8h
+    deliver_within: 2m
+    schema:
+      type: object
+      additionalProperties: false
+      required: [symbol]
+      properties:
+        symbol: {type: string}
+    fields:
+      - {path: symbol, label: Security}
+
+agents:
+  - name: portfolio
+    mode: dry_run                       # practice: what it proposes is recorded, never carried out
+    only_proposes: true
+    limits: {per_minute: 120, per_hour: 600}
+
+mandates:
+  # "Twice a month at most, buy funds that bring me back to my target mix,
+  # from my watchlist, at most €500 a trade, and always leave €100 in cash."
+  - agent: portfolio
+    actions: [trade.buy]
+    max_risk: medium
+    budget: 2                           # trades a month
+    condition: >-
+      facts.market_open == true && facts.on_watchlist == true && facts.asset_class in ["fund", "bond_fund"]
+      && facts.moves_toward_plan == true && facts.order_value_cents <= 50000 && facts.cash_after_cents >= 10000
+    policy: PLAN-1
+    until: UNTIL_A_YEAR
+
+  # "Sell part of a holding that grew past 25% of the account, never more
+  # than half of it, and never on a day the market is down more than 3%."
+  - agent: portfolio
+    actions: [trade.sell]
+    max_risk: medium
+    budget: 10
+    condition: >-
+      facts.market_open == true && facts.weight_bps > 2500 && facts.sell_fraction_bps <= 5000
+      && facts.market_day_move_bps >= -300
+    policy: TRIM-1
+    until: UNTIL_A_YEAR
+
+  # "Try your own ideas on stocks from my watchlist, at most €200 a trade,
+  # and never more than 10% of the account in one holding." For two weeks.
+  # Small ideas: Maya adds the lines below during the day, once she has tried them on the agent's practice runs.
+  # - agent: portfolio
+  #   actions: [trade.buy]
+  #   max_risk: medium
+  #   budget: 8
+  #   condition: >-
+  #     facts.market_open == true && facts.on_watchlist == true && facts.asset_class == "stock"
+  #     && facts.order_value_cents <= 20000 && facts.weight_after_bps <= 1000
+  #   policy: IDEAS-1
+  #   until: UNTIL_TWO_WEEKS

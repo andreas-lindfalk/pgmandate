@@ -68,3 +68,13 @@ func TestRevealingTheFlaggedTextFocusesIt(t *testing.T) {
 	require.Contains(t, src, `<p id="account-text" ref={text} tabIndex={-1} `, "the revealed text can take focus")
 	require.Contains(t, src, "onClick={() => setRevealed(true)}> Show the flagged text </Button>")
 }
+
+// A proposal is marked for steering text found anywhere in it: its payload,
+// its title, or the agent's account (the rationale and the evidence). The
+// note above the payload must not say the text is in the payload, since it
+// often is not: an order of a symbol and two numbers carries no text.
+func TestTheNoteOnSteeringTextDoesNotSayItIsInThePayloadAlone(t *testing.T) {
+	src := readSource(t, "src/pages/InboxPage.tsx")
+	require.Contains(t, src, "Text that tries to steer a model is in this payload or in the agent's account below.")
+	require.NotContains(t, src, "The flagged text is in this payload.")
+}
