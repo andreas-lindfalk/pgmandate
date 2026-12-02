@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bot, Check, CircleCheck, CircleDashed, Inbox, RotateCw, ShieldAlert, X } from "lucide-react";
 import * as React from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -36,11 +36,13 @@ import { sameJson } from "@/lib/json";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-// Waiting dry runs have a tab of their own: nobody decides them, so they
-// stay out of the queue a person works and out of its count. Records that
-// an agent proposed nothing have theirs too, out of every other tab.
-const tabs: readonly { key: string; label: string; status: string; dryRun?: boolean; noActions?: boolean }[] = [
-  { key: "pending", label: "Waiting", status: "pending", dryRun: false },
+// Two views: what needs a person, and the history, filtered by what became
+// of each. Waiting dry runs are in the history: nobody decides them, so
+// they stay out of the queue a person works and out of its count. Records
+// that an agent proposed nothing are kept apart from proposals.
+const needsYou = { key: "pending", label: "Needs you", status: "pending", dryRun: false } as const;
+const history: readonly { key: string; label: string; status: string; dryRun?: boolean; noActions?: boolean }[] = [
+  { key: "all", label: "Every proposal", status: "" },
   { key: "executed", label: "Allowed by mandate", status: "executed" },
   { key: "approved", label: "Approved", status: "approved" },
   { key: "rejected", label: "Rejected", status: "rejected" },
@@ -678,7 +680,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const verdictEvent = one.data.history.find((e) => e.type === "proposal.verdict");
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <Link to="/inbox" className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground lg:hidden">
+      <Link to={`/inbox${window.location.search}`} className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground lg:hidden">
         <ArrowLeft className="size-3.5" /> Back to the inbox
       </Link>
       {one.isError ? <StaleNote error={one.error} /> : null}
@@ -1062,16 +1064,33 @@ export function InboxPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const session = useSession();
-  const [tab, setTab] = React.useState("pending");
-  const current = tabs.find((t) => t.key === tab) ?? tabs[0];
-  // What waits is a queue, worked oldest first; the rest reads newest first.
-  // The dry-run tab waits too, so this goes by status, not by tab.
+  // The view and the filters are in the address, so a link (from the
+  // overview, or shared) opens the inbox as it means.
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "history" ? "history" : "needs";
+  const tab = view === "needs" ? needsYou.key : (history.find((t) => t.key === params.get("status")) ?? history[0]).key;
+  const current = view === "needs" ? needsYou : (history.find((t) => t.key === tab) ?? history[0]);
+  const agentId = params.get("agent") ?? "";
+  const action = params.get("action") ?? "";
+  const search = params.toString() ? `?${params.toString()}` : "";
+  // What waits is a queue, worked oldest first (dry runs and records of no
+  // action waiting too); the rest reads newest first.
   const oldestFirst = current.status === "pending";
   const list = useQuery({
-    queryKey: ["proposals", tab],
-    queryFn: () => api.proposals.listProposals({ status: current.status, dryRun: current.dryRun, noActions: current.noActions, limit: 200, oldestFirst }),
+    queryKey: ["proposals", tab, agentId, action],
+    queryFn: () =>
+      api.proposals.listProposals({
+        status: current.status,
+        dryRun: "dryRun" in current ? current.dryRun : undefined,
+        noActions: "noActions" in current ? current.noActions : undefined,
+        agentId,
+        action,
+        limit: 200,
+        oldestFirst,
+      }),
     refetchInterval: 10_000,
   });
+  const agentList = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const proposals = list.data?.proposals ?? [];
   const total = Number(list.data?.total ?? 0);
   const allActions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
@@ -1079,21 +1098,26 @@ export function InboxPage() {
   // The panel takes focus when the last waiting proposal is decided, so a
   // keyboard user is not left on the page itself.
   const focusPanel = () => window.setTimeout(() => document.getElementById("inbox-panel")?.focus(), 0);
-  const chooseTab = (key: string) => {
-    setTab(key);
+  const choose = (change: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(change)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     // An open proposal hides the list on a narrow screen: close it, so the
-    // tab shows what it says.
-    if (id) navigate("/inbox");
+    // view shows what it says.
+    if (id) navigate(`/inbox${next.toString() ? `?${next.toString()}` : ""}`);
+    else setParams(next);
   };
   // After a decision the next waiting proposal opens, so a reviewer can
-  // work through the queue without going back to the list.
+  // work through the queue without going back to the list; with none left,
+  // the decided one stays open, with what came of it.
   const next = () => {
     const at = proposals.findIndex((p) => p.id === id);
     const after = [...proposals.slice(at + 1), ...proposals.slice(0, Math.max(at, 0))].filter((p) => p.id !== id && p.status === "pending");
     if (current.status === "pending" && after.length) {
-      navigate(`/inbox/${after[0].id}`);
+      navigate(`/inbox/${after[0].id}${search}`);
     } else {
-      navigate("/inbox");
       focusPanel();
     }
   };
@@ -1107,34 +1131,59 @@ export function InboxPage() {
         }
         title="Inbox"
       />
-      <div role="tablist" aria-label="Proposals by state" className="flex flex-wrap gap-1 border-b border-border px-6 lg:px-8">
-        {tabs.map((t, i) => (
-          <button
-            key={t.key}
-            id={`tab-${t.key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            aria-controls="inbox-panel"
-            tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => chooseTab(t.key)}
-            onKeyDown={(e) => {
-              // Arrow keys move between tabs, as for any tab list.
-              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-              e.preventDefault();
-              const to = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
-              chooseTab(to.key);
-              document.getElementById(`tab-${to.key}`)?.focus();
-            }}
-            className={cn("-mb-px border-b-2 px-3 py-3 text-[14px]", tab === t.key ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground")}
-          >
-            {t.label}
-            {/* A queue says how long it is: what waits for a person, and the records of no action waiting for a verdict. */}
-            {(t.key === "pending" || t.key === "no_action") && tab === t.key && total ? ` (${total})` : ""}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-end gap-3 border-b border-border px-6 pb-3 lg:px-8">
+        <div role="tablist" aria-label="Proposals" className="flex gap-1">
+          {(["needs", "history"] as const).map((v) => (
+            <button
+              key={v}
+              id={`view-${v}`}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              aria-controls="inbox-panel"
+              tabIndex={view === v ? 0 : -1}
+              onClick={() => choose({ view: v === "history" ? "history" : "", status: "" })}
+              onKeyDown={(e) => {
+                // Arrow keys move between the views, as for any tab list.
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                const to = v === "needs" ? "history" : "needs";
+                choose({ view: to === "history" ? "history" : "", status: "" });
+                document.getElementById(`view-${to}`)?.focus();
+              }}
+              className={cn("-mb-px border-b-2 px-3 py-3 text-[14px]", view === v ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground")}
+            >
+              {v === "needs" ? "Needs you" : "History"}
+              {/* The queue says how long it is. */}
+              {v === "needs" && view === "needs" && total ? ` (${total})` : ""}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap items-end gap-2">
+          {view === "history" ? (
+            <div className="w-52">
+              <Select id="inbox-status" value={tab} onValueChange={(v) => choose({ status: v === "all" ? "" : v })} options={history.map((t) => ({ value: t.key, label: t.label }))} />
+            </div>
+          ) : null}
+          <div className="w-44">
+            <Select
+              id="inbox-agent"
+              value={agentId || "*"}
+              onValueChange={(v) => choose({ agent: v === "*" ? "" : v })}
+              options={[{ value: "*", label: "Every agent" }].concat((agentList.data?.agents ?? []).map((a) => ({ value: a.id, label: a.name })))}
+            />
+          </div>
+          <div className="w-48">
+            <Select
+              id="inbox-action"
+              value={action || "*"}
+              onValueChange={(v) => choose({ action: v === "*" ? "" : v })}
+              options={[{ value: "*", label: "Every action" }].concat((allActions.data?.actions ?? []).map((a) => ({ value: a.key, label: a.key })))}
+            />
+          </div>
+        </div>
       </div>
-      <div id="inbox-panel" role="tabpanel" tabIndex={-1} aria-labelledby={`tab-${tab}`} className="px-6 py-6 outline-none lg:px-8">
+      <div id="inbox-panel" role="tabpanel" tabIndex={-1} aria-labelledby={`view-${view}`} className="px-6 py-6 outline-none lg:px-8">
         {session.isOwner ? <SetupCard /> : null}
         <div className="grid gap-6 lg:grid-cols-[minmax(320px,400px)_1fr]">
           <div className={cn(id && "hidden lg:block")}>
@@ -1143,14 +1192,14 @@ export function InboxPage() {
             ) : !list.data ? (
               <ErrorState error={list.error} onRetry={() => list.refetch()} />
             ) : proposals.length === 0 ? (
-              <EmptyState icon={<Inbox />} title={tab === "pending" ? "Nothing waits for you" : "Nothing here yet"}>
-                {tab === "pending" ? "When an agent proposes something no mandate covers, it appears here for a person to decide." : null}
+              <EmptyState icon={<Inbox />} title={view === "needs" ? "Nothing waits for you" : "Nothing here yet"}>
+                {view === "needs" ? "When an agent proposes something no mandate covers, it appears here for a person to decide." : null}
               </EmptyState>
             ) : (
               <Card>
                 <ul className="[&>li:first-child>button]:border-t-0">
                   {proposals.map((p) => (
-                    <Row key={p.id} proposal={p} description={descriptions.get(p.action)} selected={p.id === id} onSelect={() => navigate(`/inbox/${p.id}`)} />
+                    <Row key={p.id} proposal={p} description={descriptions.get(p.action)} selected={p.id === id} onSelect={() => navigate(`/inbox/${p.id}${search}`)} />
                   ))}
                 </ul>
               </Card>

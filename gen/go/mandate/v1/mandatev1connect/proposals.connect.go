@@ -57,6 +57,9 @@ const (
 	// ProposalServiceSettleDeliveryProcedure is the fully-qualified name of the ProposalService's
 	// SettleDelivery RPC.
 	ProposalServiceSettleDeliveryProcedure = "/mandate.v1.ProposalService/SettleDelivery"
+	// ProposalServiceGetOverviewProcedure is the fully-qualified name of the ProposalService's
+	// GetOverview RPC.
+	ProposalServiceGetOverviewProcedure = "/mandate.v1.ProposalService/GetOverview"
 )
 
 // ProposalServiceClient is a client for the mandate.v1.ProposalService service.
@@ -79,6 +82,11 @@ type ProposalServiceClient interface {
 	// SettleDelivery records whether a delivery whose outcome is unknown was
 	// done, once the work can no longer happen.
 	SettleDelivery(context.Context, *v1.SettleDeliveryRequest) (*v1.SettleDeliveryResponse, error)
+	// GetOverview is what happened in a window, in one place
+	// (docs/design-overview.md): per action and per agent, what waits now
+	// and why, what needs a person's attention, and which budgets are nearly
+	// spent.
+	GetOverview(context.Context, *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error)
 }
 
 // NewProposalServiceClient constructs a client for the mandate.v1.ProposalService service. By
@@ -140,6 +148,12 @@ func NewProposalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(proposalServiceMethods.ByName("SettleDelivery")),
 			connect.WithClientOptions(opts...),
 		),
+		getOverview: connect.NewClient[v1.GetOverviewRequest, v1.GetOverviewResponse](
+			httpClient,
+			baseURL+ProposalServiceGetOverviewProcedure,
+			connect.WithSchema(proposalServiceMethods.ByName("GetOverview")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -153,6 +167,7 @@ type proposalServiceClient struct {
 	recordVerdict     *connect.Client[v1.RecordVerdictRequest, v1.RecordVerdictResponse]
 	redeliverProposal *connect.Client[v1.RedeliverProposalRequest, v1.RedeliverProposalResponse]
 	settleDelivery    *connect.Client[v1.SettleDeliveryRequest, v1.SettleDeliveryResponse]
+	getOverview       *connect.Client[v1.GetOverviewRequest, v1.GetOverviewResponse]
 }
 
 // ListProposals calls mandate.v1.ProposalService.ListProposals.
@@ -227,6 +242,15 @@ func (c *proposalServiceClient) SettleDelivery(ctx context.Context, req *v1.Sett
 	return nil, err
 }
 
+// GetOverview calls mandate.v1.ProposalService.GetOverview.
+func (c *proposalServiceClient) GetOverview(ctx context.Context, req *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error) {
+	response, err := c.getOverview.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ProposalServiceHandler is an implementation of the mandate.v1.ProposalService service.
 type ProposalServiceHandler interface {
 	ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error)
@@ -247,6 +271,11 @@ type ProposalServiceHandler interface {
 	// SettleDelivery records whether a delivery whose outcome is unknown was
 	// done, once the work can no longer happen.
 	SettleDelivery(context.Context, *v1.SettleDeliveryRequest) (*v1.SettleDeliveryResponse, error)
+	// GetOverview is what happened in a window, in one place
+	// (docs/design-overview.md): per action and per agent, what waits now
+	// and why, what needs a person's attention, and which budgets are nearly
+	// spent.
+	GetOverview(context.Context, *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error)
 }
 
 // NewProposalServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -304,6 +333,12 @@ func NewProposalServiceHandler(svc ProposalServiceHandler, opts ...connect.Handl
 		connect.WithSchema(proposalServiceMethods.ByName("SettleDelivery")),
 		connect.WithHandlerOptions(opts...),
 	)
+	proposalServiceGetOverviewHandler := connect.NewUnaryHandlerSimple(
+		ProposalServiceGetOverviewProcedure,
+		svc.GetOverview,
+		connect.WithSchema(proposalServiceMethods.ByName("GetOverview")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/mandate.v1.ProposalService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProposalServiceListProposalsProcedure:
@@ -322,6 +357,8 @@ func NewProposalServiceHandler(svc ProposalServiceHandler, opts ...connect.Handl
 			proposalServiceRedeliverProposalHandler.ServeHTTP(w, r)
 		case ProposalServiceSettleDeliveryProcedure:
 			proposalServiceSettleDeliveryHandler.ServeHTTP(w, r)
+		case ProposalServiceGetOverviewProcedure:
+			proposalServiceGetOverviewHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -361,4 +398,8 @@ func (UnimplementedProposalServiceHandler) RedeliverProposal(context.Context, *v
 
 func (UnimplementedProposalServiceHandler) SettleDelivery(context.Context, *v1.SettleDeliveryRequest) (*v1.SettleDeliveryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.ProposalService.SettleDelivery is not implemented"))
+}
+
+func (UnimplementedProposalServiceHandler) GetOverview(context.Context, *v1.GetOverviewRequest) (*v1.GetOverviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.ProposalService.GetOverview is not implemented"))
 }

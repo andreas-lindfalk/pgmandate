@@ -42,7 +42,7 @@ Nothing runs without a person until all three are on:
 2. **The action may run without a person** ("Without a person? Yes" in the action form, `-may-execute` on the command line).
 3. **A mandate allows the action's risk.** A mandate goes up to low or medium; high always waits for a person.
 
-`pgmandate explain`, and *Without a person* on each agent's card, say for every agent and action whether it runs without a person, and if not, which switch or rule stands in the way.
+`pgmandate explain`, and *Without a person* on each agent's card, say for every agent and action whether it runs without a person, and if not, which switch or rule stands in the way. The *Overview* says what happened: per action and agent, what waits now and why, and what needs a person.
 
 ## The ladder
 

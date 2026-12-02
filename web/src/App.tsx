@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { EvidencePage } from "@/pages/EvidencePage";
 import { InboxPage } from "@/pages/InboxPage";
+import { OverviewPage } from "@/pages/OverviewPage";
 import { SetupPage, SignInLinkPage } from "@/pages/LinkPages";
 import { LoginPage, TenantPickerPage } from "@/pages/LoginPage";
 import { MandatesPage } from "@/pages/MandatesPage";
@@ -92,7 +93,8 @@ export default function App() {
             </RequireSession>
           }
         >
-          <Route index element={<Navigate to="/inbox" replace />} />
+          <Route index element={<Navigate to="/overview" replace />} />
+          <Route path="/overview" element={<OverviewPage />} />
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/inbox/:id" element={<InboxPage />} />
           <Route path="/mandates" element={<MandatesPage />} />

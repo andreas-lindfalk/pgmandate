@@ -65,7 +65,7 @@ Open the setup link the server prints, name your organisation and yourself, and 
      -d '{"action":"tickets.create","title":"Printer jams","idempotencyKey":"try-1","rationale":"Three reports from floor 3.","payloadJson":"{\"subject\":\"Printer jams\"}"}'
    ```
    No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
-5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents & actions* says, under *Without a person*, what it may now do on its own.
+5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents & actions* says, under *Without a person*, what it may now do on its own, and the *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
 
 The passwords are fixed in the compose file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real, and how to do all of this from the command line.
 
@@ -231,7 +231,7 @@ A mandate is a different kind of permission: one row a named person granted, cit
 | [docs/model.md](docs/model.md) | How it works, on one page: four nouns, what happens to a proposal, the three switches, the steps to take |
 | [docs/agents.md](docs/agents.md) | Connecting an agent, the contract, why a proposal waits, the dry run, and doing it once |
 | [docs/receivers.md](docs/receivers.md) | Writing a receiver, the delivery contract step by step, and writing a checker |
-| [docs/running.md](docs/running.md) | The demo step by step, your own tenant from the command line, running it for real, the settings, managed Postgres, releasing |
+| [docs/running.md](docs/running.md) | The demo step by step, your own tenant from the command line, running it for real, the settings, managed Postgres, watching it and its alerts, backup and restore, releasing |
 | [examples/](examples/README.md) | A reference receiver, a refunds receiver that checks the agent's claims, a reference checker, and a Go service that embeds pgmandate |
 
 **Reference and security**
@@ -249,7 +249,7 @@ A mandate is a different kind of permission: one row a named person granted, cit
 | [docs/roadmap.md](docs/roadmap.md) | What comes next |
 | [docs/feedback.md](docs/feedback.md) | Feedback from use, point by point, and what became of each |
 | [docs/decisions.md](docs/decisions.md) | Why it is built this way, by date |
-| [docs/design-facts.md](docs/design-facts.md), [docs/design-plain-setup.md](docs/design-plain-setup.md) and the other design notes | Each larger change, as it was designed and built |
+| [docs/design-facts.md](docs/design-facts.md), [docs/design-plain-setup.md](docs/design-plain-setup.md), [docs/design-overview.md](docs/design-overview.md) and the other design notes | Each larger change, as it was designed and built |
 
 ## Contributing
 

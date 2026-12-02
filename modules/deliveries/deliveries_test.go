@@ -33,6 +33,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+	"github.com/andreas-lindfalk/pgmandate/pkg/health"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jobs"
 	"github.com/andreas-lindfalk/pgmandate/sign"
 )
@@ -578,8 +579,18 @@ func (s *DeliveriesSuite) Test_ANeverSentDeliveryIsSentAgainBeforeItsDeadline() 
 	url := closedUrl()
 	s.defineAt(t, url)
 	d := s.approved(t, "Printer jams")
+	notSent := func() int64 {
+		for _, c := range health.Snapshot() {
+			if c.Name == health.DeliveryEnds && c.Label == deliveries.StatusNotSent {
+				return c.Value
+			}
+		}
+		return 0
+	}
+	before := notSent()
 	s.Require().NoError(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, d.Id, true))
 	s.Require().Equal(deliveries.StatusNotSent, s.delivery(t, d.ProposalId).Status)
+	s.Require().Equal(before+1, notSent(), "an end a person must act on is counted for the alerts")
 
 	_, err := s.W.Kernel.Deliveries.SendAgain(t.Agent, d.ProposalId)
 	s.code(err, fault.PermissionDenied)

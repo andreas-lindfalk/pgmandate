@@ -2,6 +2,7 @@ package facts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/egress"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+	"github.com/andreas-lindfalk/pgmandate/pkg/health"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jobs"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jsonkeys"
 	"github.com/andreas-lindfalk/pgmandate/sign"
@@ -173,6 +175,8 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 	var (
 		stored Check
 		retry  bool
+		// failure is what the stored check failed with, or refused.
+		failure string
 		// refused is set when the database would not keep what verified:
 		// the answer is then kept as bad_answer, never asked again.
 		refused bool
@@ -238,6 +242,11 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 		if _, err := events.Append(ctx, tx, checkedEvent(stored, target.DryRun)); err != nil {
 			return err
 		}
+		if v.outcome != OutcomeAttested {
+			// What a person may be paged on, with the tenant and the action;
+			// counted once it is stored, below.
+			failure = cmp.Or(v.failure, v.outcome)
+		}
 		if !Completed(v.outcome, v.failure) && !last && now.Before(notAfter) {
 			retry = true
 			return nil
@@ -256,6 +265,10 @@ func (s *Service) attempt(ctx context.Context, tenantId, proposalId uuid.UUID, n
 	}
 	if err != nil {
 		return Check{}, false, fault.FromDb(err)
+	}
+	if failure != "" {
+		health.Count(health.CheckFailures, failure)
+		slog.WarnContext(ctx, "a check of facts did not attest them", "tenant", tenantId, "action", target.Action, "proposal", proposalId, "failure", failure, "tried again", retry)
 	}
 	if retry {
 		return stored, true, errRetry

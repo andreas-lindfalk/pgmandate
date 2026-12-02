@@ -334,6 +334,8 @@ type Decision struct {
 type Filter struct {
 	Status  string
 	AgentId *uuid.UUID
+	// Action keeps the proposals of one action.
+	Action string
 	// RunId keeps the proposals the agent made under one run id.
 	RunId string
 	// OldestFirst orders a queue as it is worked.
@@ -787,6 +789,9 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Proposal, error) {
 	if filter.RunId != "" {
 		params.RunId = &filter.RunId
 	}
+	if filter.Action != "" {
+		params.Action = &filter.Action
+	}
 	if filter.NoActions {
 		params.Kind = new(KindNoAction)
 	}
@@ -812,6 +817,13 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Proposal, error) {
 // counts only dry runs or only live proposals. noActions counts records of
 // no action instead.
 func (s *Service) Count(ctx context.Context, status string, dryRun *bool, noActions bool) (int64, error) {
+	return s.CountBy(ctx, Filter{Status: status, DryRun: dryRun, NoActions: noActions})
+}
+
+// CountBy counts what List would list with the filter and no limit; the
+// run id and the order are not read.
+func (s *Service) CountBy(ctx context.Context, f Filter) (int64, error) {
+	status, dryRun, noActions := f.Status, f.DryRun, f.NoActions
 	if err := checkStatus(status); err != nil {
 		return 0, err
 	}
@@ -826,7 +838,11 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool, noActi
 			kind = new(KindNoAction)
 		}
 		var err error
-		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{Status: filter, DryRun: dryRun, Kind: kind})
+		var action *string
+		if f.Action != "" {
+			action = &f.Action
+		}
+		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{Status: filter, AgentId: f.AgentId, Action: action, DryRun: dryRun, Kind: kind})
 		return err
 	})
 	return count, err

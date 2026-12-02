@@ -30,7 +30,8 @@ func TestInboxCutOffNoteFollowsFetchOrder(t *testing.T) {
 	require.Equal(t, order, strings.TrimSpace(notes[0][1]),
 		"InboxPage.tsx: the cut-off note decides oldest/newest differently from the query's oldestFirst")
 
-	// The order goes by status, which the dry-run tab shares with pending.
+	// The order goes by status, which the waiting dry runs share with what
+	// needs a person.
 	require.Contains(t, src, `{ key: "dry_run", label: "Dry runs waiting", status: "pending", dryRun: true }`)
 	if order == "oldestFirst" {
 		def := regexp.MustCompile(`const oldestFirst = ([^;]+);`).FindStringSubmatch(src)

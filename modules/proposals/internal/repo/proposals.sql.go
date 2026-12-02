@@ -33,18 +33,28 @@ func (q *Queries) AgentSettings(ctx context.Context, id uuid.UUID) (AgentSetting
 const countProposals = `-- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
-    AND ($2::boolean IS NULL OR dry_run = $2::boolean)
-    AND kind = coalesce($3::text, 'action')
+    AND ($2::uuid IS NULL OR agent_id = $2::uuid)
+    AND ($3::text IS NULL OR action = $3::text)
+    AND ($4::boolean IS NULL OR dry_run = $4::boolean)
+    AND kind = coalesce($5::text, 'action')
 `
 
 type CountProposalsParams struct {
-	Status *string
-	DryRun *bool
-	Kind   *string
+	Status  *string
+	AgentId *uuid.UUID
+	Action  *string
+	DryRun  *bool
+	Kind    *string
 }
 
 func (q *Queries) CountProposals(ctx context.Context, arg CountProposalsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countProposals, arg.Status, arg.DryRun, arg.Kind)
+	row := q.db.QueryRow(ctx, countProposals,
+		arg.Status,
+		arg.AgentId,
+		arg.Action,
+		arg.DryRun,
+		arg.Kind,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -484,17 +494,19 @@ SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
-    AND ($4::boolean IS NULL OR dry_run = $4::boolean)
+    AND ($4::text IS NULL OR action = $4::text)
+    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
     -- Proposals, unless records of no action are asked for.
-    AND kind = coalesce($5::text, 'action')
-ORDER BY (CASE WHEN $6::boolean THEN created_at END) ASC, created_at DESC, id
-LIMIT $7
+    AND kind = coalesce($6::text, 'action')
+ORDER BY (CASE WHEN $7::boolean THEN created_at END) ASC, created_at DESC, id
+LIMIT $8
 `
 
 type ListProposalsParams struct {
 	Status      *string
 	AgentId     *uuid.UUID
 	RunId       *string
+	Action      *string
 	DryRun      *bool
 	Kind        *string
 	OldestFirst bool
@@ -506,6 +518,7 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 		arg.Status,
 		arg.AgentId,
 		arg.RunId,
+		arg.Action,
 		arg.DryRun,
 		arg.Kind,
 		arg.OldestFirst,

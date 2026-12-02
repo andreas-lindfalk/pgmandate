@@ -175,6 +175,8 @@ Environment:
   MANDATE_PUBLIC_URL         default http://<addr>; on Cloud Run required, and https
   MANDATE_LOG_FORMAT         text (default) or json, one object a line with severity and message,
                                as cloud logging reads them
+  MANDATE_METRICS_ADDR       serve the metrics page, for alerts, on this address of its own (off by default)
+  MANDATE_METRICS_TENANTS    default true: label its counts by tenant id; false sums them
   MANDATE_DEV_LOGIN          true lets anyone sign in with an email; only on a loopback address
   MANDATE_SESSION_TTL        default 168h
   MANDATE_CLIENT_IP_HEADER   the header a trusted reverse proxy writes the client's address in, such as
@@ -215,6 +217,10 @@ type config struct {
 	// onCloudRun says the server runs on Cloud Run (K_SERVICE is set).
 	onCloudRun bool
 	httpAddr   string
+	// metricsAddr serves the metrics page, when set; metricsTenants labels
+	// its counts by tenant.
+	metricsAddr    string
+	metricsTenants bool
 	// appUrl, when set, is how the server connects as the app role; the
 	// owner connection is then not needed to serve.
 	appUrl     string
@@ -264,6 +270,10 @@ func loadConfig() (config, error) {
 		cfg.logJson = true
 	default:
 		return cfg, errors.New("MANDATE_LOG_FORMAT is text or json")
+	}
+	cfg.metricsAddr = env("MANDATE_METRICS_ADDR", "")
+	if cfg.metricsTenants, err = strconv.ParseBool(env("MANDATE_METRICS_TENANTS", "true")); err != nil {
+		return cfg, errors.New("MANDATE_METRICS_TENANTS is true or false")
 	}
 	if cfg.createAppRole, err = strconv.ParseBool(env("MANDATE_CREATE_APP_ROLE", "true")); err != nil {
 		return cfg, errors.New("MANDATE_CREATE_APP_ROLE is true or false")
@@ -763,7 +773,21 @@ func serve(ctx context.Context, cfg config) error {
 	mux.Handle(agentPath, http.MaxBytesHandler(agentHandler, maxMcpBytes))
 	mux.Handle("GET /.well-known/pgmandate-keys", keysHandler(signer, previous))
 	api.New(kernel, authService).Mount(mux)
+	// The metrics are on an address of their own, never here: not the web
+	// app either, which would answer a scraper with a page and 200.
+	mux.HandleFunc("/metrics", http.NotFound)
 	mux.Handle("/", web.Handler())
+	if cfg.metricsAddr != "" {
+		metricsListener, err := listenMetrics(cfg.metricsAddr)
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := serveMetrics(ctx, metricsListener, pool, cfg.metricsTenants); err != nil {
+				slog.ErrorContext(ctx, "the metrics are not served", "error", err)
+			}
+		}()
+	}
 	// Healthy means the database answers: without it nothing is decided,
 	// so a load balancer should send no one here.
 	// Also at /health: Cloud Run reserves some paths that end in z.
