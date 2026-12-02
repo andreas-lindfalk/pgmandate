@@ -12,7 +12,200 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/agents.proto.
  */
 export const file_mandate_v1_agents: GenFile = /*@__PURE__*/
-  fileDesc("ChdtYW5kYXRlL3YxL2FnZW50cy5wcm90bxIKbWFuZGF0ZS52MSLoAQoFQWdlbnQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpkZXBhcnRtZW50GAMgASgJEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnJldm9rZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhYKDm1heF9wZXJfbWludXRlGAYgASgFEhQKDG1heF9wZXJfaG91chgHIAEoBRIMCgRtb2RlGAggASgJEhUKDW9ubHlfcHJvcG9zZXMYCSABKAgi9QEKBVRva2VuEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhpbnQYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCITChFMaXN0QWdlbnRzUmVxdWVzdCI3ChJMaXN0QWdlbnRzUmVzcG9uc2USIQoGYWdlbnRzGAEgAygLMhEubWFuZGF0ZS52MS5BZ2VudCJbChJDcmVhdGVBZ2VudFJlcXVlc3QSDAoEbmFtZRgBIAEoCRISCgpkZXBhcnRtZW50GAIgASgJEgwKBG1vZGUYAyABKAkSFQoNb25seV9wcm9wb3NlcxgEIAEoCCI3ChNDcmVhdGVBZ2VudFJlc3BvbnNlEiAKBWFnZW50GAEgASgLMhEubWFuZGF0ZS52MS5BZ2VudCIgChJSZXZva2VBZ2VudFJlcXVlc3QSCgoCaWQYASABKAkiFQoTUmV2b2tlQWdlbnRSZXNwb25zZSJRChVTZXRBZ2VudExpbWl0c1JlcXVlc3QSCgoCaWQYASABKAkSFgoObWF4X3Blcl9taW51dGUYAiABKAUSFAoMbWF4X3Blcl9ob3VyGAMgASgFIjoKFlNldEFnZW50TGltaXRzUmVzcG9uc2USIAoFYWdlbnQYASABKAsyES5tYW5kYXRlLnYxLkFnZW50Il0KE1NldEFnZW50TW9kZVJlcXVlc3QSCgoCaWQYASABKAkSDAoEbW9kZRgCIAEoCRIaCg1vbmx5X3Byb3Bvc2VzGAMgASgISACIAQFCEAoOX29ubHlfcHJvcG9zZXMiOAoUU2V0QWdlbnRNb2RlUmVzcG9uc2USIAoFYWdlbnQYASABKAsyES5tYW5kYXRlLnYxLkFnZW50IjMKEUlzc3VlVG9rZW5SZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRheXMYAiABKAUiRgoSSXNzdWVUb2tlblJlc3BvbnNlEiAKBXRva2VuGAEgASgLMhEubWFuZGF0ZS52MS5Ub2tlbhIOCgZzZWNyZXQYAiABKAkiJQoRTGlzdFRva2Vuc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiNwoSTGlzdFRva2Vuc1Jlc3BvbnNlEiEKBnRva2VucxgBIAMoCzIRLm1hbmRhdGUudjEuVG9rZW4iIAoSUmV2b2tlVG9rZW5SZXF1ZXN0EgoKAmlkGAEgASgJIhUKE1Jldm9rZVRva2VuUmVzcG9uc2UykQUKDEFnZW50U2VydmljZRJLCgpMaXN0QWdlbnRzEh0ubWFuZGF0ZS52MS5MaXN0QWdlbnRzUmVxdWVzdBoeLm1hbmRhdGUudjEuTGlzdEFnZW50c1Jlc3BvbnNlEk4KC0NyZWF0ZUFnZW50Eh4ubWFuZGF0ZS52MS5DcmVhdGVBZ2VudFJlcXVlc3QaHy5tYW5kYXRlLnYxLkNyZWF0ZUFnZW50UmVzcG9uc2USTgoLUmV2b2tlQWdlbnQSHi5tYW5kYXRlLnYxLlJldm9rZUFnZW50UmVxdWVzdBofLm1hbmRhdGUudjEuUmV2b2tlQWdlbnRSZXNwb25zZRJXCg5TZXRBZ2VudExpbWl0cxIhLm1hbmRhdGUudjEuU2V0QWdlbnRMaW1pdHNSZXF1ZXN0GiIubWFuZGF0ZS52MS5TZXRBZ2VudExpbWl0c1Jlc3BvbnNlElEKDFNldEFnZW50TW9kZRIfLm1hbmRhdGUudjEuU2V0QWdlbnRNb2RlUmVxdWVzdBogLm1hbmRhdGUudjEuU2V0QWdlbnRNb2RlUmVzcG9uc2USSwoKSXNzdWVUb2tlbhIdLm1hbmRhdGUudjEuSXNzdWVUb2tlblJlcXVlc3QaHi5tYW5kYXRlLnYxLklzc3VlVG9rZW5SZXNwb25zZRJLCgpMaXN0VG9rZW5zEh0ubWFuZGF0ZS52MS5MaXN0VG9rZW5zUmVxdWVzdBoeLm1hbmRhdGUudjEuTGlzdFRva2Vuc1Jlc3BvbnNlEk4KC1Jldm9rZVRva2VuEh4ubWFuZGF0ZS52MS5SZXZva2VUb2tlblJlcXVlc3QaHy5tYW5kYXRlLnYxLlJldm9rZVRva2VuUmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChdtYW5kYXRlL3YxL2FnZW50cy5wcm90bxIKbWFuZGF0ZS52MSIoChRFeHBsYWluQWdlbnRzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSJDChVFeHBsYWluQWdlbnRzUmVzcG9uc2USKgoGYWdlbnRzGAEgAygLMhoubWFuZGF0ZS52MS5FeHBsYWluZWRBZ2VudCJxCg5FeHBsYWluZWRBZ2VudBIgCgVhZ2VudBgBIAEoCzIRLm1hbmRhdGUudjEuQWdlbnQSDwoHZHJ5X3J1bhgCIAEoCBIsCgdhY3Rpb25zGAMgAygLMhsubWFuZGF0ZS52MS5FeHBsYWluZWRBY3Rpb24i2gEKD0V4cGxhaW5lZEFjdGlvbhIOCgZhY3Rpb24YASABKAkSDAoEcmlzaxgCIAEoCRISCgphdXRvbm9tb3VzGAMgASgIEhMKC2NvbmRpdGlvbmFsGAQgASgIEg4KBmZhbWlseRgFIAEoCRILCgN3aHkYBiABKAkSEAoIbWF4X3Jpc2sYByABKAkSFAoMYnVkZ2V0X3NwZW50GAggASgIEgwKBHRleHQYCSABKAkSLQoIbWFuZGF0ZXMYCiADKAsyGy5tYW5kYXRlLnYxLkNvdmVyaW5nTWFuZGF0ZSKUAQoPQ292ZXJpbmdNYW5kYXRlEgoKAmlkGAEgASgJEhIKCnBvbGljeV9yZWYYAiABKAkSEAoIbWF4X3Jpc2sYAyABKAkSEQoJY29uZGl0aW9uGAQgASgJEhQKDGJ1ZGdldF9jb3VudBgFIAEoAxIRCglyZW1haW5pbmcYBiABKAMSEwoLZXZlcnlfYWdlbnQYByABKAgi6AEKBUFnZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKZGVwYXJ0bWVudBgDIAEoCRIuCgpjcmVhdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIWCg5tYXhfcGVyX21pbnV0ZRgGIAEoBRIUCgxtYXhfcGVyX2hvdXIYByABKAUSDAoEbW9kZRgIIAEoCRIVCg1vbmx5X3Byb3Bvc2VzGAkgASgIIvUBCgVUb2tlbhIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRoaW50GAMgASgJEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmV4cGlyZXNfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGxhc3RfdXNlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKcmV2b2tlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEwoRTGlzdEFnZW50c1JlcXVlc3QiNwoSTGlzdEFnZW50c1Jlc3BvbnNlEiEKBmFnZW50cxgBIAMoCzIRLm1hbmRhdGUudjEuQWdlbnQiWwoSQ3JlYXRlQWdlbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkSEgoKZGVwYXJ0bWVudBgCIAEoCRIMCgRtb2RlGAMgASgJEhUKDW9ubHlfcHJvcG9zZXMYBCABKAgiNwoTQ3JlYXRlQWdlbnRSZXNwb25zZRIgCgVhZ2VudBgBIAEoCzIRLm1hbmRhdGUudjEuQWdlbnQiIAoSUmV2b2tlQWdlbnRSZXF1ZXN0EgoKAmlkGAEgASgJIhUKE1Jldm9rZUFnZW50UmVzcG9uc2UiUQoVU2V0QWdlbnRMaW1pdHNSZXF1ZXN0EgoKAmlkGAEgASgJEhYKDm1heF9wZXJfbWludXRlGAIgASgFEhQKDG1heF9wZXJfaG91chgDIAEoBSI6ChZTZXRBZ2VudExpbWl0c1Jlc3BvbnNlEiAKBWFnZW50GAEgASgLMhEubWFuZGF0ZS52MS5BZ2VudCJdChNTZXRBZ2VudE1vZGVSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG1vZGUYAiABKAkSGgoNb25seV9wcm9wb3NlcxgDIAEoCEgAiAEBQhAKDl9vbmx5X3Byb3Bvc2VzIjgKFFNldEFnZW50TW9kZVJlc3BvbnNlEiAKBWFnZW50GAEgASgLMhEubWFuZGF0ZS52MS5BZ2VudCIzChFJc3N1ZVRva2VuUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIMCgRkYXlzGAIgASgFIkYKEklzc3VlVG9rZW5SZXNwb25zZRIgCgV0b2tlbhgBIAEoCzIRLm1hbmRhdGUudjEuVG9rZW4SDgoGc2VjcmV0GAIgASgJIiUKEUxpc3RUb2tlbnNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIjcKEkxpc3RUb2tlbnNSZXNwb25zZRIhCgZ0b2tlbnMYASADKAsyES5tYW5kYXRlLnYxLlRva2VuIiAKElJldm9rZVRva2VuUmVxdWVzdBIKCgJpZBgBIAEoCSIVChNSZXZva2VUb2tlblJlc3BvbnNlMucFCgxBZ2VudFNlcnZpY2USSwoKTGlzdEFnZW50cxIdLm1hbmRhdGUudjEuTGlzdEFnZW50c1JlcXVlc3QaHi5tYW5kYXRlLnYxLkxpc3RBZ2VudHNSZXNwb25zZRJOCgtDcmVhdGVBZ2VudBIeLm1hbmRhdGUudjEuQ3JlYXRlQWdlbnRSZXF1ZXN0Gh8ubWFuZGF0ZS52MS5DcmVhdGVBZ2VudFJlc3BvbnNlEk4KC1Jldm9rZUFnZW50Eh4ubWFuZGF0ZS52MS5SZXZva2VBZ2VudFJlcXVlc3QaHy5tYW5kYXRlLnYxLlJldm9rZUFnZW50UmVzcG9uc2USVwoOU2V0QWdlbnRMaW1pdHMSIS5tYW5kYXRlLnYxLlNldEFnZW50TGltaXRzUmVxdWVzdBoiLm1hbmRhdGUudjEuU2V0QWdlbnRMaW1pdHNSZXNwb25zZRJRCgxTZXRBZ2VudE1vZGUSHy5tYW5kYXRlLnYxLlNldEFnZW50TW9kZVJlcXVlc3QaIC5tYW5kYXRlLnYxLlNldEFnZW50TW9kZVJlc3BvbnNlEksKCklzc3VlVG9rZW4SHS5tYW5kYXRlLnYxLklzc3VlVG9rZW5SZXF1ZXN0Gh4ubWFuZGF0ZS52MS5Jc3N1ZVRva2VuUmVzcG9uc2USSwoKTGlzdFRva2VucxIdLm1hbmRhdGUudjEuTGlzdFRva2Vuc1JlcXVlc3QaHi5tYW5kYXRlLnYxLkxpc3RUb2tlbnNSZXNwb25zZRJOCgtSZXZva2VUb2tlbhIeLm1hbmRhdGUudjEuUmV2b2tlVG9rZW5SZXF1ZXN0Gh8ubWFuZGF0ZS52MS5SZXZva2VUb2tlblJlc3BvbnNlElQKDUV4cGxhaW5BZ2VudHMSIC5tYW5kYXRlLnYxLkV4cGxhaW5BZ2VudHNSZXF1ZXN0GiEubWFuZGF0ZS52MS5FeHBsYWluQWdlbnRzUmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+
+/**
+ * @generated from message mandate.v1.ExplainAgentsRequest
+ */
+export type ExplainAgentsRequest = Message<"mandate.v1.ExplainAgentsRequest"> & {
+  /**
+   * One agent, or empty for every agent not revoked.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message mandate.v1.ExplainAgentsRequest.
+ * Use `create(ExplainAgentsRequestSchema)` to create a new message.
+ */
+export const ExplainAgentsRequestSchema: GenMessage<ExplainAgentsRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_agents, 0);
+
+/**
+ * @generated from message mandate.v1.ExplainAgentsResponse
+ */
+export type ExplainAgentsResponse = Message<"mandate.v1.ExplainAgentsResponse"> & {
+  /**
+   * @generated from field: repeated mandate.v1.ExplainedAgent agents = 1;
+   */
+  agents: ExplainedAgent[];
+};
+
+/**
+ * Describes the message mandate.v1.ExplainAgentsResponse.
+ * Use `create(ExplainAgentsResponseSchema)` to create a new message.
+ */
+export const ExplainAgentsResponseSchema: GenMessage<ExplainAgentsResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_agents, 1);
+
+/**
+ * @generated from message mandate.v1.ExplainedAgent
+ */
+export type ExplainedAgent = Message<"mandate.v1.ExplainedAgent"> & {
+  /**
+   * @generated from field: mandate.v1.Agent agent = 1;
+   */
+  agent?: Agent | undefined;
+
+  /**
+   * In dry run nothing the agent proposes is carried out; the actions say
+   * what would run once it is live.
+   *
+   * @generated from field: bool dry_run = 2;
+   */
+  dryRun: boolean;
+
+  /**
+   * @generated from field: repeated mandate.v1.ExplainedAction actions = 3;
+   */
+  actions: ExplainedAction[];
+};
+
+/**
+ * Describes the message mandate.v1.ExplainedAgent.
+ * Use `create(ExplainedAgentSchema)` to create a new message.
+ */
+export const ExplainedAgentSchema: GenMessage<ExplainedAgent> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_agents, 2);
+
+/**
+ * @generated from message mandate.v1.ExplainedAction
+ */
+export type ExplainedAction = Message<"mandate.v1.ExplainedAction"> & {
+  /**
+   * @generated from field: string action = 1;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string risk = 2;
+   */
+  risk: string;
+
+  /**
+   * Whether a mandate can carry it out without a person, within its budget
+   * and, when conditional, its condition.
+   *
+   * @generated from field: bool autonomous = 3;
+   */
+  autonomous: boolean;
+
+  /**
+   * @generated from field: bool conditional = 4;
+   */
+  conditional: boolean;
+
+  /**
+   * Why not, when not autonomous: the family (person_decides, no_mandate,
+   * attention) and the code (action_not_executable, action_not_connected,
+   * no_mandate, risk_above_mandate, or idle when executions do not run).
+   *
+   * @generated from field: string family = 5;
+   */
+  family: string;
+
+  /**
+   * @generated from field: string why = 6;
+   */
+  why: string;
+
+  /**
+   * The highest risk a covering mandate allows, empty when none covers it.
+   *
+   * @generated from field: string max_risk = 7;
+   */
+  maxRisk: string;
+
+  /**
+   * Autonomous, and every mandate that allows it has spent its budget.
+   *
+   * @generated from field: bool budget_spent = 8;
+   */
+  budgetSpent: boolean;
+
+  /**
+   * The answer in a sentence.
+   *
+   * @generated from field: string text = 9;
+   */
+  text: string;
+
+  /**
+   * @generated from field: repeated mandate.v1.CoveringMandate mandates = 10;
+   */
+  mandates: CoveringMandate[];
+};
+
+/**
+ * Describes the message mandate.v1.ExplainedAction.
+ * Use `create(ExplainedActionSchema)` to create a new message.
+ */
+export const ExplainedActionSchema: GenMessage<ExplainedAction> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_agents, 3);
+
+/**
+ * A mandate in force that covers the action, with its budget left this
+ * month.
+ *
+ * @generated from message mandate.v1.CoveringMandate
+ */
+export type CoveringMandate = Message<"mandate.v1.CoveringMandate"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string policy_ref = 2;
+   */
+  policyRef: string;
+
+  /**
+   * @generated from field: string max_risk = 3;
+   */
+  maxRisk: string;
+
+  /**
+   * @generated from field: string condition = 4;
+   */
+  condition: string;
+
+  /**
+   * @generated from field: int64 budget_count = 5;
+   */
+  budgetCount: bigint;
+
+  /**
+   * @generated from field: int64 remaining = 6;
+   */
+  remaining: bigint;
+
+  /**
+   * Granted for every agent of the tenant, so its budget is shared.
+   *
+   * @generated from field: bool every_agent = 7;
+   */
+  everyAgent: boolean;
+};
+
+/**
+ * Describes the message mandate.v1.CoveringMandate.
+ * Use `create(CoveringMandateSchema)` to create a new message.
+ */
+export const CoveringMandateSchema: GenMessage<CoveringMandate> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_agents, 4);
 
 /**
  * @generated from message mandate.v1.Agent
@@ -77,7 +270,7 @@ export type Agent = Message<"mandate.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 0);
+  messageDesc(file_mandate_v1_agents, 5);
 
 /**
  * @generated from message mandate.v1.Token
@@ -124,7 +317,7 @@ export type Token = Message<"mandate.v1.Token"> & {
  * Use `create(TokenSchema)` to create a new message.
  */
 export const TokenSchema: GenMessage<Token> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 1);
+  messageDesc(file_mandate_v1_agents, 6);
 
 /**
  * @generated from message mandate.v1.ListAgentsRequest
@@ -137,7 +330,7 @@ export type ListAgentsRequest = Message<"mandate.v1.ListAgentsRequest"> & {
  * Use `create(ListAgentsRequestSchema)` to create a new message.
  */
 export const ListAgentsRequestSchema: GenMessage<ListAgentsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 2);
+  messageDesc(file_mandate_v1_agents, 7);
 
 /**
  * @generated from message mandate.v1.ListAgentsResponse
@@ -154,7 +347,7 @@ export type ListAgentsResponse = Message<"mandate.v1.ListAgentsResponse"> & {
  * Use `create(ListAgentsResponseSchema)` to create a new message.
  */
 export const ListAgentsResponseSchema: GenMessage<ListAgentsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 3);
+  messageDesc(file_mandate_v1_agents, 8);
 
 /**
  * @generated from message mandate.v1.CreateAgentRequest
@@ -192,7 +385,7 @@ export type CreateAgentRequest = Message<"mandate.v1.CreateAgentRequest"> & {
  * Use `create(CreateAgentRequestSchema)` to create a new message.
  */
 export const CreateAgentRequestSchema: GenMessage<CreateAgentRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 4);
+  messageDesc(file_mandate_v1_agents, 9);
 
 /**
  * @generated from message mandate.v1.CreateAgentResponse
@@ -209,7 +402,7 @@ export type CreateAgentResponse = Message<"mandate.v1.CreateAgentResponse"> & {
  * Use `create(CreateAgentResponseSchema)` to create a new message.
  */
 export const CreateAgentResponseSchema: GenMessage<CreateAgentResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 5);
+  messageDesc(file_mandate_v1_agents, 10);
 
 /**
  * @generated from message mandate.v1.RevokeAgentRequest
@@ -226,7 +419,7 @@ export type RevokeAgentRequest = Message<"mandate.v1.RevokeAgentRequest"> & {
  * Use `create(RevokeAgentRequestSchema)` to create a new message.
  */
 export const RevokeAgentRequestSchema: GenMessage<RevokeAgentRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 6);
+  messageDesc(file_mandate_v1_agents, 11);
 
 /**
  * @generated from message mandate.v1.RevokeAgentResponse
@@ -239,7 +432,7 @@ export type RevokeAgentResponse = Message<"mandate.v1.RevokeAgentResponse"> & {
  * Use `create(RevokeAgentResponseSchema)` to create a new message.
  */
 export const RevokeAgentResponseSchema: GenMessage<RevokeAgentResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 7);
+  messageDesc(file_mandate_v1_agents, 12);
 
 /**
  * @generated from message mandate.v1.SetAgentLimitsRequest
@@ -266,7 +459,7 @@ export type SetAgentLimitsRequest = Message<"mandate.v1.SetAgentLimitsRequest"> 
  * Use `create(SetAgentLimitsRequestSchema)` to create a new message.
  */
 export const SetAgentLimitsRequestSchema: GenMessage<SetAgentLimitsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 8);
+  messageDesc(file_mandate_v1_agents, 13);
 
 /**
  * @generated from message mandate.v1.SetAgentLimitsResponse
@@ -283,7 +476,7 @@ export type SetAgentLimitsResponse = Message<"mandate.v1.SetAgentLimitsResponse"
  * Use `create(SetAgentLimitsResponseSchema)` to create a new message.
  */
 export const SetAgentLimitsResponseSchema: GenMessage<SetAgentLimitsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 9);
+  messageDesc(file_mandate_v1_agents, 14);
 
 /**
  * @generated from message mandate.v1.SetAgentModeRequest
@@ -315,7 +508,7 @@ export type SetAgentModeRequest = Message<"mandate.v1.SetAgentModeRequest"> & {
  * Use `create(SetAgentModeRequestSchema)` to create a new message.
  */
 export const SetAgentModeRequestSchema: GenMessage<SetAgentModeRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 10);
+  messageDesc(file_mandate_v1_agents, 15);
 
 /**
  * @generated from message mandate.v1.SetAgentModeResponse
@@ -332,7 +525,7 @@ export type SetAgentModeResponse = Message<"mandate.v1.SetAgentModeResponse"> & 
  * Use `create(SetAgentModeResponseSchema)` to create a new message.
  */
 export const SetAgentModeResponseSchema: GenMessage<SetAgentModeResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 11);
+  messageDesc(file_mandate_v1_agents, 16);
 
 /**
  * @generated from message mandate.v1.IssueTokenRequest
@@ -354,7 +547,7 @@ export type IssueTokenRequest = Message<"mandate.v1.IssueTokenRequest"> & {
  * Use `create(IssueTokenRequestSchema)` to create a new message.
  */
 export const IssueTokenRequestSchema: GenMessage<IssueTokenRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 12);
+  messageDesc(file_mandate_v1_agents, 17);
 
 /**
  * @generated from message mandate.v1.IssueTokenResponse
@@ -376,7 +569,7 @@ export type IssueTokenResponse = Message<"mandate.v1.IssueTokenResponse"> & {
  * Use `create(IssueTokenResponseSchema)` to create a new message.
  */
 export const IssueTokenResponseSchema: GenMessage<IssueTokenResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 13);
+  messageDesc(file_mandate_v1_agents, 18);
 
 /**
  * @generated from message mandate.v1.ListTokensRequest
@@ -393,7 +586,7 @@ export type ListTokensRequest = Message<"mandate.v1.ListTokensRequest"> & {
  * Use `create(ListTokensRequestSchema)` to create a new message.
  */
 export const ListTokensRequestSchema: GenMessage<ListTokensRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 14);
+  messageDesc(file_mandate_v1_agents, 19);
 
 /**
  * @generated from message mandate.v1.ListTokensResponse
@@ -410,7 +603,7 @@ export type ListTokensResponse = Message<"mandate.v1.ListTokensResponse"> & {
  * Use `create(ListTokensResponseSchema)` to create a new message.
  */
 export const ListTokensResponseSchema: GenMessage<ListTokensResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 15);
+  messageDesc(file_mandate_v1_agents, 20);
 
 /**
  * @generated from message mandate.v1.RevokeTokenRequest
@@ -427,7 +620,7 @@ export type RevokeTokenRequest = Message<"mandate.v1.RevokeTokenRequest"> & {
  * Use `create(RevokeTokenRequestSchema)` to create a new message.
  */
 export const RevokeTokenRequestSchema: GenMessage<RevokeTokenRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 16);
+  messageDesc(file_mandate_v1_agents, 21);
 
 /**
  * @generated from message mandate.v1.RevokeTokenResponse
@@ -440,7 +633,7 @@ export type RevokeTokenResponse = Message<"mandate.v1.RevokeTokenResponse"> & {
  * Use `create(RevokeTokenResponseSchema)` to create a new message.
  */
 export const RevokeTokenResponseSchema: GenMessage<RevokeTokenResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_agents, 17);
+  messageDesc(file_mandate_v1_agents, 22);
 
 /**
  * @generated from service mandate.v1.AgentService
@@ -514,6 +707,19 @@ export const AgentService: GenService<{
     methodKind: "unary";
     input: typeof RevokeTokenRequestSchema;
     output: typeof RevokeTokenResponseSchema;
+  },
+  /**
+   * ExplainAgents says, for each agent not revoked, or the one named, and
+   * each action, whether its proposals run without a person as its
+   * mandates stand now, and if not, why: what the agent's list_actions
+   * says, for the people who decide.
+   *
+   * @generated from rpc mandate.v1.AgentService.ExplainAgents
+   */
+  explainAgents: {
+    methodKind: "unary";
+    input: typeof ExplainAgentsRequestSchema;
+    output: typeof ExplainAgentsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mandate_v1_agents, 0);

@@ -75,12 +75,12 @@ func TestATrysBudgetReasonNamesTheMonthOfTheProposal(t *testing.T) {
 	require.NoError(t, err)
 	src := string(data)
 	require.Contains(t, src, `budget_spent: "The budget for the month it was made in was already spent",`)
-	require.Contains(t, src, "return tryReasonLabel[reason] ?? skipText(reason);")
+	require.Contains(t, src, "return tryReasonLabel[reason] ?? (text || reason);", "otherwise the server's sentence")
 	require.Contains(t, src, `action_not_connected: "The action is not connected to any system now",`, "not 'can only be rejected', which reads wrong of the past")
-	require.Contains(t, src, "{tryReasonText(r.reason)}")
-	require.Contains(t, src, "` · ${tryReasonText(p.reason)}`")
+	require.Contains(t, src, "{tryReasonText(r.reason, r.text)}")
+	require.Contains(t, src, "` · ${tryReasonText(p.reason, p.reasonText)}`")
 	results := src[strings.Index(src, "function ReasonList("):strings.Index(src, "function MandateRow(")]
-	require.NotContains(t, results, "skipText(", "every reason a try shows goes through tryReasonText")
+	require.NotContains(t, results, ".text}", "every reason a try shows goes through tryReasonText")
 }
 
 // Enter in the try's date field tries, and never submits the grant form
@@ -93,7 +93,7 @@ func TestEnterInTheTryNeverGrants(t *testing.T) {
 	since := src[strings.Index(src, `id="since"`):]
 	since = since[:strings.Index(since, "/>")]
 	require.Contains(t, since, "onKeyDown={(e) => {\n                    if (e.key === \"Enter\") {\n                      e.preventDefault();\n                      runTry();")
-	require.Contains(t, src, "if (tryOnly) runTry();\n            else if (ready) grant.mutate();", "in a try alone, Enter tries")
+	require.Contains(t, src, "if (tryOnly) runTry();\n            else if (ready) grant.mutate({ anyway: false, terms });", "in a try alone, Enter tries; a grant goes ahead only on what it checks")
 }
 
 // Only the refusal of whichever ran last is shown, so an old grant refusal

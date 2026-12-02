@@ -54,6 +54,9 @@ const (
 	// AgentServiceRevokeTokenProcedure is the fully-qualified name of the AgentService's RevokeToken
 	// RPC.
 	AgentServiceRevokeTokenProcedure = "/mandate.v1.AgentService/RevokeToken"
+	// AgentServiceExplainAgentsProcedure is the fully-qualified name of the AgentService's
+	// ExplainAgents RPC.
+	AgentServiceExplainAgentsProcedure = "/mandate.v1.AgentService/ExplainAgents"
 )
 
 // AgentServiceClient is a client for the mandate.v1.AgentService service.
@@ -69,6 +72,11 @@ type AgentServiceClient interface {
 	IssueToken(context.Context, *v1.IssueTokenRequest) (*v1.IssueTokenResponse, error)
 	ListTokens(context.Context, *v1.ListTokensRequest) (*v1.ListTokensResponse, error)
 	RevokeToken(context.Context, *v1.RevokeTokenRequest) (*v1.RevokeTokenResponse, error)
+	// ExplainAgents says, for each agent not revoked, or the one named, and
+	// each action, whether its proposals run without a person as its
+	// mandates stand now, and if not, why: what the agent's list_actions
+	// says, for the people who decide.
+	ExplainAgents(context.Context, *v1.ExplainAgentsRequest) (*v1.ExplainAgentsResponse, error)
 }
 
 // NewAgentServiceClient constructs a client for the mandate.v1.AgentService service. By default, it
@@ -130,6 +138,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("RevokeToken")),
 			connect.WithClientOptions(opts...),
 		),
+		explainAgents: connect.NewClient[v1.ExplainAgentsRequest, v1.ExplainAgentsResponse](
+			httpClient,
+			baseURL+AgentServiceExplainAgentsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ExplainAgents")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -143,6 +157,7 @@ type agentServiceClient struct {
 	issueToken     *connect.Client[v1.IssueTokenRequest, v1.IssueTokenResponse]
 	listTokens     *connect.Client[v1.ListTokensRequest, v1.ListTokensResponse]
 	revokeToken    *connect.Client[v1.RevokeTokenRequest, v1.RevokeTokenResponse]
+	explainAgents  *connect.Client[v1.ExplainAgentsRequest, v1.ExplainAgentsResponse]
 }
 
 // ListAgents calls mandate.v1.AgentService.ListAgents.
@@ -217,6 +232,15 @@ func (c *agentServiceClient) RevokeToken(ctx context.Context, req *v1.RevokeToke
 	return nil, err
 }
 
+// ExplainAgents calls mandate.v1.AgentService.ExplainAgents.
+func (c *agentServiceClient) ExplainAgents(ctx context.Context, req *v1.ExplainAgentsRequest) (*v1.ExplainAgentsResponse, error) {
+	response, err := c.explainAgents.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // AgentServiceHandler is an implementation of the mandate.v1.AgentService service.
 type AgentServiceHandler interface {
 	ListAgents(context.Context, *v1.ListAgentsRequest) (*v1.ListAgentsResponse, error)
@@ -230,6 +254,11 @@ type AgentServiceHandler interface {
 	IssueToken(context.Context, *v1.IssueTokenRequest) (*v1.IssueTokenResponse, error)
 	ListTokens(context.Context, *v1.ListTokensRequest) (*v1.ListTokensResponse, error)
 	RevokeToken(context.Context, *v1.RevokeTokenRequest) (*v1.RevokeTokenResponse, error)
+	// ExplainAgents says, for each agent not revoked, or the one named, and
+	// each action, whether its proposals run without a person as its
+	// mandates stand now, and if not, why: what the agent's list_actions
+	// says, for the people who decide.
+	ExplainAgents(context.Context, *v1.ExplainAgentsRequest) (*v1.ExplainAgentsResponse, error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -287,6 +316,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("RevokeToken")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceExplainAgentsHandler := connect.NewUnaryHandlerSimple(
+		AgentServiceExplainAgentsProcedure,
+		svc.ExplainAgents,
+		connect.WithSchema(agentServiceMethods.ByName("ExplainAgents")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/mandate.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceListAgentsProcedure:
@@ -305,6 +340,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceListTokensHandler.ServeHTTP(w, r)
 		case AgentServiceRevokeTokenProcedure:
 			agentServiceRevokeTokenHandler.ServeHTTP(w, r)
+		case AgentServiceExplainAgentsProcedure:
+			agentServiceExplainAgentsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -344,4 +381,8 @@ func (UnimplementedAgentServiceHandler) ListTokens(context.Context, *v1.ListToke
 
 func (UnimplementedAgentServiceHandler) RevokeToken(context.Context, *v1.RevokeTokenRequest) (*v1.RevokeTokenResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.AgentService.RevokeToken is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ExplainAgents(context.Context, *v1.ExplainAgentsRequest) (*v1.ExplainAgentsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mandate.v1.AgentService.ExplainAgents is not implemented"))
 }

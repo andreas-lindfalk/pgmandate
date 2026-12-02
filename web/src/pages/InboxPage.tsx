@@ -13,7 +13,7 @@ import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import {
   actorLabel,
-  eventLabel,
+  eventText,
   flagLabel,
   formatDateTime,
   formatRelative,
@@ -26,7 +26,6 @@ import {
   riskLabel,
   riskTone,
   shortId,
-  skipText,
   statusLabel,
   countOf,
   executions,
@@ -154,7 +153,7 @@ function Row({ proposal, description, selected, onSelect }: { proposal: Proposal
         <span className="block text-[12.5px] text-muted">
           <Bot className="mr-1 inline size-3.5" aria-hidden />
           {proposal.agentName || shortId(proposal.agentId)}
-          {proposal.status === "pending" && proposal.skipReason ? ` · ${skipText(proposal.skipReason)}` : ""}
+          {proposal.status === "pending" && proposal.skipReason ? ` · ${proposal.skipText || proposal.skipReason}` : ""}
         </span>
       </button>
     </li>
@@ -170,7 +169,7 @@ function History({ events }: { events: Event[] }) {
           <div className="min-w-0 flex-1">
             <p>
               <span className="font-medium" title={event.type}>
-                {eventLabel[event.type] ?? event.type}
+                {eventText(event.type, event.payloadJson)}
               </span>
               <span className="text-muted">
                 {" "}
@@ -216,7 +215,7 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
   const host = hostOf(delivery.url);
   const attempts = `${delivery.attempts} ${delivery.attempts === 1 ? "attempt" : "attempts"}`;
   const answer = delivery.resultJson ? (
-    <pre className="mt-2 overflow-x-auto font-mono text-[12px]" aria-label="What the receiving system answered">
+    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[12px]" aria-label="What the receiving system answered">
       {prettyJson(delivery.resultJson)}
     </pre>
   ) : null;
@@ -525,7 +524,7 @@ function FactsCard({ facts, proposedPayloadJson }: { facts: Facts; proposedPaylo
           ))}
         </ul>
       ) : null}
-      <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">{prettyJson(facts.valuesJson)}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">{prettyJson(facts.valuesJson)}</pre>
       <p className="mt-2 text-[12.5px] text-muted">
         Read from {facts.source === "replica" ? "a copy of the records (a replica)" : "the system of record"}
         {facts.asOf ? <> as of {formatDateTime(facts.asOf)}, the time the agent gave</> : null}; signed by key{" "}
@@ -678,7 +677,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const choices = noAction ? noActionVerdictLabel : verdictLabel;
   const verdictEvent = one.data.history.find((e) => e.type === "proposal.verdict");
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <Link to="/inbox" className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground lg:hidden">
         <ArrowLeft className="size-3.5" /> Back to the inbox
       </Link>
@@ -749,7 +748,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
       {p.delivery ? <DeliveryCard proposalId={p.id} delivery={p.delivery} onChanged={invalidate} /> : null}
       {pending && p.skipReason ? (
         <Card className="bg-warning-soft p-4 text-[13.5px] text-warning-ink">
-          {dry ? "A person would have decided it" : "Waits for a person"}: {skipText(p.skipReason)}.
+          {dry ? "A person would have decided it" : "Waits for a person"}: {p.skipText || p.skipReason}
           {p.unmetConditions.length > 0 ? (
             <ul className="mt-2 flex flex-col gap-1 font-mono text-[12px]">
               {p.unmetConditions.map((line) => (
@@ -803,7 +802,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {p.verdict.payloadJson ? (
             <div className="mt-3">
               <p className="label-mono mb-2 text-[11px] text-muted">The payload they would have approved</p>
-              <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
                 {prettyJson(p.verdict.payloadJson)}
               </pre>
             </div>
@@ -843,11 +842,17 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
                   ? "Nowhere: a dry run is never carried out by pgmandate."
                   : notConnected
                   ? "Nowhere yet: the action is not connected to any system, so this can only be rejected."
+                  : !pending && p.status !== "approved" && p.status !== "executed"
+                  ? "Nowhere: it was not approved, so nothing was sent."
                   : actionGone
                   ? "The action has been removed, so this can only be rejected."
                   : action?.connector === "webhook" && action.connectorUrl
-                    ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
-                    : "An approval is carried out by this server's own code."}
+                    ? pending
+                      ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
+                      : `Sent to ${hostOf(action.connectorUrl)}, which carries it out.`
+                    : pending
+                      ? "An approval is carried out by this server's own code."
+                      : "Carried out by this server's own code."}
               </p>
             )}
           </div>
@@ -885,14 +890,14 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
                 </p>
               </>
             ) : (
-              <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
                 {prettyJson(p.payloadJson)}
               </pre>
             )}
             {p.edited && p.proposedPayloadJson ? (
               <div className="mt-3">
                 <p className="label-mono mb-2 text-[12px] text-muted">As the agent proposed it, before the edit</p>
-                <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
+                <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
                   {prettyJson(p.proposedPayloadJson)}
                 </pre>
               </div>

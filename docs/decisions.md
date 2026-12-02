@@ -2,6 +2,18 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: a plain setup
+
+From the first hour from five sides ([feedback.md](feedback.md#1-december-2026-the-first-hour-from-five-sides), [design-plain-setup.md](design-plain-setup.md)). pgmandate has enough features to bring value; taking it into use is the work now.
+
+- **One model, four nouns.** Agent, action, mandate, inbox; the rest is a later step or a term. [model.md](model.md) is the page a newcomer, a colleague or an auditor reads first, and the README follows it.
+- **Five families of reasons,** worded once in Go (`proposals.ReasonOf`). The codes stay as they are in the API, the export and the log; the family and the sentence go beside them. A test holds the table to the codes, and model.md to the table.
+- **What an agent may do without a person is worked out once** (`proposals.AutonomyOf`), for the agent's `list_actions` and the owner's `explain` alike.
+- **On the command line, `action define` keeps every setting it is not given.** This replaces the rule of 2026-11-25 that kept only the fields: a definition that changed a description turned delegation off, and the mandate on it stopped working. **It breaks a script** that turned delegation off by leaving `-may-execute` out: that now keeps it on, so the command says so when it keeps it, and `-may-execute=false` turns it off. The release notes name it.
+- **A grant that would allow nothing as written is refused, unless the owner grants it anyway.** A pattern that names no action may be meant for an action to come, and a risk below every action may be deliberate, so it stays possible; it is not the default. **It breaks a script** that grants before it defines: `GrantMandate` answers `FailedPrecondition` where it used to grant, until `anyway` is set. An action not connected yet is a note, not a problem: mandates judge its dry runs.
+- **Registering an agent issues its token.** An agent without one can do nothing.
+- **The overview, the inbox and operations are the next branch,** measured by the same walkthrough.
+
 ## 2026-12-01: slow checkers
 
 From the pre-pilot's checker in front of a data warehouse ([feedback.md](feedback.md#1-december-2026-a-checker-in-front-of-a-data-warehouse), [design-facts.md](design-facts.md#step-2-conditions-over-facts)).

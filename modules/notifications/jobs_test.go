@@ -70,7 +70,7 @@ func (s *JobsSuite) Test_WhatWaitsIsNotifiedOnce() {
 
 	manual := s.propose(t, "test.manual")
 	s.Require().Eventually(func() bool { return len(s.postsAbout(manual.Id)) == 1 }, 10*time.Second, 50*time.Millisecond, "a proposal no mandate can allow is notified when it is stored")
-	s.Require().Contains(s.postsAbout(manual.Id)[0].Body["text"], "a person always decides this action")
+	s.Require().Contains(s.postsAbout(manual.Id)[0].Body["text"], "Why: A person always decides this action.")
 
 	// One at a time: two executions at once spend the budget in either order.
 	allowed := s.propose(t, "test.low")

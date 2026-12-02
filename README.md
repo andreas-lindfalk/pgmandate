@@ -2,6 +2,8 @@
 
 **Agents propose. A person, or a standing permission a person granted, decides. The server checks the rules, and Postgres checks them again.**
 
+**Where you end up:** your agent acts without a person, within limits you set, on facts your systems confirm. Everything else waits for a person.
+
 pgmandate sits between your AI agents and the systems they change. An agent holds no credentials: it can only *propose* an action, such as a refund. A person approves it in an inbox, or a *mandate* a person granted earlier allows it, within a budget, a risk limit and an end date. Only then does a small *receiver* next to your system, which holds the credential, do the write.
 
 Think of pull requests for agent actions. A proposal is the pull request, a mandate is the branch rule that allows auto-merge, and the log is the history.
@@ -28,17 +30,63 @@ Every step is a row in pgmandate's own Postgres. Your systems can run on any dat
 
 ## How it works
 
-- **A tenant** is an organisation. One server holds many, kept apart by row level security; its owners define actions and grant mandates, and its reviewers decide.
-- **An action** is something an agent may ask to have done, such as `refunds.issue`. An owner defines it: a payload schema, a **risk** (low, medium or high), how long a proposal for it may wait, and where it is delivered.
-- **A proposal** is one request by an agent: the action, the payload, and its *justification*: why, what it looked at, and which model it is. The justification is kept as written and shown to the person deciding as the agent's claim, never as a fact.
-- **A decision** comes from a person in the inbox, or from a mandate. If nobody decides in time, the proposal **expires**: nothing is done, and the agent is told.
-- **A mandate** is a person's standing permission for an agent. It names actions, up to a risk (high is never delegated), a **budget** of executions per month, a **policy reference** (the section of your own policy it rests on, recorded with every decision it allows), an end date, and optionally a **condition** in CEL, on the payload or on the facts, such as `facts.amount_paid <= 200`. It is one row, and every decision it allows cites it. Before granting one, a person can try it against the proposals already made: what it would have allowed, and what people decided.
-- **Facts** are what your system holds, not what the agent wrote. An action may name a **checker**: a read-only service next to your system that pgmandate asks about every proposal before any mandate decides. It answers with facts it signs, such as the amount an order paid. A claim in the payload that disagrees with a fact waits for a person, and a condition can read the facts themselves, so a rule decides on your records. A dry run that replays past cases asks for the facts as of each case's time.
-- **A delivery** sends a decided proposal, signed with the server's Ed25519 key and addressed to the action's *audience*, to the action's **receiver**: a small service next to your system that holds the credential, checks the facts in the payload against its own records, and does the write. Its answer, *done*, *refused* or *unknown*, goes back to the agent.
-- **The log** records every proposal, decision, delivery and refusal, in a chain of hashes that can be checked without the server.
-- **A dry run** is how a team starts: a new agent keeps its own credential and proposes what it is about to do, and pgmandate records what a mandate would have allowed and what a person would have been asked, without carrying anything out. The agent also records the cases where it looked and proposed nothing, and people say what they would have done with each, so the record can be measured.
+Four nouns ([docs/model.md](docs/model.md) is the whole model, on one page):
+
+- **An agent** proposes. It holds a token for pgmandate and no credential for your systems. A new agent starts in *dry run*: what it proposes is recorded, never carried out, until you make it live.
+- **An action** is what an agent may ask to have done, such as `refunds.issue`: a payload schema, a risk (low, medium or high), and the **receiver** next to your system that carries a decision out. You say whether it may ever run without a person.
+- **A mandate** is a person's standing permission: these actions, for this agent, without a person, up to this risk, at most so many times a month, until this date, citing the section of your policy it rests on, and optionally only when a **condition** holds.
+- **The inbox** is where a person approves, edits or rejects what no mandate allows. Every waiting proposal says why, in plain words.
+
+A **proposal** carries the agent's request and its reasons, which pgmandate shows as the agent's claim, never as fact. Every proposal, decision and delivery is written to a **log**, a chain of hashes you can check without the server.
+
+You take it in steps. First a person decides everything, and the agent's credential can already go. Then mandates with budgets let the routine run without a person; then conditions narrow them; and last, if you want, **facts**: a read-only **checker** beside your system signs what your records hold, and mandates decide on that instead of on what the agent wrote. Nothing runs without a person until three switches are on: the agent is live, the action may run without a person, and a mandate allows its risk. `pgmandate explain` says which one stands in the way.
 
 Agents connect over MCP or as JSON over HTTP; people use the web UI or its API. It is one binary and one Postgres, on your machine, in your cloud or on-premise. The binary is published as a container image, `ghcr.io/andreas-lindfalk/pgmandate`, for amd64 and arm64, with the web app inside. A Go service can also embed it in its own process and database. [docs/design.md](docs/design.md) shows how the parts fit.
+
+## Try it
+
+### With Docker only
+
+This pulls the published image and a Postgres, and serves on http://localhost:8585, on this machine only:
+
+```sh
+git clone https://github.com/andreas-lindfalk/pgmandate && cd pgmandate
+docker compose -f deploy/quickstart/compose.yaml up
+```
+
+Open the setup link the server prints, name your organisation and yourself, and you are its owner. Then, in the UI:
+
+1. **Define an action.** On *Agents & actions*, choose *Define an action*: key `tickets.create`, risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","properties":{"subject":{"type":"string"}}}`. When it is saved, the page shows the tenant and the audience a receiver needs.
+2. **Start a receiver** that prints what it is sent, inside the container, in another terminal: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate receiver -tenant <tenant> -audience <audience>`. It fetches the server's keys from the public address; if you changed the port in the compose file, add `-keys-url http://localhost:8585/.well-known/pgmandate-keys`.
+3. **Register an agent** and tick **Live from the start**. Its token is shown once: copy it.
+4. **Propose,** as the agent: [connect it over MCP](#connect-an-agent), or send one request:
+   ```sh
+   curl -s http://localhost:8585/mandate.agent.v1.AgentService/Propose -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+     -d '{"action":"tickets.create","title":"Printer jams","idempotencyKey":"try-1","rationale":"Three reports from floor 3.","payloadJson":"{\"subject\":\"Printer jams\"}"}'
+   ```
+   No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
+5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents & actions* says, under *Without a person*, what it may now do on its own.
+
+The passwords are fixed in the compose file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real, and how to do all of this from the command line.
+
+### Watch the demo
+
+With Go 1.27 and Docker, the demo shows the whole protocol in the terminal in about a minute:
+
+```sh
+make up      # Postgres on 127.0.0.1:5433
+make demo
+```
+
+An agent proposes over MCP, as any MCP client would, and you see what happens to each proposal:
+- a ticket goes through under a mandate and is delivered, signed;
+- a close and a refund wait for a person;
+- the budget runs out;
+- a new agent in a dry run is recorded, and nothing is carried out;
+- a proposal nobody decides expires;
+- and Postgres refuses five changes that no rule allows, sent straight to the database over the server's own role, as the system, the tenant's owner and the agent.
+
+Then `make run` (it also needs Node 22 and pnpm 10) and open http://127.0.0.1:8585 as `alice@acme.example`: the inbox is as the demo left it. [docs/running.md](docs/running.md#the-demo-step-by-step) goes through it step by step.
 
 ## Your stack
 
@@ -102,45 +150,6 @@ What it asks of you:
 - **Several instances on one database** are tested to hold decisions, budgets, limits and the log between them. There is no guidance yet for high availability.
 
 [Piloting it](docs/scope.md#piloting-it) says what a team does, and when a pilot is done.
-
-## Try it
-
-### Watch the demo
-
-```sh
-make up      # Postgres on 127.0.0.1:5433    needs Docker
-make demo    # the demo, in the terminal     needs Go 1.27
-```
-
-An agent proposes over MCP, as any MCP client would, and you see what happens to each proposal:
-- a ticket goes through under a mandate and is delivered, signed;
-- a close and a refund wait for a person;
-- the budget runs out;
-- a new agent in a dry run is recorded, and nothing is carried out;
-- a proposal nobody decides expires;
-- and Postgres refuses five changes that no rule allows, sent straight to the database over the server's own role, as the system, the tenant's owner and the agent.
-
-It takes a little over a minute, and prints what it does as it goes: it is the protocol, step by step, for whoever wants to see it at work.
-
-Then `make run` (it also needs Node 22 and pnpm 10) and open http://127.0.0.1:8585 as `alice@acme.example`: the inbox is as the demo left it. [docs/running.md](docs/running.md#the-demo-step-by-step) goes through it step by step.
-
-### Run it with Docker only
-
-This pulls the published image, `ghcr.io/andreas-lindfalk/pgmandate:latest`, and a Postgres:
-
-```sh
-git clone https://github.com/andreas-lindfalk/pgmandate && cd pgmandate
-docker compose -f deploy/quickstart/compose.yaml up
-```
-
-Open the setup link the server prints, name your organisation and yourself, and you are its owner. Then, in the UI:
-
-1. *Agents & actions*: register an agent, created live, and copy its token. Define an action such as `tickets.create`, delivered to `http://127.0.0.1:8586/`.
-2. The page then shows the tenant and the audience a receiver needs. Start one inside the container with them: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate receiver -tenant <tenant> -audience <audience>`.
-3. *Mandates*: grant the agent one, or leave it out and decide each proposal yourself.
-4. Connect the agent (next section), or propose with `curl` as in [docs/agents.md](docs/agents.md#connecting-an-agent), and watch the *Inbox*.
-
-It listens on this machine only, and its passwords are fixed in the file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real.
 
 ## Connect an agent
 
@@ -215,19 +224,32 @@ A mandate is a different kind of permission: one row a named person granted, cit
 
 ## Documentation
 
+**Start here**
+
 | | |
 |---|---|
-| [docs/agents.md](docs/agents.md) | Connecting an agent, the contract, limits, the dry run, and doing it once |
+| [docs/model.md](docs/model.md) | How it works, on one page: four nouns, what happens to a proposal, the three switches, the steps to take |
+| [docs/agents.md](docs/agents.md) | Connecting an agent, the contract, why a proposal waits, the dry run, and doing it once |
 | [docs/receivers.md](docs/receivers.md) | Writing a receiver, the delivery contract step by step, and writing a checker |
 | [docs/running.md](docs/running.md) | The demo step by step, your own tenant from the command line, running it for real, the settings, managed Postgres, releasing |
 | [examples/](examples/README.md) | A reference receiver, a refunds receiver that checks the agent's claims, a reference checker, and a Go service that embeds pgmandate |
-| [docs/scope.md](docs/scope.md) | The canonical description: what it is and is not, [the terms](docs/scope.md#the-terms), the rules on the payload, where it fits, and [piloting it](docs/scope.md#piloting-it) |
-| [docs/design.md](docs/design.md) | How the parts fit |
-| [docs/design-facts.md](docs/design-facts.md) | Facts a system attests: the checker, pairs, and conditions over facts |
+
+**Reference and security**
+
+| | |
+|---|---|
+| [docs/scope.md](docs/scope.md) | The long description: what it is and is not, [the terms](docs/scope.md#the-terms), the rules on the payload, where it fits, and [piloting it](docs/scope.md#piloting-it) |
 | [docs/threat-model.md](docs/threat-model.md) | The rules, what holds them, and what does not |
+| [docs/design.md](docs/design.md) | How the parts fit |
+
+**How it came to be**
+
+| | |
+|---|---|
 | [docs/roadmap.md](docs/roadmap.md) | What comes next |
 | [docs/feedback.md](docs/feedback.md) | Feedback from use, point by point, and what became of each |
 | [docs/decisions.md](docs/decisions.md) | Why it is built this way, by date |
+| [docs/design-facts.md](docs/design-facts.md), [docs/design-plain-setup.md](docs/design-plain-setup.md) and the other design notes | Each larger change, as it was designed and built |
 
 ## Contributing
 

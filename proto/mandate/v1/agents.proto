@@ -22,6 +22,62 @@ service AgentService {
   rpc IssueToken(IssueTokenRequest) returns (IssueTokenResponse);
   rpc ListTokens(ListTokensRequest) returns (ListTokensResponse);
   rpc RevokeToken(RevokeTokenRequest) returns (RevokeTokenResponse);
+  // ExplainAgents says, for each agent not revoked, or the one named, and
+  // each action, whether its proposals run without a person as its
+  // mandates stand now, and if not, why: what the agent's list_actions
+  // says, for the people who decide.
+  rpc ExplainAgents(ExplainAgentsRequest) returns (ExplainAgentsResponse);
+}
+
+message ExplainAgentsRequest {
+  // One agent, or empty for every agent not revoked.
+  string agent_id = 1;
+}
+
+message ExplainAgentsResponse {
+  repeated ExplainedAgent agents = 1;
+}
+
+message ExplainedAgent {
+  Agent agent = 1;
+  // In dry run nothing the agent proposes is carried out; the actions say
+  // what would run once it is live.
+  bool dry_run = 2;
+  repeated ExplainedAction actions = 3;
+}
+
+message ExplainedAction {
+  string action = 1;
+  string risk = 2;
+  // Whether a mandate can carry it out without a person, within its budget
+  // and, when conditional, its condition.
+  bool autonomous = 3;
+  bool conditional = 4;
+  // Why not, when not autonomous: the family (person_decides, no_mandate,
+  // attention) and the code (action_not_executable, action_not_connected,
+  // no_mandate, risk_above_mandate, or idle when executions do not run).
+  string family = 5;
+  string why = 6;
+  // The highest risk a covering mandate allows, empty when none covers it.
+  string max_risk = 7;
+  // Autonomous, and every mandate that allows it has spent its budget.
+  bool budget_spent = 8;
+  // The answer in a sentence.
+  string text = 9;
+  repeated CoveringMandate mandates = 10;
+}
+
+// A mandate in force that covers the action, with its budget left this
+// month.
+message CoveringMandate {
+  string id = 1;
+  string policy_ref = 2;
+  string max_risk = 3;
+  string condition = 4;
+  int64 budget_count = 5;
+  int64 remaining = 6;
+  // Granted for every agent of the tenant, so its budget is shared.
+  bool every_agent = 7;
 }
 
 message Agent {

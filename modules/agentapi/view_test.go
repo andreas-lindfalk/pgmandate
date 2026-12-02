@@ -1,7 +1,10 @@
 package agentapi
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/stretchr/testify/require"
 
@@ -20,19 +23,19 @@ func TestExplainCoversEveryReason(t *testing.T) {
 	}
 	seen := map[string]string{}
 	for _, reason := range all {
-		text := explain(reason)
+		text := explainFor(reason, mandates.RiskLow)
 		require.NotEqual(t, reason, text, "%s has no explanation", reason)
 		require.NotContains(t, seen, text, "%s explains the same as %s", reason, seen[text])
 		seen[text] = reason
 	}
-	require.Equal(t, "some_new_reason", explain("some_new_reason"))
+	require.Equal(t, "it waits for a person (some_new_reason)", explainFor("some_new_reason", mandates.RiskLow), "a reason this version does not know keeps its code")
 }
 
 // A refusal by the database's own rules is a prefix and a code: the agent
 // reads a sentence that names the code, and Skipped keeps the code itself.
 func TestExplainRefusedNamesTheCode(t *testing.T) {
 	reason := proposals.SkipRefused + "permission_denied"
-	require.Equal(t, "the database refused to carry it out under its own rules (permission_denied), so a person must look at it", explain(reason))
+	require.Equal(t, "the database refused to carry it out under its own rules (permission_denied), so a person must look at it", explainFor(reason, mandates.RiskLow))
 
 	view := proposalView(proposals.Proposal{Status: proposals.StatusPending}, reason, nil, nil)
 	require.Equal(t, reason, view.Skipped)
@@ -93,4 +96,27 @@ func TestTheAgentReadsAPersonsVerdict(t *testing.T) {
 	for _, verdict := range []string{proposals.VerdictApprove, proposals.VerdictEdit, proposals.VerdictReject} {
 		require.NotEmpty(t, wouldHave[verdict], verdict)
 	}
+}
+
+// A proposal waiting on a spent budget says so; when a mandate that would
+// allow it is shared by every agent, the agent is told others spent it too.
+func TestASharedBudgetIsSaidToBeShared(t *testing.T) {
+	waiting := proposals.Proposal{Action: "tickets.create", Risk: mandates.RiskLow, Status: proposals.StatusPending}
+	agent := uuid.New()
+	own := mandates.Mandate{AgentId: &agent, Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow}
+	shared := mandates.Mandate{Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow}
+	sharedElsewhere := mandates.Mandate{Actions: []string{"refunds.*"}, MaxRisk: mandates.RiskLow}
+
+	view := proposalView(waiting, mandates.SkipBudgetSpent, nil, nil)
+	noteShared(view, waiting, mandates.SkipBudgetSpent, []mandates.Mandate{own, sharedElsewhere})
+	require.Equal(t, "waits for a person: your mandate's budget for this month is spent; it starts again on the first of the month (UTC)", view.Outcome,
+		"its own mandate, and a shared one for other actions: nothing about sharing")
+
+	view = proposalView(waiting, mandates.SkipBudgetSpent, nil, nil)
+	noteShared(view, waiting, mandates.SkipBudgetSpent, []mandates.Mandate{own, shared})
+	require.True(t, strings.HasSuffix(view.Outcome, "; it is a mandate every agent of the tenant shares, so their executions count too"), view.Outcome)
+
+	view = proposalView(waiting, mandates.SkipNoMandate, nil, nil)
+	noteShared(view, waiting, mandates.SkipNoMandate, []mandates.Mandate{shared})
+	require.NotContains(t, view.Outcome, "shares", "only for a spent budget")
 }

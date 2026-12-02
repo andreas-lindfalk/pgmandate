@@ -11,7 +11,6 @@ import (
 
 	agentv1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/agent/v1"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
-	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 )
 
@@ -67,7 +66,7 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 		view.Next = "Read the reason and the note. Do not send the same request again. If they ask for a change, propose a corrected version under a new idempotency_key; otherwise tell whoever you work for that it was rejected."
 	case skipReason != "":
 		view.Skipped = skipReason
-		view.Outcome = "waits for a person: " + explain(skipReason)
+		view.Outcome = "waits for a person: " + explainFor(skipReason, p.ShownRisk())
 		view.Next = pendingNext
 	default:
 		view.Outcome = "waits for a person"
@@ -193,7 +192,7 @@ func dryRunView(view *agentv1.Proposal, p proposals.Proposal, skipReason string,
 		view.Skipped = skipReason
 		view.Outcome = "dry run: a person would have decided it"
 		if skipReason != "" {
-			view.Outcome += ": " + explain(skipReason)
+			view.Outcome += ": " + explainFor(skipReason, p.ShownRisk())
 		}
 	}
 	return view
@@ -242,49 +241,7 @@ func basisView(b *proposals.ExecutionBasis) *agentv1.ExecutionBasis {
 	return out
 }
 
-func explain(reason string) string {
-	switch reason {
-	case mandates.SkipNoMandate:
-		return "no mandate covers this action for you"
-	case mandates.SkipRiskAbove:
-		return "the risk is above what your mandate allows"
-	case mandates.SkipBudgetSpent:
-		return "your mandate's budget for this month is spent (a mandate for every agent is spent by all of them)"
-	case mandates.SkipConditionUnmet:
-		return "the payload does not meet your mandate's condition; unmet says what stands in the way. A missing field or a wrong type is yours to correct; a value beyond a limit is for the person"
-	case proposals.SkipFlagged:
-		return "the proposal holds text that tries to steer a model, so a person must look at it"
-	case proposals.SkipActionRemoved:
-		return "the action has been removed; a person can only reject this"
-	case proposals.SkipActionFailed:
-		return "the system that carries the action out refused it"
-	case proposals.SkipExecutionFailed:
-		return "the execution failed before the action ran"
-	case proposals.SkipNotExecutable:
-		return "this action is never carried out without a person"
-	case proposals.SkipNotConnected:
-		return "the action is not connected to any system yet, so nothing could carry this out; a person can only reject it"
-	case proposals.SkipActionChanged:
-		return "the action's risk was raised since you proposed it, so a person must look at it"
-	case proposals.SkipPayloadInvalid:
-		return "the action's schema has changed and the payload no longer fits it; a person can edit it or reject it"
-	case proposals.SkipAgentRevoked:
-		return "your agent is revoked"
-	case proposals.SkipFactsMissing:
-		return "the facts this action is checked against could not be had from the system that holds them, so a person must look at it"
-	case proposals.SkipFactsStale:
-		return "the facts it was checked against are too old to decide on, so a person must look at it"
-	case proposals.SkipFactsKeyRemoved:
-		return "the facts it was checked against were signed by a key no longer trusted, so a person must look at it"
-	case proposals.SkipFactsNotFromRecord:
-		return "the action is decided without a person only on facts from the system of record, and these came from a copy, so a person must look at it"
-	case proposals.SkipConditionReadsClaims:
-		return "the action is decided only on facts the system holds, and your mandates' conditions read the payload, so a person must look at it"
-	case proposals.SkipFactsMismatch:
-		return "what you claimed in the payload differs from what the system that holds the data says, so a person must look at it. Check your facts before you propose again"
-	}
-	if code, ok := strings.CutPrefix(reason, proposals.SkipRefused); ok {
-		return "the database refused to carry it out under its own rules (" + code + "), so a person must look at it"
-	}
-	return reason
+// explainFor is explain for a proposal of the risk (proposals.ReasonFor).
+func explainFor(reason, risk string) string {
+	return proposals.ReasonFor(reason, risk).Agent
 }

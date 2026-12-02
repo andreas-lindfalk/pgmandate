@@ -63,10 +63,18 @@ message GrantMandateRequest {
   // Optional: narrows the mandate by the content of a proposal, such as
   // payload.amount <= 500 && payload.currency in ["EUR", "SEK"].
   string condition = 8;
+  // A grant that would not allow what it seems to (a pattern that names no
+  // action, no action it covers it can allow, a condition that needs facts
+  // an action does not declare) is refused with FailedPrecondition, naming
+  // each problem, unless anyway is set.
+  bool anyway = 9;
 }
 
 message GrantMandateResponse {
   Mandate mandate = 1;
+  // What to know about the grant that did not stop it, such as an agent in
+  // dry run, or a mandate every agent shares.
+  repeated string notes = 2;
 }
 
 message RevokeMandateRequest {
@@ -103,6 +111,9 @@ message TryCounts {
 message TryReason {
   string reason = 1;
   int64 count = 2;
+  // The reason as a sentence for the people who decide, as the inbox says
+  // it of a proposal waiting now.
+  string text = 3;
 }
 
 message TriedProposal {
@@ -123,6 +134,8 @@ message TriedProposal {
   // For an edit: whether the draft would have allowed the payload the
   // person approved. Unset when no such payload is kept.
   optional bool edit_allowed = 13;
+  // reason as a sentence for the people who decide; empty when allowed.
+  string reason_text = 14;
 }
 
 message TryMandateResponse {

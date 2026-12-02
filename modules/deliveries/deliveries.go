@@ -26,7 +26,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -512,6 +514,9 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 // transaction: unknown if an attempt was possibly sent, not sent if none
 // was. The database decides which from the counters.
 func (s *Service) finish(ctx context.Context, tx pgx.Tx, delivery Delivery, reason string) error {
+	// What the last attempt met stays in the error: a receiver that refused
+	// every signature until the deadline must not read as one never reached.
+	reason += lastAttempt(delivery, reason)
 	status, err := repo.New(tx).Finish(ctx, repo.FinishParams{Id: delivery.Id, Reason: &reason})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -526,6 +531,32 @@ func (s *Service) finish(ctx context.Context, tx pgx.Tx, delivery Delivery, reas
 		"deliveryId": delivery.Id, "action": delivery.ActionKey, "attempts": delivery.AttemptsStarted, "unsent": delivery.AttemptsUnsent, "reason": reason,
 		"connectorUrlSha256": events.UrlDigest(delivery.Url), "audience": delivery.Audience,
 	})
+}
+
+// endReasons are why a delivery ends without an answer. An error that is
+// one of them is the end of an earlier round, before it was sent again,
+// not what an attempt met.
+var endReasons = []string{"the deadline came", "the action no longer has a webhook connector"}
+
+// lastAttempt says what the delivery's last recorded failure was, as a
+// clause to follow why it ended: nothing when none was recorded, when it is
+// why it ended, or when it is the end of an earlier round. It is the last
+// failure recorded: an attempt left open by a crash records none, and may
+// have been sent.
+func lastAttempt(delivery Delivery, reason string) string {
+	failure, earlier, carried := strings.Cut(delivery.LastError, "; the last failure recorded: ")
+	if slices.ContainsFunc(endReasons, func(end string) bool { return strings.HasPrefix(failure, end) }) {
+		// The end of an earlier round: what it recorded then is still the
+		// last failure, unless an attempt since recorded another.
+		if !carried {
+			return ""
+		}
+		failure = earlier
+	}
+	if failure == "" || failure == reason {
+		return ""
+	}
+	return "; the last failure recorded: " + failure
 }
 
 func outcomeFields(delivery Delivery, r attemptResult, body []byte) map[string]any {

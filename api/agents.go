@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	mandatev1 "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1"
 	"github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1/mandatev1connect"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
@@ -119,4 +121,38 @@ func (h *agentHandler) RevokeToken(ctx context.Context, req *mandatev1.RevokeTok
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.RevokeTokenResponse{}, nil
+}
+
+func (h *agentHandler) ExplainAgents(ctx context.Context, req *mandatev1.ExplainAgentsRequest) (*mandatev1.ExplainAgentsResponse, error) {
+	var agentId *uuid.UUID
+	if req.GetAgentId() != "" {
+		id, err := parseId(req.GetAgentId(), "agent id")
+		if err != nil {
+			return nil, err
+		}
+		agentId = &id
+	}
+	explained, err := h.kernel.Explain(ctx, agentId)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	resp := &mandatev1.ExplainAgentsResponse{}
+	for _, e := range explained {
+		agent := &mandatev1.ExplainedAgent{Agent: toAgent(e.Agent), DryRun: e.DryRun}
+		for _, x := range e.Actions {
+			action := &mandatev1.ExplainedAction{
+				Action: x.Action, Risk: x.Risk, Autonomous: x.Autonomy.Autonomous, Conditional: x.Autonomy.Conditional,
+				Family: x.Autonomy.Family, Why: x.Autonomy.Why, MaxRisk: x.Autonomy.MaxRisk, BudgetSpent: x.BudgetSpent, Text: x.Text,
+			}
+			for _, c := range x.Mandates {
+				action.Mandates = append(action.Mandates, &mandatev1.CoveringMandate{
+					Id: c.Mandate.Id.String(), PolicyRef: c.Mandate.PolicyRef, MaxRisk: c.Mandate.MaxRisk, Condition: c.Mandate.Condition,
+					BudgetCount: c.Mandate.BudgetCount, Remaining: c.Remaining, EveryAgent: c.Mandate.AgentId == nil,
+				})
+			}
+			agent.Actions = append(agent.Actions, action)
+		}
+		resp.Agents = append(resp.Agents, agent)
+	}
+	return resp, nil
 }

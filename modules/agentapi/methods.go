@@ -45,6 +45,10 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 	if err != nil {
 		return nil, err
 	}
+	remaining := make(map[uuid.UUID]int64, len(live))
+	for _, m := range live {
+		remaining[m.Id] = max(m.BudgetCount-spent[m.Id], 0)
+	}
 	resp := &agentv1.ListActionsResponse{
 		// A fresh run id, for an agent whose host gave it none: a headless
 		// run that reuses a run id would reuse its keys and get last run's
@@ -58,7 +62,6 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 			WaitSeconds: int32(waitLimit(action) / time.Second), //nolint:gosec // at most 30 days
 			SchemaJson:  string(action.Schema),
 		}
-		best, unconditional := "", false
 		for _, m := range live {
 			if !m.Covers(action.Key) {
 				continue
@@ -68,44 +71,8 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 				Remaining: proto.Int32(int32(max(m.BudgetCount-spent[m.Id], 0))), PolicyRef: m.PolicyRef, //nolint:gosec // within the budget
 				ValidUntil: timestamppb.New(m.ValidUntil), Condition: m.Condition, SharedWithOtherAgents: m.AgentId == nil,
 			})
-			if mandates.RiskRank(m.MaxRisk) > mandates.RiskRank(best) {
-				best = m.MaxRisk
-			}
 		}
-		// Whether a mandate without a condition allows the risk the line
-		// below names: the action's, or for an assessed action the highest.
-		named := action.Risk
-		if action.Assess != nil {
-			named = best
-		}
-		for _, m := range live {
-			if m.Covers(action.Key) && m.Condition == "" && m.Allows(named) {
-				unconditional = true
-			}
-		}
-		// autonomous: a mandate can carry it out without a person.
-		autonomous := false
-		switch {
-		case action.NotConnected:
-			view.Autonomy = "not connected yet: only an agent in dry run may propose it, and nothing of it is carried out"
-		case !action.MayExecute || (action.Risk == mandates.RiskHigh && action.Assess == nil):
-			view.Autonomy = "never without a person"
-		case !s.host.Executes():
-			view.Autonomy = "a person decides (executions are not running here)"
-		case best == "":
-			view.Autonomy = "a person decides: no mandate covers it"
-		case action.Assess != nil:
-			autonomous = true
-			view.Autonomy = fmt.Sprintf("the risk depends on the payload: carried out without a person when assessed at %s risk or below, within the mandate's budget; otherwise a person decides", best)
-		case mandates.RiskRank(action.Risk) > mandates.RiskRank(best):
-			view.Autonomy = fmt.Sprintf("a person decides: the action is %s risk and your mandate allows up to %s", action.Risk, best)
-		default:
-			autonomous = true
-			view.Autonomy = fmt.Sprintf("carried out without a person, within the mandate's budget (risk up to %s)", best)
-		}
-		if autonomous && !unconditional {
-			view.Autonomy += "; only when the payload meets the condition of one of the mandates listed, otherwise a person decides"
-		}
+		view.Autonomy = autonomyText(proposals.AutonomyOf(action, live, remaining, s.host.Executes()), action.Risk)
 		resp.Actions = append(resp.Actions, view)
 	}
 	// Said always, false included, as the contract promises.
@@ -124,6 +91,69 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 		resp.OnlyProposes = proto.Bool(dryRun && agent.OnlyProposes)
 	}
 	return resp, nil
+}
+
+// liveIfSpent reads the agent's mandates in force when a proposal waits on
+// a spent budget, for noteShared; otherwise nothing.
+func (s *Service) liveIfSpent(ctx context.Context, reasons map[uuid.UUID]string) ([]mandates.Mandate, error) {
+	for _, reason := range reasons {
+		if reason == mandates.SkipBudgetSpent {
+			return s.host.LiveMandates(ctx)
+		}
+	}
+	return nil, nil
+}
+
+// noteShared tells the agent, of a proposal waiting on a spent budget, when
+// a mandate that would allow it is one every agent of the tenant shares:
+// others' executions spent it too.
+func noteShared(view *agentv1.Proposal, p proposals.Proposal, reason string, live []mandates.Mandate) {
+	if reason != mandates.SkipBudgetSpent || p.Status != proposals.StatusPending {
+		return
+	}
+	for _, m := range live {
+		if m.AgentId == nil && m.Covers(p.Action) && m.Allows(p.ShownRisk()) {
+			view.Outcome += "; it is a mandate every agent of the tenant shares, so their executions count too"
+			return
+		}
+	}
+}
+
+// autonomyText is an action's autonomy as the agent reads it.
+func autonomyText(a proposals.Autonomy, risk string) string {
+	var text string
+	switch {
+	case a.Why == proposals.SkipNotConnected:
+		text = "not connected yet: only an agent in dry run may propose it, and nothing of it is carried out"
+	case a.Why == proposals.SkipNotExecutable:
+		text = "never without a person"
+	case a.Why == proposals.WhyIdle:
+		text = "a person decides (executions are not running here)"
+	case a.Why == proposals.SkipFactsMissing:
+		text = "a person decides: the action is decided on facts, and no checker is set up to confirm them"
+	case a.Why == mandates.SkipNoMandate:
+		text = "a person decides: no mandate covers it"
+	case a.Why == mandates.SkipConditionReadsClaims:
+		text = "a person decides: the action is decided on facts only, and the conditions of your mandates that cover it read the payload"
+	case a.Why == mandates.SkipConditionUnmet:
+		text = "a person decides: the conditions of your mandates that cover it read facts, and the action declares none"
+	case a.Assessed:
+		text = fmt.Sprintf("the risk depends on the payload: carried out without a person when assessed at %s risk or below, within the mandate's budget; otherwise a person decides", a.MaxRisk)
+	case a.Why == mandates.SkipRiskAbove:
+		text = fmt.Sprintf("a person decides: the action is %s risk and your mandate allows up to %s", risk, a.MaxRisk)
+	default:
+		text = fmt.Sprintf("carried out without a person, within the mandate's budget (risk up to %s)", a.MaxRisk)
+	}
+	if a.Autonomous && a.Conditional {
+		text += "; only when the payload meets the condition of one of the mandates listed, otherwise a person decides"
+	}
+	if a.FactsRequired {
+		text += "; only when the system that holds the data confirms the facts"
+	}
+	if a.BudgetSpent {
+		text += "; the budget of every mandate that would allow it is spent this month, so a person decides until it starts again"
+	}
+	return text
 }
 
 func (s *Service) Propose(ctx context.Context, req *agentv1.ProposeRequest) (*agentv1.ProposeResponse, error) {
@@ -150,7 +180,13 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 		return nil, fault.New(fault.InvalidArgument, "idempotency_key is required: name this one request, and send the same key if you send it again")
 	}
 	payload := json.RawMessage(req.GetPayloadJson())
-	if trimmed := bytes.TrimSpace(payload); len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 {
+		// Over HTTP an object sent as "payload" is a field the contract does
+		// not have, and reads as none: say where it goes.
+		return nil, fault.New(fault.InvalidArgument, `no payload was given: over HTTP it is payloadJson, the JSON object written as a string, such as "payloadJson": "{\"subject\": \"x\"}"; over MCP, payload is the object itself`)
+	}
+	if trimmed[0] != '{' || !json.Valid(trimmed) {
 		return nil, fault.New(fault.InvalidArgument, "the payload must be a JSON object")
 	}
 	evidence := make([]proposals.Evidence, 0, len(req.GetEvidence()))
@@ -391,6 +427,10 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 			return nil, err
 		}
 		resp := &agentv1.ListProposalsResponse{Proposals: make([]*agentv1.Proposal, 0, len(list))}
+		live, err := s.liveIfSpent(ctx, reasons)
+		if err != nil {
+			return nil, err
+		}
 		for _, p := range list {
 			reason := reasons[p.Id]
 			var d *deliveries.Delivery
@@ -402,6 +442,7 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 				v = &found
 			}
 			view := proposalView(p, reason, d, v)
+			noteShared(view, p, reason, live)
 			view.Facts = factsState(checked, p, reason, time.Now())
 			resp.Proposals = append(resp.Proposals, view)
 		}
@@ -486,6 +527,11 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 				}
 			}
 			view := proposalView(p, reason, delivery, verdict)
+			live, err := s.liveIfSpent(ctx, map[uuid.UUID]string{p.Id: reason})
+			if err != nil {
+				return nil, err
+			}
+			noteShared(view, p, reason, live)
 			checked, err := s.host.FactsOf(ctx, []proposals.Proposal{p})
 			if err != nil {
 				return nil, err

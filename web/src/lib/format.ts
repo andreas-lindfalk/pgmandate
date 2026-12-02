@@ -193,39 +193,22 @@ export function executions(n: number | bigint) {
   return countOf(n, "execution", "executions");
 }
 
-export const skipLabel: Record<string, string> = {
-  no_mandate: "No mandate covers this action for the agent",
-  risk_above_mandate: "The risk is above what the mandate allows",
-  budget_spent: "The mandate's budget for this month is spent",
-  condition_not_met: "The payload does not meet the mandate's condition",
-  flagged: "Flagged: the proposal carries text that tries to steer a model",
-  action_not_executable: "This action is never carried out without a person",
-  action_not_connected: "The action is not connected to any system yet, so it can only be rejected",
-  action_failed: "The system that carries it out refused it",
-  execution_failed: "The execution failed",
-  agent_revoked: "The agent is revoked",
-  action_removed: "The action has been removed; this can only be rejected",
-  action_changed: "The action's risk was raised since it was proposed",
-  payload_invalid: "The action's schema has changed and the payload no longer fits it",
-  facts_missing: "No facts were attested for it: the check failed, was refused, has not answered, or the action has no checker",
-  facts_stale: "Its facts are older than the action lets them hold for a mandate",
-  facts_key_removed: "Its facts were signed by a key the action no longer trusts",
-  facts_mismatch: "A claim in the payload disagrees with the fact it is paired with",
-  facts_not_from_record: "Its facts came from a copy, and the action requires facts from the system of record",
-  condition_reads_claims: "The action is held to facts only, and the mandates that would allow it read the payload",
-};
-
-/** The prefix of a reason where the database refused the execution, as in refused_permission_denied. */
-const skipRefused = "refused_";
-
-/** Plain words for why a proposal waits for a person; an unknown reason is shown as is. */
-export function skipText(reason: string) {
-  const label = skipLabel[reason];
-  if (label) return label;
-  if (reason.startsWith(skipRefused)) {
-    return `The database refused to carry it out under its own rules (${reason.slice(skipRefused.length)})`;
+/**
+ * An event as a person reads it in a history: its label, and for a check of
+ * facts what came of it, so a refused or failed check never reads as one
+ * that confirmed the facts.
+ */
+export function eventText(type: string, payloadJson: string) {
+  const label = eventLabel[type] ?? type;
+  if (type !== "proposal.checked") return label;
+  try {
+    const p = JSON.parse(payloadJson) as { outcome?: unknown; failure?: unknown };
+    if (p.outcome === "refused") return "Facts check refused by the source";
+    if (p.outcome === "failed") return `Facts check failed${typeof p.failure === "string" && p.failure ? ` (${p.failure})` : ""}`;
+  } catch {
+    // A payload that does not parse keeps the plain label.
   }
-  return reason;
+  return label;
 }
 
 export const roleLabel: Record<string, string> = { owner: "Owner", reviewer: "Reviewer" };

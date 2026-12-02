@@ -1,6 +1,6 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, KeyRound, Plus, Webhook } from "lucide-react";
+import { Bot, KeyRound, Plus, ShieldCheck, Webhook } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Badge, Card, EmptyState, ErrorState, Field, Input, SectionLabel, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
 import type { Action } from "@/gen/mandate/v1/actions_pb";
-import type { Agent, Token } from "@/gen/mandate/v1/agents_pb";
+import type { Agent, ExplainedAgent, Token } from "@/gen/mandate/v1/agents_pb";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { cn, singleClick, useFocusBack } from "@/lib/utils";
@@ -75,7 +75,17 @@ function tokenState(token: Token, agent: Agent): { label: string; tone: "success
   return { label: "Active", tone: "success" };
 }
 
-function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean; onToken: (secret: string, focusBack: () => void) => void }) {
+function AgentCard({
+  agent,
+  isOwner,
+  onToken,
+  explained,
+}: {
+  agent: Agent;
+  isOwner: boolean;
+  onToken: (secret: string, focusBack: () => void) => void;
+  explained?: ExplainedAgent;
+}) {
   const queryClient = useQueryClient();
   const issueButton = React.useRef<HTMLButtonElement>(null);
   const tokens = useQuery({ queryKey: ["tokens", agent.id], queryFn: () => api.agents.listTokens({ agentId: agent.id }) });
@@ -180,6 +190,7 @@ function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean
           ) : null}
         </div>
       ) : null}
+      {live && explained ? <WithoutAPerson explained={explained} /> : null}
       {editingLimits ? (
         <form
           className="mt-3 flex flex-wrap items-end gap-2"
@@ -310,20 +321,70 @@ function AgentCard({ agent, isOwner, onToken }: { agent: Agent; isOwner: boolean
   );
 }
 
-function NewAgent({ onCreated }: { onCreated: () => void }) {
+/**
+ * What the agent may do without a person, action by action, as its mandates
+ * stand now: what its own list_actions says, worded for the people who decide.
+ */
+function WithoutAPerson({ explained }: { explained: ExplainedAgent }) {
+  const runs = explained.actions.filter((a) => a.autonomous && !a.budgetSpent);
+  return (
+    <details className="mt-3 rounded-md border border-border p-3 text-[13px]">
+      <summary className="cursor-pointer font-medium">
+        Without a person:{" "}
+        {runs.length === 0 ? "nothing runs" : `${runs.length} of ${explained.actions.length} actions run`}
+        {explained.dryRun ? " once it is live" : ""}
+      </summary>
+      {explained.dryRun ? <p className="mt-2 text-[12.5px] text-muted">In dry run nothing it proposes is carried out. This is what would run once it is live.</p> : null}
+      <ul className="mt-2 flex flex-col gap-2">
+        {explained.actions.map((a) => (
+          <li key={a.action} className="flex flex-col gap-0.5">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[12.5px] text-accent">{a.action}</span>
+              <Badge tone={a.autonomous && !a.budgetSpent ? "success" : "neutral"}>{a.autonomous && !a.budgetSpent ? "runs" : "a person decides"}</Badge>
+            </span>
+            <span className="text-[12.5px] text-muted">{a.text}</span>
+            {a.mandates.map((m) => (
+              <span key={m.id} className="text-[12px] text-muted">
+                Mandate {m.policyRef}: up to {m.maxRisk} risk, {String(m.budgetCount - m.remaining)} of {String(m.budgetCount)} used this month
+                {m.everyAgent ? ", shared by every agent" : ""}
+                {m.condition ? `, when ${m.condition}` : ""}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** How long the token issued with a new agent holds; another is issued on its card. */
+const firstTokenDays = 90;
+
+function NewAgent({ onCreated }: { onCreated: (secret: string) => void }) {
   const [name, setName] = React.useState("");
-  const [department, setDepartment] = React.useState("");
   const [live, setLive] = React.useState(false);
   const [onlyProposes, setOnlyProposes] = React.useState(false);
+  // Registering gives the agent its token too: an agent without one can do
+  // nothing, and the token is shown once, here.
   const create = useMutation({
-    mutationFn: () =>
-      api.agents.createAgent({ name: name.trim(), department: department.trim(), mode: live ? "live" : "dry_run", onlyProposes: !live && onlyProposes }),
-    onSuccess: () => {
+    mutationFn: async () => {
+      const created = await api.agents.createAgent({ name: name.trim(), mode: live ? "live" : "dry_run", onlyProposes: !live && onlyProposes });
+      // The agent exists from here: a token that fails is reported as such,
+      // never as a registration that failed, which would invite a second.
+      try {
+        const issued = await api.agents.issueToken({ agentId: created.agent?.id ?? "", days: firstTokenDays });
+        return { name: created.agent?.name ?? "", secret: issued.secret, tokenError: "" };
+      } catch (error) {
+        return { name: created.agent?.name ?? "", secret: "", tokenError: errorText(error) };
+      }
+    },
+    gcTime: 0,
+    onSuccess: ({ name: registered, secret, tokenError }) => {
       setName("");
-      setDepartment("");
       setLive(false);
       setOnlyProposes(false);
-      onCreated();
+      if (tokenError) toast.warning(`${registered} is registered, without a token`, { description: `Issue one on its card. ${tokenError}` });
+      onCreated(secret);
     },
     onError: (error) => toast.error("Could not register", { description: errorText(error) }),
   });
@@ -331,7 +392,7 @@ function NewAgent({ onCreated }: { onCreated: () => void }) {
     <Card className="p-5">
       <SectionLabel>New agent</SectionLabel>
       <form
-        className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate();
@@ -340,31 +401,18 @@ function NewAgent({ onCreated }: { onCreated: () => void }) {
         <Field label="Name" htmlFor="agent-name">
           <Input id="agent-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="support-bot" maxLength={80} />
         </Field>
-        <Field label="Department" htmlFor="agent-department">
-          <Input
-            id="agent-department"
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-            placeholder="optional"
-            maxLength={100}
-            aria-describedby="agent-department-hint"
-          />
-        </Field>
         <Button type="submit" disabled={!name.trim()} loading={create.isPending}>
           <Plus /> Register
         </Button>
-        {/* Under the whole row, so the fields and the button stay aligned. */}
-        <p id="agent-department-hint" className="text-xs text-muted sm:col-span-3">
-          The department is a label for finding things. It limits nothing yet.
-        </p>
-        <label className="flex items-start gap-2 text-[13px] sm:col-span-3">
+        <p className="text-xs text-muted sm:col-span-2">Registering issues its token, for {firstTokenDays} days, shown once.</p>
+        <label className="flex items-start gap-2 text-[13px] sm:col-span-2">
           <input type="checkbox" className="mt-0.5" checked={live} onChange={(e) => setLive(e.target.checked)} />
           <span>
             Live from the start. Without it the agent starts in dry run: it keeps its own credential, and pgmandate only records what it proposes,
             until you make it live.
           </span>
         </label>
-        <label className={cn("flex items-start gap-2 text-[13px] sm:col-span-3", live && "text-muted")}>
+        <label className={cn("flex items-start gap-2 text-[13px] sm:col-span-2", live && "text-muted")}>
           <input type="checkbox" className="mt-0.5" checked={!live && onlyProposes} disabled={live} onChange={(e) => setOnlyProposes(e.target.checked)} />
           <span>
             Only proposes, as in an evaluation. In its dry run the agent is told that nothing is carried out and to do nothing more, instead of doing
@@ -623,6 +671,22 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
                     ]}
                   />
                 </Field>
+                <Field
+                  label="Without a person?"
+                  htmlFor="action-delegable"
+                  hint={highWebhook ? "Not for high risk: a person always decides." : "Yes: a mandate may let it run without a person."}
+                >
+                  <Select
+                    id="action-delegable"
+                    value={mayExecute && !highWebhook ? "yes" : "no"}
+                    onValueChange={(v) => setMayExecute(v === "yes")}
+                    disabled={highWebhook}
+                    options={[
+                      { value: "no", label: "No, a person decides" },
+                      { value: "yes", label: "Yes, under a mandate" },
+                    ]}
+                  />
+                </Field>
                 <Field label="Waits up to, hours" htmlFor="action-wait" hint="Then the proposal expires. 1 minute to 720 hours.">
                   <Input id="action-wait" type="number" required min={1 / 60} max={720} step="any" value={waitHours} onChange={(e) => setWaitHours(e.target.value)} />
                 </Field>
@@ -635,21 +699,6 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
                   {timesProblem}
                 </p>
               ) : null}
-              <label className={cn("flex items-start gap-2 text-[13.5px]", highWebhook && "text-muted")}>
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={mayExecute && !highWebhook}
-                  disabled={highWebhook}
-                  onChange={(e) => setMayExecute(e.target.checked)}
-                />
-                <span>
-                  <span className="font-medium">Can be delegated.</span>{" "}
-                  {highWebhook
-                    ? "Not for high risk: a mandate never covers it, so a person always decides."
-                    : "A mandate may let this be carried out without a person. Off: a person always decides."}
-                </span>
-              </label>
             </div>
             <div className="flex flex-col gap-4">
               <Field label="Connector" htmlFor="action-connector">
@@ -697,9 +746,12 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
                   placeholder={'{\n  "type": "object",\n  "required": ["subject"],\n  "properties": { "subject": { "type": "string" } }\n}'}
                 />
               </Field>
-              <Field label="Department" htmlFor="action-department" hint="A label for finding things. It limits nothing yet.">
-                <Input id="action-department" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="optional" />
-              </Field>
+              {/* The department limits nothing yet: it is kept, and shown only where one was set. */}
+              {existing?.department ? (
+                <Field label="Department" htmlFor="action-department" hint="A label for finding things. It limits nothing yet.">
+                  <Input id="action-department" value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="optional" />
+                </Field>
+              ) : null}
             </div>
           </div>
           <FieldsEditor fields={fields} onChange={setFields} />
@@ -824,7 +876,7 @@ function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Actio
         <span className="font-mono text-[13px] text-accent">{action.key}</span>
         <Badge tone={riskTone[action.risk] ?? "neutral"}>{riskLabel[action.risk] ?? action.risk}</Badge>
         <Badge tone="neutral">waits up to {durationLabel(action.waitSeconds)}</Badge>
-        <Badge tone={action.mayExecute ? "success" : "neutral"}>{action.mayExecute ? "can be delegated" : "a person always decides"}</Badge>
+        <Badge tone={action.mayExecute ? "success" : "neutral"}>{action.mayExecute ? "may run without a person" : "a person always decides"}</Badge>
         {action.builtinOnly ? <Badge tone="neutral">built in</Badge> : null}
         {action.connector === "none" ? <Badge tone="neutral">not connected</Badge> : null}
         {action.removedAt ? <Badge tone="neutral">removed</Badge> : null}
@@ -860,6 +912,19 @@ function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Actio
           {action.audience}
         </p>
       ) : null}
+      {action.checkUrl ? (
+        <>
+          <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-muted">
+            <ShieldCheck className="size-3.5" aria-hidden />
+            facts checked at {action.checkUrl}
+          </p>
+          {action.checkAudience ? (
+            <p className="mt-1 break-all font-mono text-[12px] text-muted" title="The audience its checker answers">
+              {action.checkAudience}
+            </p>
+          ) : null}
+        </>
+      ) : null}
     </li>
   );
 }
@@ -876,6 +941,8 @@ function TenantAgentsPage() {
   const queryClient = useQueryClient();
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const actions = useQuery({ queryKey: ["actions"], queryFn: () => api.actions.listActions({}) });
+  // Under "agents", so whatever refreshes the agents refreshes this too.
+  const explained = useQuery({ queryKey: ["agents", "explain"], queryFn: () => api.agents.explainAgents({}) });
   const [secret, setSecret] = React.useState<string | null>(null);
   // Where focus goes once the token card is closed: the Issue button it came from.
   const tokenFocusBack = React.useRef<() => void>(undefined);
@@ -885,7 +952,12 @@ function TenantAgentsPage() {
   const allowBuiltin = (actions.data?.actions ?? []).some((a) => a.builtinOnly || a.connector === "builtin");
   const onActionChanged = (defined?: Action, before?: Action) => {
     queryClient.invalidateQueries({ queryKey: ["actions"] });
-    if (defined?.audience && defined.audience !== before?.audience) setReceiverFor(defined);
+    queryClient.invalidateQueries({ queryKey: ["agents", "explain"] });
+    // A new audience, for the receiver or the checker, is shown at once: it
+    // is what they are configured with.
+    if ((defined?.audience && defined.audience !== before?.audience) || (defined?.checkAudience && defined.checkAudience !== before?.checkAudience)) {
+      setReceiverFor(defined);
+    }
   };
   return (
     <div>
@@ -913,7 +985,12 @@ function TenantAgentsPage() {
             />
           ) : null}
           {session.isOwner ? (
-            <NewAgent onCreated={() => queryClient.invalidateQueries({ queryKey: ["agents"] })} />
+            <NewAgent
+              onCreated={(issued) => {
+                queryClient.invalidateQueries({ queryKey: ["agents"] });
+                if (issued) setSecret(issued);
+              }}
+            />
           ) : (
             <p className="text-[13.5px] text-muted">You are a reviewer here. Owners register agents and define actions.</p>
           )}
@@ -935,6 +1012,7 @@ function TenantAgentsPage() {
                 key={agent.id}
                 agent={agent}
                 isOwner={session.isOwner}
+                explained={explained.data?.agents.find((e) => e.agent?.id === agent.id)}
                 onToken={(issued, focusBack) => {
                   tokenFocusBack.current = focusBack;
                   setSecret(issued);
@@ -954,14 +1032,16 @@ function TenantAgentsPage() {
           </p>
           {receiverFor ? (
             <Card className="border-accent/60 p-5">
-              <p className="font-serif text-[18px]">Tell the receiver</p>
+              <p className="font-serif text-[18px]">{receiverFor.checkAudience && !receiverFor.audience ? "Tell the checker" : receiverFor.checkAudience ? "Tell the receiver and the checker" : "Tell the receiver"}</p>
               <p className="mt-1 text-[13.5px] text-muted">
-                The receiver at {receiverFor.connectorUrl} accepts only deliveries for this tenant and audience, and verifies each one with the published
-                keys. None of them is a secret.
+                {receiverFor.audience ? `The receiver at ${receiverFor.connectorUrl} accepts only deliveries for this tenant and its audience. ` : ""}
+                {receiverFor.checkAudience ? `The checker at ${receiverFor.checkUrl} answers only checks for this tenant and its audience. ` : ""}
+                Each verifies what pgmandate sends with the published keys. None of them is a secret.
               </p>
               <div className="mt-3 flex flex-col gap-3">
                 {session.tenant ? <Snippet title="Tenant" text={session.tenant.tenantId} /> : null}
-                <Snippet title="Audience" text={receiverFor.audience} />
+                {receiverFor.audience ? <Snippet title="Receiver audience" text={receiverFor.audience} /> : null}
+                {receiverFor.checkAudience ? <Snippet title="Check audience" text={receiverFor.checkAudience} /> : null}
                 <Snippet title="Keys" text={`${window.location.origin}/.well-known/pgmandate-keys`} />
               </div>
               <div className="mt-4 flex justify-end">

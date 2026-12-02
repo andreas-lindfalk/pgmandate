@@ -349,6 +349,8 @@ message Budget {
   // count, today the only kind.
   string kind = 1;
   int32 limit = 2;
+  // On an execution's basis: how many executions the mandate had allowed
+  // this month before this one, so the last one allowed reads limit - 1.
   optional int32 spent = 3;
 }
 

@@ -117,25 +117,7 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 	if !ok {
 		return Mandate{}, fault.New(fault.InvalidArgument, "no tenant in scope")
 	}
-	input.PolicyRef = strings.TrimSpace(input.PolicyRef)
-	input.Department = strings.TrimSpace(input.Department)
-	input.Condition = strings.TrimSpace(input.Condition)
-	draft := Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition}
-	// In the order Grant has always checked: the department, the terms, the
-	// policy and the days, so a grant wrong in two ways is told the same.
-	if utf8.RuneCountInString(input.Department) > 100 {
-		return Mandate{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
-	}
-	if err := draft.checkTerms(); err != nil {
-		return Mandate{}, err
-	}
-	switch {
-	case input.PolicyRef == "" || utf8.RuneCountInString(input.PolicyRef) > 200:
-		return Mandate{}, fault.New(fault.InvalidArgument, "a mandate rests on a policy document: give its reference, 1 to 200 characters")
-	case input.Days < 1 || input.Days > maxDays:
-		return Mandate{}, fault.New(fault.InvalidArgument, "a mandate holds for 1 to 366 days")
-	}
-	plan, planJson, err := draft.compile()
+	input, draft, plan, planJson, err := input.validate()
 	if err != nil {
 		return Mandate{}, err
 	}
@@ -180,6 +162,47 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 		return err
 	})
 	return result, fault.FromDb(err)
+}
+
+// validate checks a grant's own terms, in the order Grant has always
+// checked them (the department, the terms, the policy and the days, so a
+// grant wrong in two ways is told the same), and compiles its condition.
+func (input Input) validate() (Input, Draft, Plan, []byte, error) {
+	input.PolicyRef = strings.TrimSpace(input.PolicyRef)
+	input.Department = strings.TrimSpace(input.Department)
+	input.Condition = strings.TrimSpace(input.Condition)
+	draft := Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition}
+	if utf8.RuneCountInString(input.Department) > 100 {
+		return input, draft, Plan{}, nil, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
+	}
+	if err := draft.checkTerms(); err != nil {
+		return input, draft, Plan{}, nil, err
+	}
+	switch {
+	case input.PolicyRef == "" || utf8.RuneCountInString(input.PolicyRef) > 200:
+		return input, draft, Plan{}, nil, fault.New(fault.InvalidArgument, "a mandate rests on a policy document: give its reference, 1 to 200 characters")
+	case input.Days < 1 || input.Days > maxDays:
+		return input, draft, Plan{}, nil, fault.New(fault.InvalidArgument, "a mandate holds for 1 to 366 days")
+	}
+	plan, planJson, err := draft.compile()
+	return input, draft, plan, planJson, err
+}
+
+// Validate checks a grant as Grant does, against the tables and the
+// caller's role too, and writes nothing: so a caller that adds checks of its own (the kernel's
+// CheckGrant) reports Grant's refusals first.
+func (s *Service) Validate(ctx context.Context, input Input) error {
+	_, draft, plan, _, err := input.validate()
+	if err != nil {
+		return err
+	}
+	return fault.FromDb(db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// Only an owner grants: a reviewer is told that first.
+		if err := db.RequireOwner(ctx, tx); err != nil {
+			return err
+		}
+		return s.checkDraftIn(ctx, repo.New(tx), draft, plan)
+	}))
 }
 
 // Draft is the terms of a grant that decide something, as tried against
@@ -418,6 +441,31 @@ type Subject struct {
 // the subject's action does not let a condition read.
 func (m Mandate) readsClaims(subject Subject) bool {
 	return subject.FactsOnly && m.Condition != "" && !m.plan.ReadsOnly(subject.ClaimFields)
+}
+
+// WithCondition returns the mandate with its condition compiled, as one
+// read from the database has it: for working out what a mandate would do
+// without storing it.
+func (m Mandate) WithCondition(condition string) (Mandate, error) {
+	plan, err := CompileCondition(condition)
+	if err != nil {
+		return m, err
+	}
+	m.Condition, m.plan = condition, plan
+	return m, nil
+}
+
+// PassedOver says whether a proposal of an action held to facts only, with
+// these claim fields, passes the mandate over: its condition reads a
+// payload field the action does not let a condition read.
+func (m Mandate) PassedOver(factsOnly bool, claimFields []string) bool {
+	return m.readsClaims(Subject{FactsOnly: factsOnly, ClaimFields: claimFields})
+}
+
+// NeedsFacts says whether the mandate's condition can never hold without
+// facts (Plan.NeedsFacts).
+func (m Mandate) NeedsFacts() bool {
+	return m.Condition != "" && m.plan.NeedsFacts()
 }
 
 // Allows says whether the mandate admits the risk.

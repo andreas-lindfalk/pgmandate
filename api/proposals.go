@@ -117,6 +117,10 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		// It never expires: no deadline is shown.
 		out.ExpiresAt = nil
 	}
+	if skipReason != "" {
+		reason := proposals.ReasonFor(skipReason, p.ShownRisk())
+		out.SkipFamily, out.SkipText = reason.Family, reason.Person
+	}
 	if delivery != nil {
 		out.Delivery = toDelivery(*delivery)
 	}

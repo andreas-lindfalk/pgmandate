@@ -1055,3 +1055,27 @@ func pathText(path []string) string {
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// NeedsFacts says whether the condition can never hold for a proposal
+// without facts: a term over facts is unknown then, has() on one is false,
+// and an unknown or false term decides an and, as all of an or's do.
+// It answers no when unsure, so it is a check to refuse a grant that can
+// never allow an action, never one to rely on for allowing.
+func (p Plan) NeedsFacts() bool {
+	switch p.Op {
+	case "and":
+		return slices.ContainsFunc(p.Args, Plan.NeedsFacts)
+	case "or":
+		return len(p.Args) > 0 && !slices.ContainsFunc(p.Args, func(a Plan) bool { return !a.NeedsFacts() })
+	case "not":
+		// not of a comparison over facts is unknown without facts; not of
+		// has() on one is true.
+		return len(p.Args) == 1 && p.Args[0].readsFact() && p.Args[0].Op != "has"
+	}
+	return p.readsFact()
+}
+
+// readsFact says whether the plan is a term over a fact.
+func (p Plan) readsFact() bool {
+	return len(p.Path) > 0 && p.Path[0] == varFacts
+}

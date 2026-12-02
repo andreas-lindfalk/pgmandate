@@ -13,7 +13,7 @@ import type { Mandate, TriedProposal, TryCounts, TryMandateResponse, TryReason }
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { singleClick, useFocusBack } from "@/lib/utils";
-import { countOf, durationLabel, executions, formatDate, reasonLabel, riskLabel, riskTone, shortId, skipText } from "@/lib/format";
+import { countOf, durationLabel, executions, formatDate, reasonLabel, riskLabel, riskTone, shortId } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 /** Whether a mandate pattern covers an action key: the server's rule. */
@@ -129,7 +129,9 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
   };
 
   const grant = useMutation({
-    mutationFn: () =>
+    // The terms travel with the mutation, so a refusal is shown only for the
+    // terms it was about.
+    mutationFn: ({ anyway }: { anyway: boolean; terms: string }) =>
       api.mandates.grantMandate({
         agentId: agentId === "*" ? "" : agentId,
         actions: patterns,
@@ -139,25 +141,34 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
         days: Number(days),
         department,
         condition,
+        anyway,
       }),
-    onSuccess: () => {
-      toast.success("Mandate granted");
+    onSuccess: (response) => {
+      // What did not stop the grant is said with it.
+      toast.success("Mandate granted", response.notes.length ? { description: response.notes.join(" ") } : undefined);
       setOpen(false);
       setAccountableFor(null);
       onDone();
     },
     onError: (error) => {
-      if (!isConditionError(errorText(error))) toast.error("Could not grant", { description: errorText(error) });
+      const text = errorText(error);
+      if (!isConditionError(text) && !isGrantProblem(text)) toast.error("Could not grant", { description: text });
     },
   });
+  // A grant that would not allow what it seems to is shown above the
+  // button, with the choice to grant it anyway.
+  const isGrantProblem = (text: string) => text.startsWith("this mandate would not do what it seems to");
   // A refusal of the condition is shown at the field, where it can be fixed:
   // only when there is one, and the server's message is about it.
-  const isConditionError = (text: string) => !!condition.trim() && /\bcondition\b/i.test(text);
+  const isConditionError = (text: string) => !!condition.trim() && /\bcondition\b/i.test(text) && !isGrantProblem(text);
   // Only the refusal of whichever ran last: an older one never stands beside
   // a newer answer.
   const latest = grant.submittedAt >= tryDraft.submittedAt ? grant : tryDraft;
   const refusal = latest.isError ? errorText(latest.error) : "";
   const conditionError = isConditionError(refusal) ? refusal : "";
+  // "Grant it anyway" stands only beside the terms that were checked: an
+  // edit since asks again, with a plain Grant.
+  const grantProblem = latest === grant && isGrantProblem(refusal) && grant.variables?.terms === terms ? refusal : "";
   const agentOptions = (agents.data?.agents ?? [])
     .filter((a) => !a.revokedAt)
     .map((a) => ({ value: a.id, label: a.name }))
@@ -189,7 +200,7 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
           onSubmit={(e) => {
             e.preventDefault();
             if (tryOnly) runTry();
-            else if (ready) grant.mutate();
+            else if (ready) grant.mutate({ anyway: false, terms });
           }}
         >
           <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
@@ -404,6 +415,17 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
               </label>
             </Card>
           ) : null}
+          {grantProblem && !tryOnly ? (
+            <Card className="border-danger/50 p-3 text-[13px]" role="alert">
+              <p className="font-medium">This mandate would not do what it seems to.</p>
+              <p className="mt-1 text-muted">{grantProblem.replace(/^this mandate would not do what it seems to: /, "").replace(/ Grant it anyway if that is what you mean$/, "")}</p>
+              <div className="mt-2 flex justify-end">
+                <Button type="button" variant="secondary" size="sm" loading={grant.isPending} disabled={!ready} onClick={() => grant.mutate({ anyway: true, terms })}>
+                  Grant it anyway
+                </Button>
+              </div>
+            </Card>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               {tryOnly ? "Close" : "Cancel"}
@@ -424,8 +446,8 @@ function GrantDialog({ onDone, tryOnly = false }: { onDone: () => void; tryOnly?
  * Why a try left a proposal to a person, as the inbox says it, except the
  * budget: a try counts it in the month each proposal was made, not this one.
  */
-function tryReasonText(reason: string) {
-  return tryReasonLabel[reason] ?? skipText(reason);
+function tryReasonText(reason: string, text: string) {
+  return tryReasonLabel[reason] ?? (text || reason);
 }
 
 /** Where the inbox's words for a waiting proposal read wrongly for one in the past. */
@@ -450,7 +472,7 @@ function ReasonList({ reasons }: { reasons: TryReason[] }) {
     <ul className="mt-1 flex flex-col gap-0.5 text-[12.5px]">
       {reasons.map((r) => (
         <li key={r.reason}>
-          <span className="font-mono">{String(r.count)}</span> {tryReasonText(r.reason)}
+          <span className="font-mono">{String(r.count)}</span> {tryReasonText(r.reason, r.text)}
         </li>
       ))}
     </ul>
@@ -478,7 +500,7 @@ function TriedList({ title, total, list, empty }: { title: string; total: bigint
               {p.dryRun ? <Badge tone="neutral">dry run</Badge> : null}
               <span className="w-full text-muted">
                 {verdictText(p)}
-                {p.allowed ? "" : ` · ${tryReasonText(p.reason)}`}
+                {p.allowed ? "" : ` · ${tryReasonText(p.reason, p.reasonText)}`}
                 {p.editAllowed === undefined ? "" : p.editAllowed ? " · the payload approved would be allowed too" : " · the payload approved would not be allowed"}
               </span>
             </li>
