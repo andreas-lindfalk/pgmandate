@@ -40,7 +40,8 @@ func TestAFailedRefetchKeepsTheDataOnScreen(t *testing.T) {
 	require.NoError(t, err)
 
 	for page, queries := range map[string][]string{
-		"src/pages/AgentsPage.tsx":   {"tokens", "agents", "actions"},
+		"src/pages/AgentsPage.tsx":   {"tokens", "agents"},
+		"src/pages/ActionsPage.tsx":  {"actions"},
 		"src/pages/MandatesPage.tsx": {"mandates"},
 		"src/pages/PeoplePage.tsx":   {"notifier", "people"},
 		"src/pages/InboxPage.tsx":    {"list"},

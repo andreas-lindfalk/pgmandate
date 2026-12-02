@@ -23,16 +23,23 @@ const (
 )
 
 type Event struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Seq           int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	ActorKind     string                 `protobuf:"bytes,3,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
-	ActorId       string                 `protobuf:"bytes,4,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
-	ActorName     string                 `protobuf:"bytes,5,opt,name=actor_name,json=actorName,proto3" json:"actor_name,omitempty"`
-	SubjectId     string                 `protobuf:"bytes,6,opt,name=subject_id,json=subjectId,proto3" json:"subject_id,omitempty"`
-	RunId         string                 `protobuf:"bytes,7,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	PayloadJson   string                 `protobuf:"bytes,8,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Seq         int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	Type        string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	ActorKind   string                 `protobuf:"bytes,3,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
+	ActorId     string                 `protobuf:"bytes,4,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
+	ActorName   string                 `protobuf:"bytes,5,opt,name=actor_name,json=actorName,proto3" json:"actor_name,omitempty"`
+	SubjectId   string                 `protobuf:"bytes,6,opt,name=subject_id,json=subjectId,proto3" json:"subject_id,omitempty"`
+	RunId       string                 `protobuf:"bytes,7,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	PayloadJson string                 `protobuf:"bytes,8,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// What the subject is called, as a person reads it: a proposal's title,
+	// an agent's or a person's name, a mandate's policy reference, an action's
+	// key. Empty when the subject is gone or has no name.
+	SubjectLabel string `protobuf:"bytes,10,opt,name=subject_label,json=subjectLabel,proto3" json:"subject_label,omitempty"`
+	// What kind of thing the subject is: proposal, agent, mandate, action,
+	// person, token or tenant; empty when it is not known.
+	SubjectKind   string `protobuf:"bytes,11,opt,name=subject_kind,json=subjectKind,proto3" json:"subject_kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -130,10 +137,42 @@ func (x *Event) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Event) GetSubjectLabel() string {
+	if x != nil {
+		return x.SubjectLabel
+	}
+	return ""
+}
+
+func (x *Event) GetSubjectKind() string {
+	if x != nil {
+		return x.SubjectKind
+	}
+	return ""
+}
+
+// ListEventsRequest lists the log newest first, a page at a time, with
+// every filter given applied together. Before 0.3.0 it listed the events
+// about a subject oldest first, up to 1000; a client that wants a
+// proposal's history in order reads GetProposal's history, or reverses.
 type ListEventsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SubjectId     string                 `protobuf:"bytes,1,opt,name=subject_id,json=subjectId,proto3" json:"subject_id,omitempty"`
-	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only events about this proposal, agent, mandate, action or person.
+	SubjectId string `protobuf:"bytes,1,opt,name=subject_id,json=subjectId,proto3" json:"subject_id,omitempty"`
+	Limit     int32  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// The next page: only events before this sequence number (the last
+	// event of the page before). 0 for the newest.
+	BeforeSeq int64 `protobuf:"varint,3,opt,name=before_seq,json=beforeSeq,proto3" json:"before_seq,omitempty"`
+	// Only events of these types, such as proposal.approved.
+	Types []string `protobuf:"bytes,4,rep,name=types,proto3" json:"types,omitempty"`
+	// Only events by this kind of actor (person, agent or system), and, when
+	// actor_id is set, by this person or agent.
+	ActorKind string `protobuf:"bytes,5,opt,name=actor_kind,json=actorKind,proto3" json:"actor_kind,omitempty"`
+	ActorId   string `protobuf:"bytes,6,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
+	// Only events from since, and before until. A time range is read from
+	// the newest event back to its start: there is no index on time.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=since,proto3" json:"since,omitempty"`
+	Until         *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=until,proto3" json:"until,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -182,9 +221,54 @@ func (x *ListEventsRequest) GetLimit() int32 {
 	return 0
 }
 
+func (x *ListEventsRequest) GetBeforeSeq() int64 {
+	if x != nil {
+		return x.BeforeSeq
+	}
+	return 0
+}
+
+func (x *ListEventsRequest) GetTypes() []string {
+	if x != nil {
+		return x.Types
+	}
+	return nil
+}
+
+func (x *ListEventsRequest) GetActorKind() string {
+	if x != nil {
+		return x.ActorKind
+	}
+	return ""
+}
+
+func (x *ListEventsRequest) GetActorId() string {
+	if x != nil {
+		return x.ActorId
+	}
+	return ""
+}
+
+func (x *ListEventsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *ListEventsRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
+}
+
 type ListEventsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Events        []*Event               `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Events []*Event               `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	// Whether older events match the filters too: ask again with before_seq
+	// set to the last event's seq.
+	More          bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -224,6 +308,13 @@ func (x *ListEventsResponse) GetEvents() []*Event {
 		return x.Events
 	}
 	return nil
+}
+
+func (x *ListEventsResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
 }
 
 type VerifyChainRequest struct {
@@ -544,7 +635,7 @@ var File_mandate_v1_evidence_proto protoreflect.FileDescriptor
 const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\n" +
 	"\x19mandate/v1/evidence.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x02\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe2\x02\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1d\n" +
@@ -558,13 +649,25 @@ const file_mandate_v1_evidence_proto_rawDesc = "" +
 	"\x06run_id\x18\a \x01(\tR\x05runId\x12!\n" +
 	"\fpayload_json\x18\b \x01(\tR\vpayloadJson\x129\n" +
 	"\n" +
-	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"H\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12#\n" +
+	"\rsubject_label\x18\n" +
+	" \x01(\tR\fsubjectLabel\x12!\n" +
+	"\fsubject_kind\x18\v \x01(\tR\vsubjectKind\"\x9b\x02\n" +
 	"\x11ListEventsRequest\x12\x1d\n" +
 	"\n" +
 	"subject_id\x18\x01 \x01(\tR\tsubjectId\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"?\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x1d\n" +
+	"\n" +
+	"before_seq\x18\x03 \x01(\x03R\tbeforeSeq\x12\x14\n" +
+	"\x05types\x18\x04 \x03(\tR\x05types\x12\x1d\n" +
+	"\n" +
+	"actor_kind\x18\x05 \x01(\tR\tactorKind\x12\x19\n" +
+	"\bactor_id\x18\x06 \x01(\tR\aactorId\x120\n" +
+	"\x05since\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
+	"\x05until\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"S\n" +
 	"\x12ListEventsResponse\x12)\n" +
-	"\x06events\x18\x01 \x03(\v2\x11.mandate.v1.EventR\x06events\"\x14\n" +
+	"\x06events\x18\x01 \x03(\v2\x11.mandate.v1.EventR\x06events\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\x14\n" +
 	"\x12VerifyChainRequest\"g\n" +
 	"\x13VerifyChainResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x16\n" +
@@ -616,20 +719,22 @@ var file_mandate_v1_evidence_proto_goTypes = []any{
 }
 var file_mandate_v1_evidence_proto_depIdxs = []int32{
 	9, // 0: mandate.v1.Event.created_at:type_name -> google.protobuf.Timestamp
-	0, // 1: mandate.v1.ListEventsResponse.events:type_name -> mandate.v1.Event
-	1, // 2: mandate.v1.EvidenceService.ListEvents:input_type -> mandate.v1.ListEventsRequest
-	3, // 3: mandate.v1.EvidenceService.VerifyChain:input_type -> mandate.v1.VerifyChainRequest
-	5, // 4: mandate.v1.EvidenceService.ExportChain:input_type -> mandate.v1.ExportChainRequest
-	7, // 5: mandate.v1.EvidenceService.ExportDecisions:input_type -> mandate.v1.ExportDecisionsRequest
-	2, // 6: mandate.v1.EvidenceService.ListEvents:output_type -> mandate.v1.ListEventsResponse
-	4, // 7: mandate.v1.EvidenceService.VerifyChain:output_type -> mandate.v1.VerifyChainResponse
-	6, // 8: mandate.v1.EvidenceService.ExportChain:output_type -> mandate.v1.ExportChainResponse
-	8, // 9: mandate.v1.EvidenceService.ExportDecisions:output_type -> mandate.v1.ExportDecisionsResponse
-	6, // [6:10] is the sub-list for method output_type
-	2, // [2:6] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	9, // 1: mandate.v1.ListEventsRequest.since:type_name -> google.protobuf.Timestamp
+	9, // 2: mandate.v1.ListEventsRequest.until:type_name -> google.protobuf.Timestamp
+	0, // 3: mandate.v1.ListEventsResponse.events:type_name -> mandate.v1.Event
+	1, // 4: mandate.v1.EvidenceService.ListEvents:input_type -> mandate.v1.ListEventsRequest
+	3, // 5: mandate.v1.EvidenceService.VerifyChain:input_type -> mandate.v1.VerifyChainRequest
+	5, // 6: mandate.v1.EvidenceService.ExportChain:input_type -> mandate.v1.ExportChainRequest
+	7, // 7: mandate.v1.EvidenceService.ExportDecisions:input_type -> mandate.v1.ExportDecisionsRequest
+	2, // 8: mandate.v1.EvidenceService.ListEvents:output_type -> mandate.v1.ListEventsResponse
+	4, // 9: mandate.v1.EvidenceService.VerifyChain:output_type -> mandate.v1.VerifyChainResponse
+	6, // 10: mandate.v1.EvidenceService.ExportChain:output_type -> mandate.v1.ExportChainResponse
+	8, // 11: mandate.v1.EvidenceService.ExportDecisions:output_type -> mandate.v1.ExportDecisionsResponse
+	8, // [8:12] is the sub-list for method output_type
+	4, // [4:8] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_evidence_proto_init() }

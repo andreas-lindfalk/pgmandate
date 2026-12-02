@@ -91,6 +91,9 @@ type Input struct {
 	// Condition optionally narrows the mandate by the content of a proposal,
 	// such as payload.amount <= 500. See CompileCondition for what it may say.
 	Condition string
+	// Replaces optionally names a mandate in force that the grant replaces:
+	// it is revoked in the grant's transaction.
+	Replaces *uuid.UUID
 }
 
 type Service struct {
@@ -151,15 +154,21 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 			return err
 		}
 		result = toMandate(row)
-		_, err = events.Append(ctx, tx, events.Event{
-			Type: "mandate.granted", SubjectId: id,
-			Payload: map[string]any{
-				"agentId": input.AgentId, "actions": input.Actions, "maxRisk": input.MaxRisk, "budgetCount": input.BudgetCount,
-				"policyRef": input.PolicyRef, "department": input.Department, "validUntil": result.ValidUntil.UTC().Format(time.RFC3339),
-				"condition": input.Condition,
-			},
-		})
-		return err
+		granted := map[string]any{
+			"agentId": input.AgentId, "actions": input.Actions, "maxRisk": input.MaxRisk, "budgetCount": input.BudgetCount,
+			"policyRef": input.PolicyRef, "department": input.Department, "validUntil": result.ValidUntil.UTC().Format(time.RFC3339),
+			"condition": input.Condition,
+		}
+		if input.Replaces != nil {
+			granted["replaces"] = *input.Replaces
+		}
+		if _, err = events.Append(ctx, tx, events.Event{Type: "mandate.granted", SubjectId: id, Payload: granted}); err != nil {
+			return err
+		}
+		if input.Replaces == nil {
+			return nil
+		}
+		return s.replaceIn(ctx, tx, q, *input.Replaces, id, result.CreatedAt)
 	})
 	return result, fault.FromDb(err)
 }
@@ -201,7 +210,16 @@ func (s *Service) Validate(ctx context.Context, input Input) error {
 		if err := db.RequireOwner(ctx, tx); err != nil {
 			return err
 		}
-		return s.checkDraftIn(ctx, repo.New(tx), draft, plan)
+		q := repo.New(tx)
+		if err := s.checkDraftIn(ctx, q, draft, plan); err != nil {
+			return err
+		}
+		// What it replaces is checked here too, before the kernel's own
+		// checks offer to grant anyway; Grant checks it again, locked.
+		if input.Replaces != nil {
+			return replaceable(ctx, q, *input.Replaces, time.Now())
+		}
+		return nil
 	}))
 }
 
@@ -358,6 +376,46 @@ func (s *Service) coveredSchemas(ctx context.Context, q *repo.Queries, patterns 
 		}
 	}
 	return out, nil
+}
+
+// replaceable says whether a grant may replace the mandate: it is the
+// tenant's, as row security sees it, and in force at now.
+func replaceable(ctx context.Context, q *repo.Queries, id uuid.UUID, now time.Time) error {
+	row, err := q.GetMandate(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fault.New(fault.NotFound, "the mandate it replaces was not found")
+	} else if err != nil {
+		return err
+	}
+	if m := toMandate(row); m.RevokedAt != nil || !m.ValidUntil.After(now) {
+		return fault.New(fault.FailedPrecondition, errReplacedEnded)
+	}
+	return nil
+}
+
+// errReplacedEnded is the refusal of a replacement of a mandate no longer
+// in force, as clients match it.
+const errReplacedEnded = "the mandate it replaces is no longer in force: grant it as a new mandate instead"
+
+// replaceIn revokes, in a grant's transaction, the mandate in force that
+// the new one replaces, and records which replaced it. Only an owner does,
+// as only an owner revokes; one that has ended or is revoked is not.
+func (s *Service) replaceIn(ctx context.Context, tx pgx.Tx, q *repo.Queries, old, replacement uuid.UUID, now time.Time) error {
+	if err := db.RequireOwner(ctx, tx); err != nil {
+		return err
+	}
+	if err := replaceable(ctx, q, old, now); err != nil {
+		return err
+	}
+	changed, err := q.RevokeMandate(ctx, old)
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return fault.New(fault.FailedPrecondition, errReplacedEnded)
+	}
+	_, err = events.Append(ctx, tx, events.Event{Type: "mandate.revoked", SubjectId: old, Payload: map[string]any{"replacedBy": replacement}})
+	return err
 }
 
 // Revoke ends a mandate for good. Only an owner may; a mandate revoked

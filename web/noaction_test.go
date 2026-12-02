@@ -42,8 +42,8 @@ func TestTheInboxKeepsRecordsOfNoActionApart(t *testing.T) {
 	// off the list.
 	require.Contains(t, inbox, `{ key: "no_action", label: "No action", status: "pending", noActions: true },`)
 	require.Contains(t, inbox, `{ key: "no_action_judged", label: "No action judged", status: "dismissed", noActions: true },`)
-	require.Contains(t, inbox, `const oldestFirst = current.status === "pending";`)
-	require.Contains(t, inbox, `{v === "needs" && view === "needs" && total ? `+"` (${total})`"+` : ""}`, "the queue says how long it is")
+	require.Contains(t, inbox, `const oldestFirst = current.status === "pending" || view === "followup";`)
+	require.Contains(t, inbox, `{v !== "history" && queueCount(v) ? `+"` (${queueCount(v)})`"+` : ""}`, "each queue says how long it is, whichever view is open")
 	require.Contains(t, inbox, `p.status === "pending" ? "Waiting" : p.verdict ? (noActionVerdictLabel[p.verdict.verdict] ?? p.verdict.verdict) : "Set aside";`,
 		"a record set aside without a verdict is told apart from a judged one")
 	require.Contains(t, inbox, `.filter((a) => a.proposable)`, "only what the server takes as an expected action is offered")
@@ -56,16 +56,16 @@ func TestTheInboxKeepsRecordsOfNoActionApart(t *testing.T) {
 	require.Contains(t, inbox, `{noAction && verdict === "reject" ? (`)
 	require.Contains(t, inbox, `{pending && !noAction ? `+"` · waits until ${formatDateTime(p.expiresAt)}`"+` : ""}`, "it never expires, so no deadline is shown")
 	// Nothing goes anywhere and there is no payload to read or edit.
-	require.Contains(t, inbox, "{noAction ? null : (\n        <>\n          <div>\n            <p className=\"label-mono mb-2 text-[12px] text-muted\">Where it goes</p>")
+	require.Contains(t, inbox, "{noAction ? null : (\n        <>\n          {deciding ? null : (\n          <div>\n            <p className=\"label-mono mb-2 text-[12px] text-muted\">Where it goes</p>")
 }
 
 // A record of no action that names none has no risk to show, so the risk
 // badge shows nothing rather than " risk".
 func TestNoRiskShowsNoBadge(t *testing.T) {
-	data, err := os.ReadFile("src/pages/InboxPage.tsx")
+	data, err := os.ReadFile("src/components/ui/badges.tsx")
 	require.NoError(t, err)
 	src := string(data)
-	badge := src[strings.Index(src, "function RiskBadge("):]
+	badge := src[strings.Index(src, "export function RiskBadge("):]
 	badge = badge[:strings.Index(badge, "\n}\n")]
 	require.Contains(t, badge, "if (!risk) return null;")
 }

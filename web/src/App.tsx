@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/errorBoundary";
 import { AppShell } from "@/components/layout/AppShell";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { useSession } from "@/lib/session";
+import { ActionsPage } from "@/pages/ActionsPage";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { EvidencePage } from "@/pages/EvidencePage";
 import { InboxPage } from "@/pages/InboxPage";
@@ -99,9 +100,10 @@ export default function App() {
           <Route path="/inbox/:id" element={<InboxPage />} />
           <Route path="/mandates" element={<MandatesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/actions" element={<ActionsPage />} />
           <Route path="/people" element={<PeoplePage />} />
           <Route path="/evidence" element={<EvidencePage />} />
-          <Route path="*" element={<Navigate to="/inbox" replace />} />
+          <Route path="*" element={<Navigate to="/overview" replace />} />
         </Route>
       </Routes>
     </ErrorBoundary>

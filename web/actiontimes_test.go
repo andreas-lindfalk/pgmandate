@@ -15,7 +15,7 @@ import (
 // times are worked out in seconds before the save, Save stays disabled with a
 // message while either is not above 0, and nothing falls back to 0.
 func TestDefineActionNeverSendsAnEmptyTimeAsZero(t *testing.T) {
-	data, err := os.ReadFile("src/pages/AgentsPage.tsx")
+	data, err := os.ReadFile("src/pages/ActionsPage.tsx")
 	require.NoError(t, err)
 	src := string(data)
 	start := strings.Index(src, "function DefineActionDialog(")
@@ -37,7 +37,8 @@ func TestDefineActionNeverSendsAnEmptyTimeAsZero(t *testing.T) {
 	require.Regexp(t, `<Input id="action-deliver" type="number" required `, dialog)
 	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem || factsProblem) return;", "a submit with a problem time sends nothing")
 	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
-	require.Contains(t, dialog, `aria-describedby={timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}`)
+	require.Contains(t, dialog, `aria-describedby={!key.trim() || fieldsProblem ? "action-save-reason" : timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}`, "Save points at what holds it back")
+	require.Contains(t, dialog, `{!key.trim() ? "Give the action a key." : "Finish or remove the field that is not complete."}`)
 	// The facts' times likewise, when the action declares facts.
 	require.Contains(t, dialog, "const factsValidSeconds = seconds(factsMinutes, 60);")
 	require.Contains(t, dialog, "const checkWithinSeconds = seconds(checkSeconds, 1);")

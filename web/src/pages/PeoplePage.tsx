@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Users } from "lucide-react";
 import * as React from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -177,9 +178,20 @@ function PersonRow({ person, canRemove, onChanged }: { person: Person; canRemove
           </div>
         ) : null}
       </div>
+      {confirming ? (
+        <p className="mt-2 text-[13px] text-danger-ink" role="status">
+          {person.name} can no longer sign in, from now on. Their decisions stay in the audit trail, with their name.
+        </p>
+      ) : null}
       <p className="mt-1 text-[13px] text-muted">
         {person.email} · since {formatDate(person.createdAt)}
       </p>
+      <Link
+        to={`/inbox?view=history&decided=${person.id}`}
+        className="mt-1 inline-flex min-h-10 items-center text-[13px] underline decoration-border-strong underline-offset-2 hover:decoration-current sm:min-h-0"
+      >
+        What {person.name} decided
+      </Link>
     </li>
   );
 }
@@ -219,6 +231,26 @@ export function PeoplePage() {
           Owners define actions, register agents, grant mandates and decide proposals. Reviewers decide proposals. A person signs in with the
           email address listed here. Removing someone ends their access at once; their name stays in the audit trail.
         </p>
+        {/* The people come first: they are what the page is about. */}
+        <section className="flex flex-col gap-3" aria-labelledby="people-heading">
+          <h2 id="people-heading" className="font-serif text-xl">
+            People{people.data ? ` (${people.data.persons.length})` : ""}
+          </h2>
+          {people.isError && people.data ? <StaleNote error={people.error} className="mb-2" /> : null}
+          {people.isPending ? (
+            <Skeleton className="h-32" />
+          ) : !people.data ? (
+            <ErrorState error={people.error} onRetry={() => people.refetch()} />
+          ) : (
+            <Card>
+              <ul>
+                {people.data.persons.map((person) => (
+                  <PersonRow key={person.id} person={person} canRemove={session.isOwner} onChanged={refresh} />
+                ))}
+              </ul>
+            </Card>
+          )}
+        </section>
         {session.isOwner ? (
           <Card className="p-5">
             <SectionLabel>Add a person</SectionLabel>
@@ -255,20 +287,6 @@ export function PeoplePage() {
           <p className="text-[13.5px] text-muted">You are a reviewer here. Owners add and remove people.</p>
         )}
         <NotifierCard isOwner={session.isOwner} />
-        {people.isError && people.data ? <StaleNote error={people.error} className="mb-2" /> : null}
-        {people.isPending ? (
-          <Skeleton className="h-32" />
-        ) : !people.data ? (
-          <ErrorState error={people.error} onRetry={() => people.refetch()} />
-        ) : (
-          <Card>
-            <ul>
-              {people.data.persons.map((person) => (
-                <PersonRow key={person.id} person={person} canRemove={session.isOwner} onChanged={refresh} />
-              ))}
-            </ul>
-          </Card>
-        )}
       </div>
     </div>
   );

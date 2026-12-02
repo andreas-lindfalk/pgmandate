@@ -2,6 +2,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 const dateTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const dateTimeSeconds = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 const dateOnly = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -12,6 +13,12 @@ export function toDate(ts?: Timestamp): Date | null {
 export function formatDateTime(ts?: Timestamp) {
   const date = toDate(ts);
   return date ? dateTime.format(date) : "–";
+}
+
+/** A time to the second, where the order of what happened within a minute matters, as in the audit trail. */
+export function formatDateTimeSeconds(ts?: Timestamp) {
+  const date = toDate(ts);
+  return date ? dateTimeSeconds.format(date) : "–";
 }
 
 export function formatDate(ts?: Timestamp) {
@@ -37,7 +44,7 @@ export const statusLabel: Record<string, string> = {
   pending: "Waiting",
   approved: "Approved",
   rejected: "Rejected",
-  executed: "Allowed by mandate",
+  executed: "Allowed by a mandate",
   withdrawn: "Withdrawn",
   expired: "Expired",
   would_allow: "A mandate would allow it",
@@ -118,44 +125,33 @@ export const eventLabel: Record<string, string> = {
   "notifier.set": "Notifications set",
   "notifier.removed": "Notifications turned off",
   "delivery.retargeted": "Delivery moved with its action",
-  "delivery.done": "Carried out by the receiving system",
-  "delivery.refused": "Refused by the receiving system",
-  "delivery.not_sent": "Never reached the receiving system",
-  "delivery.unknown": "Unknown whether it was carried out",
+  "delivery.done": "Carried out by the receiver",
+  "delivery.refused": "Refused by the receiver",
+  "delivery.not_sent": "Never delivered",
+  "delivery.unknown": "Outcome unknown",
   "delivery.conflict": "An answer came after the attempt was closed",
   "delivery.retried": "Delivery sent again",
   "delivery.settled": "Settled by a person",
 };
 
 /**
- * The events whose subject is a proposal, so the Evidence table can link them
- * to it in the inbox. A list, not a prefix: proposal.rapid_approvals has the
- * person who approved as its subject, and a new event type links only once it
- * is added here.
+ * What became of a delivery, worded and coloured once for every page. A
+ * state that ends only when a person acts (never delivered, outcome
+ * unknown) is danger; one that is final with nothing done is warning.
  */
-export const proposalEvents = new Set([
-  "proposal.created",
-  "proposal.approved",
-  "proposal.rejected",
-  "proposal.executed",
-  "proposal.execution_skipped",
-  "proposal.withdrawn",
-  "proposal.expired",
-  "proposal.would_allow",
-  "proposal.dismissed",
-  "proposal.verdict",
-  "proposal.no_action",
-  "proposal.checked",
-  "proposal.notified",
-  "delivery.retargeted",
-  "delivery.done",
-  "delivery.refused",
-  "delivery.not_sent",
-  "delivery.unknown",
-  "delivery.conflict",
-  "delivery.retried",
-  "delivery.settled",
-]);
+export const deliveryState: Record<string, { label: string; tone: "neutral" | "warning" | "danger" }> = {
+  pending: { label: "Delivering", tone: "neutral" },
+  refused: { label: "Refused by the receiver", tone: "warning" },
+  not_sent: { label: "Never delivered", tone: "danger" },
+  unknown: { label: "Outcome unknown", tone: "danger" },
+  settled_not_done: { label: "Not carried out", tone: "warning" },
+};
+
+/** A mandate's budget this month, worded once: what is used, of what, and what is left. */
+export function budgetText(used: number | bigint, budget: number | bigint) {
+  const left = BigInt(budget) - BigInt(used);
+  return `${String(used)} of ${executions(budget)} used this month · ${left > 0n ? `${String(left)} left` : "none left"}`;
+}
 
 /** The host of a URL, for showing where something goes without the whole address. */
 export function hostOf(url: string) {
@@ -203,7 +199,7 @@ export function eventText(type: string, payloadJson: string) {
   if (type !== "proposal.checked") return label;
   try {
     const p = JSON.parse(payloadJson) as { outcome?: unknown; failure?: unknown };
-    if (p.outcome === "refused") return "Facts check refused by the source";
+    if (p.outcome === "refused") return "Check refused";
     if (p.outcome === "failed") return `Facts check failed${typeof p.failure === "string" && p.failure ? ` (${p.failure})` : ""}`;
   } catch {
     // A payload that does not parse keeps the plain label.

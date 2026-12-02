@@ -1,4 +1,4 @@
-.PHONY: up down reset gen web web-dev test lint run migrate demo demo-terminal-gif demo-ui-gifs tidy check image
+.PHONY: up down reset gen web web-dev test test-e2e lint run migrate demo demo-large demo-terminal-gif demo-ui-gifs tidy check image
 
 COMPOSE := docker compose -f deploy/compose.yaml
 
@@ -33,6 +33,9 @@ web-dev: ## Vite dev server on :5173 with hot reload, proxying the API to :8585
 test: ## Run all tests (needs Docker for testcontainers)
 	go test -p 4 -timeout 600s ./...
 
+test-e2e: ## Browser tests of the lists and the decision panel, against a running server with the large demo tenant (make demo-large, make run)
+	cd web && pnpm exec playwright test
+
 lint: ## Lint like CI does
 	golangci-lint run ./...
 
@@ -44,6 +47,9 @@ migrate:
 
 demo: ## Play the demo against the local Postgres (a little over a minute)
 	go run ./cmd/pgmandate demo
+
+demo-large: ## Seed one tenant with 5000 proposals and every outcome, to try the web UI on (a few minutes; then make run)
+	go run ./cmd/pgmandate demo -large
 
 demo-terminal-gif: ## Record the terminal film into docs/terminal.gif (needs make up, vhs and tmux; see docs/film/terminal.tape)
 	vhs docs/film/terminal.tape

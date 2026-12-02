@@ -2,6 +2,32 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: a web UI that holds up in daily use
+
+Built as [design-ui-overhaul.md](design-ui-overhaul.md) sets out (migration `0018`).
+
+- **A long list is read a page at a time, newest first,** from where the last page ended, so rows that arrive do not move it, and it says whether there are more. *Evidence* and the inbox's *History* read this way; *Needs you* too, oldest first, as a queue. `ListEvents` and `ListProposals` page and filter on the server.
+- **The log is filtered by what happened, who, what it is about and when.** A time range becomes a range of sequence numbers, since an event's time never goes back; the filter by who has the one index the log gained, paid on every write.
+- **Things are named, and picked by name, but held by id.** Names are not unique, so where two agents share one they are told apart by the start of their id and their mode; a filter holds the id it resolved to.
+- **An inbox row leads with what would run,** the payload read through the owner's fields, never with the agent's title, which comes under it marked as the agent's. **A waiting proposal opens on what to decide,** in one card with why it waits, whether the facts were confirmed and the payload that would run, so a decision is never made on its own.
+- **A tenant opens on its overview,** and the overview, mandates, agents, actions and decisions link to the inbox filtered to them.
+- **Browser tests in CI** for the lists and the decision panel, on a tenant `pgmandate demo -large` seeds through the agent contract.
+- **What needs a person is what a person can act on.** A delivery is stuck when its outcome is unknown, or it was never sent and may still be sent again; one never sent past that is final, as a refusal is. One rule in SQL (`mandate.delivery_needs_person`) for the overview, the inbox's *Follow up* and the alert. A delivery gains no new state: closing a final one as settled would record a resolution of what was never uncertain.
+- **`ListEvents` changes for API clients:** newest first, a page at a time (`before_seq`, `more`), at most 500 a page. Before, the events about a subject came oldest first, up to 1000. A client that wants a proposal's history in order reads `GetProposal`'s history. The release notes say so.
+- **A mandate is changed by a grant that replaces it.** A mandate row is never edited: *Change* opens the grant on its terms, and `GrantMandate` with `replaces` grants the new one and revokes the old one in one transaction, so there is no moment with both or with neither, and the log links the two (`replaces`, `replacedBy`). The new one's budget counts from zero this month, as any new mandate's does, and the dialog says so.
+- **A grant is taken in three steps:** what it covers, its limits, then trying it and granting. A condition is asked for on purpose; while it is written, the fields of the chosen actions' schemas are listed to put in with a click, and `MandateService.CheckCondition` says what a grant would refuse in it, without reading the record or writing anything.
+- **Agents and actions have a page each:** who proposes, and what can be carried out. A link kept from when they shared one (`/agents#action-<key>`) opens the action on its page.
+- **The overview groups what needs attention** by what to do next and where: what is a person's to follow up, and what went wrong with nothing left to do, one line per kind, action and receiver. Decided with a review panel of three (product and operations, UI and UX, patterns), [design-ui-overhaul.md](design-ui-overhaul.md#what-it-does).
+
+## 2026-12-02: the order of the next branches
+
+After the overview, a review of every page of the web UI found the same few patterns on most of them: lists that do not scale, ids where people think in names, few links between things ([design-ui-overhaul.md](design-ui-overhaul.md)).
+
+- **The order:** the web UI overhaul, then the stand-in checker, then setup from a file (`apply -f` with `plan`), then limits per key.
+- **The web UI overhaul is the last new scope on taking pgmandate into use,** and it has a time box, set in its design note. What does not fit in it is cut in the order the note gives, not carried on.
+- **Browser tests in CI,** for the lists and the decision panel only; the other web tests stay source tests.
+- **0.3.0 is released after the stand-in checker,** before `apply -f`, which only adds a way to set up.
+
 ## 2026-12-02: an overview, and the operational minimum
 
 Built as [design-overview.md](design-overview.md) sets out (migration `0017`).

@@ -69,7 +69,7 @@ const (
 	maxNote      = 1000
 	maxRationale = 8000
 	maxEvidence  = 20
-	maxListLimit = 500
+	MaxListLimit = 500
 
 	// rapidApprovalLimit approvals within a minute by one person is written
 	// to the chain: an auditor's red flag is rubber-stamping.
@@ -187,6 +187,8 @@ type Proposal struct {
 	DecidedAt       *string
 	DecisionNote    string
 	CreatedAt       string
+	// created is CreatedAt to the microsecond, for where a page ends.
+	created time.Time
 	// ExpiresAt is when it stops waiting for a decision, and DeliverWithin
 	// how long after a decision its delivery may be carried out. Both were
 	// fixed when it was made.
@@ -345,7 +347,104 @@ type Filter struct {
 	DryRun *bool
 	// NoActions lists records of no action instead of proposals.
 	NoActions bool
-	Limit     int
+	// MandateId keeps what one mandate allowed.
+	MandateId *uuid.UUID
+	// Since keeps the proposals made from this time.
+	Since *time.Time
+	// Search keeps the proposals whose title or payload holds the text, in
+	// any case. It reads every proposal in its window that it may match,
+	// so it is held to one: Since, or the last SearchWindow.
+	Search string
+	// Delivery keeps the proposals whose delivery is follow_up (a person
+	// must settle it or send it again), not_sent (past sending again),
+	// refused or unknown.
+	Delivery string
+	// DecidedBy keeps what one person decided.
+	DecidedBy *uuid.UUID
+	// Check keeps the live proposals already decided whose newest check of
+	// facts was refused, or failed in another way (refused or failed), as
+	// the overview counts them.
+	Check string
+	// After is the last proposal of the page before, for the next page.
+	After *Cursor
+	Limit int
+}
+
+// Deliveries are the values Filter.Delivery takes; empty is any.
+var Deliveries = []string{"follow_up", "not_sent", "refused", "unknown"}
+
+func checkDelivery(delivery string) error {
+	if delivery == "" || slices.Contains(Deliveries, delivery) {
+		return nil
+	}
+	return fault.New(fault.InvalidArgument, "a delivery filter is one of "+strings.Join(Deliveries, ", ")+", or empty for any")
+}
+
+func checkCheck(check string) error {
+	if check == "" || check == "refused" || check == "failed" {
+		return nil
+	}
+	return fault.New(fault.InvalidArgument, "a check filter is refused or failed, or empty for any")
+}
+
+// SearchWindow is how far back a search reads when no Since is given.
+const SearchWindow = 30 * 24 * time.Hour
+
+// Cursor is where a page of proposals ended: the next page starts after
+// it, in the order asked for, whatever arrived meanwhile.
+type Cursor struct {
+	CreatedAt time.Time
+	Id        uuid.UUID
+}
+
+// CursorOf is where a page that ends with the proposal ends.
+func CursorOf(p Proposal) Cursor {
+	return Cursor{CreatedAt: p.created, Id: p.Id}
+}
+
+// likePattern is a search text as an ILIKE pattern that matches it
+// anywhere, with the pattern's own characters taken as they are.
+func likePattern(text string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(text) + "%"
+}
+
+// queryFilters are the filters List and CountBy share.
+type queryFilters struct {
+	status, runId, action, kind, mandateId, search, delivery, check *string
+	since                                                           *time.Time
+}
+
+func (f Filter) query(now time.Time) queryFilters {
+	var q queryFilters
+	if f.Status != "" {
+		q.status = &f.Status
+	}
+	if f.RunId != "" {
+		q.runId = &f.RunId
+	}
+	if f.Action != "" {
+		q.action = &f.Action
+	}
+	if f.NoActions {
+		q.kind = new(KindNoAction)
+	}
+	if f.MandateId != nil {
+		q.mandateId = new(f.MandateId.String())
+	}
+	if f.Delivery != "" {
+		q.delivery = &f.Delivery
+	}
+	if f.Check != "" {
+		q.check = &f.Check
+	}
+	q.since = f.Since
+	if text := strings.TrimSpace(f.Search); text != "" {
+		q.search = new(likePattern(text))
+		if q.since == nil {
+			q.since = new(now.Add(-SearchWindow))
+		}
+	}
+	return q
 }
 
 // AfterStore runs in the transaction that stores a proposal that may be
@@ -775,41 +874,72 @@ func checkStatus(status string) error {
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Proposal, error) {
+	list, _, err := s.list(ctx, filter, false)
+	return list, err
+}
+
+// Page is List, and whether more proposals follow the page: it reads one
+// more than the limit to know.
+func (s *Service) Page(ctx context.Context, filter Filter) ([]Proposal, bool, error) {
+	return s.list(ctx, filter, true)
+}
+
+func (s *Service) list(ctx context.Context, filter Filter, more bool) ([]Proposal, bool, error) {
 	if err := checkStatus(filter.Status); err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if err := checkDelivery(filter.Delivery); err != nil {
+		return nil, false, err
+	}
+	if err := checkCheck(filter.Check); err != nil {
+		return nil, false, err
 	}
 	limit := filter.Limit
-	if limit <= 0 || limit > maxListLimit {
-		limit = maxListLimit
+	if limit <= 0 || limit > MaxListLimit {
+		limit = MaxListLimit
 	}
-	params := repo.ListProposalsParams{MaxRows: int32(limit), AgentId: filter.AgentId, OldestFirst: filter.OldestFirst, DryRun: filter.DryRun} //nolint:gosec // bounded above
-	if filter.Status != "" {
-		params.Status = &filter.Status
-	}
-	if filter.RunId != "" {
-		params.RunId = &filter.RunId
-	}
-	if filter.Action != "" {
-		params.Action = &filter.Action
-	}
-	if filter.NoActions {
-		params.Kind = new(KindNoAction)
+	rows := limit
+	if more {
+		rows++
 	}
 	var result []Proposal
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := repo.New(tx).ListProposals(ctx, params)
+		now, err := dbNow(ctx, tx)
 		if err != nil {
 			return err
 		}
-		now, err := dbNow(ctx, tx)
-		for _, row := range rows {
+		q := filter.query(now)
+		params := repo.ListProposalsParams{
+			MaxRows: int32(rows), AgentId: filter.AgentId, DryRun: filter.DryRun, //nolint:gosec // bounded above
+			Status: q.status, RunId: q.runId, Action: q.action, Kind: q.kind, MandateId: q.mandateId, Search: q.search, Since: q.since,
+			Delivery: q.delivery, DecidedBy: filter.DecidedBy, CheckOutcome: q.check,
+		}
+		if filter.After != nil {
+			params.AfterCreated, params.AfterId = &filter.After.CreatedAt, &filter.After.Id
+		}
+		var found []repo.MandateProposal
+		if filter.OldestFirst {
+			found, err = repo.New(tx).ListProposalsOldestFirst(ctx, repo.ListProposalsOldestFirstParams(params))
+		} else {
+			found, err = repo.New(tx).ListProposals(ctx, params)
+		}
+		if err != nil {
+			return err
+		}
+		for _, row := range found {
 			p := toProposal(row)
 			p.markPastDeadline(now)
 			result = append(result, p)
 		}
-		return err
+		return nil
 	})
-	return result, err
+	if err != nil {
+		return nil, false, err
+	}
+	if len(result) > limit {
+		return result[:limit], true, nil
+	}
+	return result, false, nil
 }
 
 // Count is how many proposals of the tenant in scope have the status, or
@@ -821,28 +951,28 @@ func (s *Service) Count(ctx context.Context, status string, dryRun *bool, noActi
 }
 
 // CountBy counts what List would list with the filter and no limit; the
-// run id and the order are not read.
+// order and the page are not read.
 func (s *Service) CountBy(ctx context.Context, f Filter) (int64, error) {
-	status, dryRun, noActions := f.Status, f.DryRun, f.NoActions
-	if err := checkStatus(status); err != nil {
+	if err := checkStatus(f.Status); err != nil {
+		return 0, err
+	}
+	if err := checkDelivery(f.Delivery); err != nil {
+		return 0, err
+	}
+	if err := checkCheck(f.Check); err != nil {
 		return 0, err
 	}
 	var count int64
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		var filter *string
-		if status != "" {
-			filter = &status
+		now, err := dbNow(ctx, tx)
+		if err != nil {
+			return err
 		}
-		var kind *string
-		if noActions {
-			kind = new(KindNoAction)
-		}
-		var err error
-		var action *string
-		if f.Action != "" {
-			action = &f.Action
-		}
-		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{Status: filter, AgentId: f.AgentId, Action: action, DryRun: dryRun, Kind: kind})
+		q := f.query(now)
+		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{
+			Status: q.status, AgentId: f.AgentId, RunId: q.runId, Action: q.action, DryRun: f.DryRun, Kind: q.kind,
+			MandateId: q.mandateId, Search: q.search, Since: q.since, Delivery: q.delivery, DecidedBy: f.DecidedBy, CheckOutcome: q.check,
+		})
 		return err
 	})
 	return count, err
@@ -1765,7 +1895,7 @@ func toProposal(row repo.MandateProposal) Proposal {
 		Id: row.Id, AgentId: row.AgentId, RunId: deref(row.RunId), Action: row.Action, Risk: row.Risk, Title: row.Title,
 		Payload: json.RawMessage(row.Payload), ProposedPayload: json.RawMessage(row.ProposedPayload), Flags: slices.Clone(row.Flags),
 		IdempotencyKey: row.IdempotencyKey, Status: row.Status, Edited: row.Edited, DecidedBy: row.DecidedBy,
-		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339),
+		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), created: row.CreatedAt,
 		ExpiresAt: row.ExpiresAt, DeliverWithin: intervalDuration(row.DeliverWithin), DryRun: row.DryRun,
 		Kind: row.Kind, NoActionReason: deref(row.NoActionReason), AsOf: row.AsOf,
 	}

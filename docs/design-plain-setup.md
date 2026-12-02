@@ -55,7 +55,7 @@ As set out above, with these choices made while building:
 
 ## What it does not do
 
-- Setup from a file (`apply -f` with `plan`), and folding `claim_fields` into `facts_only`: the branch after the overview.
+- Setup from a file (`apply -f` with `plan`), and folding `claim_fields` into `facts_only`: after the web UI overhaul and the stand-in checker ([decisions.md](decisions.md)).
 - An overview page, a new inbox, metrics, a restore runbook: the next branch.
 - A conformance test for receivers: roadmap item 6.
 

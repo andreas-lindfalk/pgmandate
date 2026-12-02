@@ -25,7 +25,8 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-[5px] border px-2 font-mono text-[11px] font-medium uppercase tracking-[0.06em] [&_svg]:size-3",
+        // At least a line high; a long badge wraps inside its border, never out of it.
+        "inline-flex min-h-6 max-w-full items-center gap-1 rounded-[5px] border px-2 py-0.5 font-mono text-[11px] font-medium uppercase leading-tight tracking-[0.06em] [&_svg]:size-3",
         tones[tone],
         className,
       )}
@@ -101,8 +102,17 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("animate-pulse rounded-md bg-sunken", className)} aria-hidden />;
 }
 
-export function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <div className="label-mono text-accent">{children}</div>;
+/**
+ * A section's label; as an h2 where it heads a list a person moves through
+ * by heading. With an id it can take focus, for where focus goes when the
+ * row it was on is gone.
+ */
+export function SectionLabel({ children, as: Tag = "div", id }: { children: React.ReactNode; as?: "div" | "h2"; id?: string }) {
+  return (
+    <Tag id={id} tabIndex={id ? -1 : undefined} className="label-mono text-accent outline-none">
+      {children}
+    </Tag>
+  );
 }
 
 export function EmptyState({ icon, title, children }: { icon: React.ReactNode; title: string; children?: React.ReactNode }) {
@@ -156,5 +166,54 @@ export function StaleNote({ error, className }: { error: unknown; className?: st
     <p role="status" title={errorText(error)} className={cn("flex items-center gap-1.5 text-[12px] text-warning-ink", className)}>
       <CircleAlert className="size-3.5 shrink-0" aria-hidden /> Could not refresh; showing what was loaded.
     </p>
+  );
+}
+
+/**
+ * Under a list read a page at a time: how much is shown, and a button for
+ * the next page while there is one. A list never just stops: it says when
+ * it holds everything.
+ */
+export function MoreFooter({
+  shown,
+  total,
+  more,
+  loading,
+  onMore,
+  noun,
+  one,
+}: {
+  shown: number;
+  /** How many match in all, when the server counts them. */
+  total?: number;
+  more: boolean;
+  loading: boolean;
+  onMore: () => void;
+  /** What is listed, in the plural, such as "proposals". */
+  noun: string;
+  /** The same, for one, such as "proposal"; the plural when not given. */
+  one?: string;
+}) {
+  if (shown === 0) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-[12.5px] text-muted">
+      <span aria-live="polite">
+        {more
+          ? total !== undefined
+            ? `Showing ${shown} of ${total} ${noun}.`
+            : `Showing ${shown} ${noun}; there are more.`
+          : `${total ?? shown} ${(total ?? shown) === 1 && one ? one : noun}, all shown.`}
+      </span>
+      {more ? (
+        <button
+          type="button"
+          onClick={onMore}
+          disabled={loading}
+          className="min-h-10 rounded-[var(--radius-control)] border border-input-border bg-surface px-3 text-[13px] text-foreground hover:bg-sunken disabled:opacity-60"
+        >
+          {loading ? "Loading…" : "Show more"}
+        </button>
+      ) : null}
+    </div>
   );
 }

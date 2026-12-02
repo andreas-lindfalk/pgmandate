@@ -10,13 +10,15 @@ This branch shows what happened in one place, and gives an operator what a team 
 
 ## What it does
 
-**1. An overview, as the first page.** For a window (the last 7 days, the last 30, or since the tenant began):
+*The list of what needs attention described below was replaced by [design-ui-overhaul.md](design-ui-overhaul.md#what-it-does): what a person must follow up, and what went wrong grouped by kind and receiver.*
+
+**1. An overview, as the first page.** For a window (the last 7 days, the last 30, or all time):
 - **Per action and per agent:** proposed, allowed by a mandate (without a person, whatever the receiver then answered), approved by a person, rejected, waiting, expired or withdrawn, failed deliveries, and when last seen. Proposals are counted by when they were made, failed deliveries by when they ended without being done, so a delivery settled later leaves the count. Dry runs are counted apart, and records of no action are left out.
 - **Waiting now,** by the families of reasons (docs/model.md), with a link to the inbox's *Needs you*. The inbox does not filter by family yet.
 - **Needs attention:** deliveries refused, not sent or with an unknown outcome, checks of facts refused or failed, and proposals waiting because their facts were not confirmed, a claim that disagrees with a fact included; each with a sentence and a link. An unknown outcome and an approval never sent are said to be stuck, since a person must act.
 - **Budgets:** mandates in force that have used 80% or more of the month's budget.
 
-It is one call, `ProposalService.GetOverview`, worked out by the database in a few queries that count rather than return proposals. The deliveries in trouble and the checks in the window have indexes of their own (migration `0017`). "Since the start" counts every proposal the tenant has made, which grows with the tenant; the last 7 and 30 days read only their window.
+It is one call, `ProposalService.GetOverview`, worked out by the database in a few queries that count rather than return proposals. The deliveries in trouble and the checks in the window have indexes of their own (migration `0017`). "All time" counts every proposal the tenant has made, which grows with the tenant; the last 7 and 30 days read only their window.
 
 **2. An inbox that fits.** Two views in place of eleven tabs: *Needs you* (live proposals waiting for a person) and *History*, with a filter by status, dry runs and records of no action included, by agent and by action. The view and the filters are in the address, so a link from the overview opens the inbox as it means. A decision keeps the proposal open, with what came of it, instead of returning to an empty list.
 
@@ -43,7 +45,7 @@ Counts across tenants come from one function of the database's owner (`mandate.h
 
 - Charts, a dashboard product, or counters beyond the alerts above.
 - A preview of what revoking a mandate would stop: `explain` answers it today.
-- Workers per tenant, retries of the database at start, `apply -f`, the stand-in checker (the next branch).
+- Workers per tenant, retries of the database at start, `apply -f`, the stand-in checker (both after the web UI overhaul, [design-ui-overhaul.md](design-ui-overhaul.md)).
 
 ## How it is measured
 

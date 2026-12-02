@@ -235,3 +235,26 @@ func TestUnmetNamesWhatStandsInTheWay(t *testing.T) {
 		}
 	}
 }
+
+// A bare word, a field without payload. in front or text without quotes,
+// is refused with how to name a field and write a text value.
+func TestABareWordIsRefusedWithHowToNameAField(t *testing.T) {
+	for _, source := range []string{`mupp == tjoho`, `amount <= 5`, `payload.team == billing`} {
+		_, err := CompileCondition(source)
+		require.Error(t, err, source)
+		require.Contains(t, err.Error(), "undeclared reference", source)
+		require.Contains(t, err.Error(), "A field is named payload.<field> or facts.<field>, and a text value is in quotes", source)
+	}
+	_, err := CompileCondition(`payload.amount <= `)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "A field is named", "only for a bare word")
+}
+
+// An unknown function is refused without the advice on field names, which
+// would point the wrong way.
+func TestAnUnknownFunctionGetsNoAdviceOnFieldNames(t *testing.T) {
+	_, err := CompileCondition(`lower(payload.team) == "billing"`)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "undeclared reference to 'lower'")
+	require.NotContains(t, err.Error(), "A field is named")
+}

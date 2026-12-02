@@ -34,25 +34,74 @@ const countProposals = `-- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
-    AND ($3::text IS NULL OR action = $3::text)
-    AND ($4::boolean IS NULL OR dry_run = $4::boolean)
-    AND kind = coalesce($5::text, 'action')
+    AND ($3::text IS NULL OR run_id = $3::text)
+    AND ($4::text IS NULL OR action = $4::text)
+    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND ($6::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
+    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND ($9::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+    -- What one person decided.
+    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE $11::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
+    -- Proposals, unless records of no action are asked for.
+    AND kind = coalesce($12::text, 'action')
 `
 
 type CountProposalsParams struct {
-	Status  *string
-	AgentId *uuid.UUID
-	Action  *string
-	DryRun  *bool
-	Kind    *string
+	Status       *string
+	AgentId      *uuid.UUID
+	RunId        *string
+	Action       *string
+	DryRun       *bool
+	MandateId    *string
+	Since        *time.Time
+	Search       *string
+	Delivery     *string
+	DecidedBy    *uuid.UUID
+	CheckOutcome *string
+	Kind         *string
 }
 
 func (q *Queries) CountProposals(ctx context.Context, arg CountProposalsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countProposals,
 		arg.Status,
 		arg.AgentId,
+		arg.RunId,
 		arg.Action,
 		arg.DryRun,
+		arg.MandateId,
+		arg.Since,
+		arg.Search,
+		arg.Delivery,
+		arg.DecidedBy,
+		arg.CheckOutcome,
 		arg.Kind,
 	)
 	var count int64
@@ -496,23 +545,68 @@ WHERE ($1::text IS NULL OR status = $1::text)
     AND ($3::text IS NULL OR run_id = $3::text)
     AND ($4::text IS NULL OR action = $4::text)
     AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND ($6::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
+    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND ($9::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+    -- What one person decided.
+    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE $11::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
     -- Proposals, unless records of no action are asked for.
-    AND kind = coalesce($6::text, 'action')
-ORDER BY (CASE WHEN $7::boolean THEN created_at END) ASC, created_at DESC, id
-LIMIT $8
+    AND kind = coalesce($12::text, 'action')
+    AND ($13::timestamptz IS NULL
+        OR (created_at, id) < ($13::timestamptz, $14::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $15
 `
 
 type ListProposalsParams struct {
-	Status      *string
-	AgentId     *uuid.UUID
-	RunId       *string
-	Action      *string
-	DryRun      *bool
-	Kind        *string
-	OldestFirst bool
-	MaxRows     int32
+	Status       *string
+	AgentId      *uuid.UUID
+	RunId        *string
+	Action       *string
+	DryRun       *bool
+	MandateId    *string
+	Since        *time.Time
+	Search       *string
+	Delivery     *string
+	DecidedBy    *uuid.UUID
+	CheckOutcome *string
+	Kind         *string
+	AfterCreated *time.Time
+	AfterId      *uuid.UUID
+	MaxRows      int32
 }
 
+// Newest first, a page at a time: after_created and after_id are the last
+// row of the page before, so rows that arrive meanwhile do not move the
+// page. proposals_order_idx serves the order.
 func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([]MandateProposal, error) {
 	rows, err := q.db.Query(ctx, listProposals,
 		arg.Status,
@@ -520,8 +614,147 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 		arg.RunId,
 		arg.Action,
 		arg.DryRun,
+		arg.MandateId,
+		arg.Since,
+		arg.Search,
+		arg.Delivery,
+		arg.DecidedBy,
+		arg.CheckOutcome,
 		arg.Kind,
-		arg.OldestFirst,
+		arg.AfterCreated,
+		arg.AfterId,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MandateProposal
+	for rows.Next() {
+		var i MandateProposal
+		if err := rows.Scan(
+			&i.Id,
+			&i.TenantId,
+			&i.AgentId,
+			&i.RunId,
+			&i.Action,
+			&i.Risk,
+			&i.Title,
+			&i.Payload,
+			&i.ExpiresAt,
+			&i.DeliverWithin,
+			&i.Flags,
+			&i.IdempotencyKey,
+			&i.RequestHash,
+			&i.ProposedPayload,
+			&i.Rationale,
+			&i.Evidence,
+			&i.Provenance,
+			&i.DryRun,
+			&i.Status,
+			&i.Edited,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.DecisionNote,
+			&i.ExecutionBasis,
+			&i.CreatedAt,
+			&i.Kind,
+			&i.NoActionReason,
+			&i.AsOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProposalsOldestFirst = `-- name: ListProposalsOldestFirst :many
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals
+WHERE ($1::text IS NULL OR status = $1::text)
+    AND ($2::uuid IS NULL OR agent_id = $2::uuid)
+    AND ($3::text IS NULL OR run_id = $3::text)
+    AND ($4::text IS NULL OR action = $4::text)
+    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- What a mandate carried out: proposals_executed_idx, partial on
+    -- executed, serves it.
+    AND ($6::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
+    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    -- A search reads every proposal in the window it may match, so the
+    -- service holds it to one (Filter.Search).
+    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    -- By what became of the delivery (Filter.Delivery): follow_up, what a
+    -- person must act on (mandate.delivery_needs_person); not_sent, never
+    -- sent and past sending again; refused; unknown.
+    -- Read from the deliveries in trouble (deliveries_trouble_idx), not
+    -- proposal by proposal.
+    AND ($9::text IS NULL OR id IN (
+        SELECT d.proposal_id FROM mandate.deliveries d
+        WHERE d.status IN ('unknown', 'refused', 'not_sent')
+            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+    -- What one person decided.
+    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    -- By how the newest check of its facts ended (Filter.Check): refused, or
+    -- failed in another way, on a live proposal already decided, as the
+    -- overview counts them.
+    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT a.outcome FROM mandate.attestations a
+            WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
+            ORDER BY a.seq DESC LIMIT 1
+        ) c
+        WHERE CASE $11::text
+            WHEN 'refused' THEN c.outcome = 'refused'
+            ELSE c.outcome NOT IN ('attested', 'refused') END))
+    -- Proposals, unless records of no action are asked for.
+    AND kind = coalesce($12::text, 'action')
+    AND ($13::timestamptz IS NULL
+        OR (created_at, id) > ($13::timestamptz, $14::uuid))
+ORDER BY created_at, id
+LIMIT $15
+`
+
+type ListProposalsOldestFirstParams struct {
+	Status       *string
+	AgentId      *uuid.UUID
+	RunId        *string
+	Action       *string
+	DryRun       *bool
+	MandateId    *string
+	Since        *time.Time
+	Search       *string
+	Delivery     *string
+	DecidedBy    *uuid.UUID
+	CheckOutcome *string
+	Kind         *string
+	AfterCreated *time.Time
+	AfterId      *uuid.UUID
+	MaxRows      int32
+}
+
+// Oldest first, as a queue is worked, a page at a time as ListProposals.
+func (q *Queries) ListProposalsOldestFirst(ctx context.Context, arg ListProposalsOldestFirstParams) ([]MandateProposal, error) {
+	rows, err := q.db.Query(ctx, listProposalsOldestFirst,
+		arg.Status,
+		arg.AgentId,
+		arg.RunId,
+		arg.Action,
+		arg.DryRun,
+		arg.MandateId,
+		arg.Since,
+		arg.Search,
+		arg.Delivery,
+		arg.DecidedBy,
+		arg.CheckOutcome,
+		arg.Kind,
+		arg.AfterCreated,
+		arg.AfterId,
 		arg.MaxRows,
 	)
 	if err != nil {

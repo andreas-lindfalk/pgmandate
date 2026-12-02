@@ -71,7 +71,7 @@ func TestAFieldsLinkShowsWhereItGoes(t *testing.T) {
 // Defining an action replaces its fields, so every save sends them, and the
 // form opens with the fields the action has.
 func TestTheActionFormKeepsItsFields(t *testing.T) {
-	agents := source(t, "src/pages/AgentsPage.tsx")
+	agents := source(t, "src/pages/ActionsPage.tsx")
 	require.Contains(t, agents, "setFields((existing?.fields ?? []).map((f) => ({ path: f.path, label: f.label, link: f.link })));")
 	require.Contains(t, agents, "fields: fields.map((f) => ({ path: f.path.trim(), label: f.label.trim(), link: f.link.trim() })),")
 	require.Contains(t, agents, "<FieldsEditor fields={fields} onChange={setFields} />")

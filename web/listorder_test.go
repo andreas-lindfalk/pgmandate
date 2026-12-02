@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The note under a cut-off inbox list says which end it shows, so it must
+// The footer under the inbox list says which end it shows, so it must
 // follow the order the list was fetched in. The dry-run tab waits like the
 // pending tab and is fetched oldest first under another tab key: a note that
 // goes by the tab key would call it newest first.
@@ -25,7 +25,7 @@ func TestInboxCutOffNoteFollowsFetchOrder(t *testing.T) {
 		order = "oldestFirst" // shorthand property
 	}
 
-	notes := regexp.MustCompile(`\{([^{}?]+)\?\s*"oldest"\s*:\s*"newest"\s*\}`).FindAllStringSubmatch(src, -1)
+	notes := regexp.MustCompile(`\{([^{}?]+)\?\s*"proposals, oldest first"\s*:\s*"proposals, newest first"\s*\}`).FindAllStringSubmatch(src, -1)
 	require.Len(t, notes, 1, "InboxPage.tsx: expected one oldest/newest note")
 	require.Equal(t, order, strings.TrimSpace(notes[0][1]),
 		"InboxPage.tsx: the cut-off note decides oldest/newest differently from the query's oldestFirst")
@@ -38,5 +38,5 @@ func TestInboxCutOffNoteFollowsFetchOrder(t *testing.T) {
 		require.Len(t, def, 2, "InboxPage.tsx: oldestFirst is not defined")
 		order = strings.TrimSpace(def[1])
 	}
-	require.Equal(t, `current.status === "pending"`, order)
+	require.Equal(t, `current.status === "pending" || view === "followup"`, order)
 }

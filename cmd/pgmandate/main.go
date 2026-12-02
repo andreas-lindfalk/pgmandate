@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -66,6 +67,7 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
   pgmandate serve                    migrate when the owner connection is given, then serve the UI, the API
                                      and the agent contract over MCP (/mcp) and HTTP on $MANDATE_HTTP_ADDR
   pgmandate demo                     the demo (needs a running Postgres)
+  pgmandate demo -large [-proposals N] [-yes]  seed a tenant with 5000 proposals to try the web UI on (a local database)
   pgmandate version                  the release this binary was built from
   pgmandate receiver -tenant ID -audience A1,A2 [-keys K1,K2 | -keys-url URL] [-addr 127.0.0.1:8586] [-brief]
                                      a local receiver that prints the deliveries it accepts; it trusts the
@@ -382,6 +384,29 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 	case "serve":
 		return serve(ctx, cfg)
 	case "demo":
+		// The flags and the guards first: nothing is migrated or written for
+		// a run that is refused.
+		fs := flag.NewFlagSet("demo", flag.ContinueOnError)
+		fs.SetOutput(out)
+		large := fs.Bool("large", false, "seed one tenant with a tenant's volume, to try the web UI on, instead of playing the demo")
+		total := fs.Int("proposals", 5000, "with -large: how many proposals to make")
+		yes := fs.Bool("yes", false, "with -large: seed a database that is not on this machine")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if given["proposals"] && !*large {
+			return errors.New("-proposals is for -large: the demo plays a fixed story")
+		}
+		if *large && (*total < 100 || *total > 100_000) {
+			return errors.New("-proposals must be from 100 to 100000")
+		}
+		// It defines actions with receivers on this machine, as only a
+		// local database should hold.
+		if *large && !*yes && !localDatabase(cfg.ownerUrl) {
+			return errors.New("demo -large seeds a demo tenant with receivers on this machine: run it against a local database, or pass -yes")
+		}
 		quietLogs(cfg.logJson)
 		if err := migrate(ctx, cfg); err != nil {
 			return err
@@ -393,6 +418,9 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 		signer, _, err := signingKeys(cfg)
 		if err != nil {
 			return err
+		}
+		if *large {
+			return DemoLarge(ctx, appUrl, signer, out, *total)
 		}
 		return Demo(ctx, appUrl, cfg.receiverAddr, signer, out)
 	case "receiver":
@@ -590,6 +618,21 @@ func (h errorReporting) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h errorReporting) WithGroup(name string) slog.Handler {
 	return errorReporting{h.Handler.WithGroup(name)}
+}
+
+// localDatabase says whether a connection string names a database on this
+// machine: a loopback host, or a Unix socket.
+func localDatabase(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if host == "" || strings.HasPrefix(host, "/") || host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // quietLogs keeps the demo's output its story: the server and the queue it

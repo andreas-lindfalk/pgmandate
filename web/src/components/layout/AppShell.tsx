@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronsUpDown, FileCheck, Gauge, Inbox, LogOut, Menu, ScrollText, ShieldAlert, ShieldCheck, ShieldQuestion, Users, X } from "lucide-react";
+import { Bot, ChevronsUpDown, FileCheck, Gauge, Inbox, LogOut, Menu, ScrollText, ShieldAlert, ShieldCheck, ShieldQuestion, Users, Webhook, X } from "lucide-react";
 import * as React from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { api } from "@/lib/api";
@@ -105,7 +105,7 @@ function TenantSwitcher({ onSelect }: { onSelect?: () => void }) {
                   close();
                   // The open page belongs to the old tenant: a proposal id
                   // there is not found in the new one, and filters carry over.
-                  if (changed) navigate("/inbox");
+                  if (changed) navigate("/overview");
                   onSelect?.();
                 }}
                 className="flex w-full items-center justify-between px-3 py-2 text-left text-[14px] text-cream/80 hover:bg-cream/5 hover:text-cream"
@@ -170,7 +170,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       <nav className="mt-6 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" aria-label="Main">
         <NavItem to="/overview" icon={<Gauge />} label="Overview" onNavigate={onNavigate} />
         <NavItem to="/inbox" icon={<Inbox />} label="Inbox" count={pending.data ? Number(pending.data.total) : undefined} onNavigate={onNavigate} />
-        <NavItem to="/agents" icon={<Bot />} label="Agents & actions" onNavigate={onNavigate} />
+        <NavItem to="/agents" icon={<Bot />} label="Agents" onNavigate={onNavigate} />
+        <NavItem to="/actions" icon={<Webhook />} label="Actions" onNavigate={onNavigate} />
         <NavItem to="/mandates" icon={<ScrollText />} label="Mandates" onNavigate={onNavigate} />
         <NavItem to="/people" icon={<Users />} label="People" onNavigate={onNavigate} />
         <NavItem to="/evidence" icon={<FileCheck />} label="Evidence" onNavigate={onNavigate} />

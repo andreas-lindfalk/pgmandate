@@ -2,10 +2,17 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"connectrpc.com/connect"
 
 	"github.com/google/uuid"
 
@@ -182,7 +189,11 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 }
 
 func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.ListProposalsRequest) (*mandatev1.ListProposalsResponse, error) {
-	filter := proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(), Limit: int(req.GetLimit()), Action: req.GetAction()}
+	filter := proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(),
+		Limit: int(req.GetLimit()), Action: req.GetAction(), Search: req.GetSearch(), Delivery: req.GetDelivery()}
+	if utf8.RuneCountInString(filter.Search) > maxSearch {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a search is at most %d characters", maxSearch))
+	}
 	if req.GetAgentId() != "" {
 		id, err := parseId(req.GetAgentId(), "agent id")
 		if err != nil {
@@ -190,11 +201,35 @@ func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.List
 		}
 		filter.AgentId = &id
 	}
-	list, err := h.kernel.Proposals.List(ctx, filter)
-	if err != nil {
-		return nil, fault.ToConnect(err)
+	filter.Check = req.GetCheck()
+	if req.GetDecidedBy() != "" {
+		id, err := parseId(req.GetDecidedBy(), "decided by")
+		if err != nil {
+			return nil, err
+		}
+		filter.DecidedBy = &id
 	}
-	total, err := h.kernel.Proposals.CountBy(ctx, filter)
+	if req.GetMandateId() != "" {
+		id, err := parseId(req.GetMandateId(), "mandate id")
+		if err != nil {
+			return nil, err
+		}
+		filter.MandateId = &id
+	}
+	if req.GetSince() != nil {
+		filter.Since = new(req.GetSince().AsTime())
+	}
+	if req.GetPageToken() != "" {
+		after, err := parsePageToken(req.GetPageToken())
+		if err != nil {
+			return nil, err
+		}
+		filter.After = &after
+	}
+	if req.GetFamily() != "" {
+		return h.listByFamily(ctx, filter, req.GetFamily())
+	}
+	list, more, err := h.kernel.Proposals.Page(ctx, filter)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
@@ -202,7 +237,121 @@ func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.List
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.ListProposalsResponse{Proposals: out, Total: total}, nil
+	resp := &mandatev1.ListProposalsResponse{Proposals: out}
+	// Counted on the first page only: a list that refetches its pages
+	// would count again for each, and a count reads every match.
+	if filter.After == nil && !req.GetNoTotal() {
+		if resp.Total, err = h.kernel.Proposals.CountBy(ctx, filter); err != nil {
+			return nil, fault.ToConnect(err)
+		}
+	}
+	if more {
+		resp.NextPageToken = pageToken(proposals.CursorOf(list[len(list)-1]))
+	}
+	return resp, nil
+}
+
+// listByFamily lists the proposals waiting for reasons of one family. Why a
+// proposal waits is worked out live, not stored, so it is worked out for at
+// most 500 waiting, read in the order asked for (the 500 that have waited
+// longest, for a queue worked oldest first), and the page is cut from those
+// in memory.
+func (h *proposalHandler) listByFamily(ctx context.Context, filter proposals.Filter, family string) (*mandatev1.ListProposalsResponse, error) {
+	if !slices.Contains(proposals.Families, family) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a family is one of %s", strings.Join(proposals.Families, ", ")))
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > proposals.MaxListLimit {
+		limit = proposals.MaxListLimit
+	}
+	oldestFirst, after := filter.OldestFirst, filter.After
+	filter.Status, filter.After, filter.Limit = proposals.StatusPending, nil, proposals.MaxListLimit
+	waiting, err := h.kernel.Proposals.List(ctx, filter)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	reasons, err := h.kernel.WaitReasons(ctx, waiting)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	var kept []proposals.Proposal
+	for _, p := range waiting {
+		if r := reasons[p.Id]; r != "" && proposals.ReasonFor(r, p.ShownRisk()).Family == family {
+			kept = append(kept, p)
+		}
+	}
+	// The page goes on after the cursor's place in the order, whether or not
+	// its proposal still waits for this family.
+	start := 0
+	if after != nil {
+		start = len(kept)
+		for i, p := range kept {
+			if beyond(proposals.CursorOf(p), *after, oldestFirst) {
+				start = i
+				break
+			}
+		}
+	}
+	page := kept[start:]
+	more := len(page) > limit
+	if more {
+		page = page[:limit]
+	}
+	out, err := h.enrich(ctx, page)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	resp := &mandatev1.ListProposalsResponse{Proposals: out}
+	if after == nil {
+		resp.Total = int64(len(kept))
+	}
+	if more {
+		resp.NextPageToken = pageToken(proposals.CursorOf(page[len(page)-1]))
+	}
+	return resp, nil
+}
+
+// beyond says whether c comes after the cursor in the order a list is read:
+// later for oldest first, earlier for newest first, by time and then id.
+func beyond(c, cursor proposals.Cursor, oldestFirst bool) bool {
+	order := c.CreatedAt.Compare(cursor.CreatedAt)
+	if order == 0 {
+		order = strings.Compare(c.Id.String(), cursor.Id.String())
+	}
+	if oldestFirst {
+		return order > 0
+	}
+	return order < 0
+}
+
+// maxSearch is the longest search text ListProposals takes.
+const maxSearch = 200
+
+// pageToken is where a page of proposals ended, as a token the next request
+// hands back. It is opaque to the caller.
+func pageToken(c proposals.Cursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(c.CreatedAt.UTC().Format(time.RFC3339Nano) + " " + c.Id.String()))
+}
+
+func parsePageToken(token string) (proposals.Cursor, error) {
+	invalid := connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page token: pass next_page_token as it came"))
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return proposals.Cursor{}, invalid
+	}
+	at, id, ok := strings.Cut(string(raw), " ")
+	if !ok {
+		return proposals.Cursor{}, invalid
+	}
+	created, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return proposals.Cursor{}, invalid
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return proposals.Cursor{}, invalid
+	}
+	return proposals.Cursor{CreatedAt: created, Id: parsed}, nil
 }
 
 func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetProposalRequest) (*mandatev1.GetProposalResponse, error) {
@@ -425,7 +574,14 @@ func (h *proposalHandler) GetOverview(ctx context.Context, req *mandatev1.GetOve
 	}
 	for _, a := range o.Attention {
 		resp.Attention = append(resp.Attention, &mandatev1.Attention{
-			ProposalId: a.ProposalId.String(), Agent: a.Agent, Action: a.Action, Title: a.Title, Kind: a.Kind, Text: a.Text, Stuck: a.Stuck, At: ts(a.At),
+			ProposalId: a.ProposalId.String(), Agent: a.Agent, Action: a.Action, Title: a.Title, Kind: a.Kind, Text: a.Text, At: ts(a.At),
+			NextStep: a.NextStep, Until: ts(a.Until), Host: a.Host,
+		})
+	}
+	for _, g := range o.Groups {
+		resp.AttentionGroups = append(resp.AttentionGroups, &mandatev1.AttentionGroup{
+			Kind: g.Kind, NextStep: g.NextStep, Action: g.Action, Host: g.Host, Count: g.Count, Ready: g.Ready, Oldest: ts(g.Oldest), Newest: ts(g.Newest),
+			Detail: g.Detail,
 		})
 	}
 	for _, b := range o.Budgets {

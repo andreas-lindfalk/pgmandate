@@ -73,11 +73,11 @@ func TestTenantSwitcherLeavesTheOldTenantsPage(t *testing.T) {
 	require.Contains(t, switcher, "const navigate = useNavigate();")
 	require.Regexp(t, `const changed = tenant\.tenantId !== session\.tenant\?\.tenantId;\s*session\.selectTenant\(tenant\.tenantId\);`, switcher,
 		"whether the tenant changes is read before selectTenant replaces it")
-	require.Regexp(t, `session\.selectTenant\(tenant\.tenantId\);\s*close\(\);\s*(//[^\n]*\n\s*)*if \(changed\) navigate\("/inbox"\);`, switcher,
-		"a new tenant sends the user to the inbox")
+	require.Regexp(t, `session\.selectTenant\(tenant\.tenantId\);\s*close\(\);\s*(//[^\n]*\n\s*)*if \(changed\) navigate\("/overview"\);`, switcher,
+		"a new tenant opens on its overview")
 
 	picker, err := os.ReadFile("src/pages/LoginPage.tsx")
 	require.NoError(t, err)
-	require.Regexp(t, `session\.selectTenant\(tenant\.tenantId\);\s*navigate\("/inbox"\);`, string(picker),
+	require.Regexp(t, `session\.selectTenant\(tenant\.tenantId\);\s*navigate\("/overview"\);`, string(picker),
 		"the switcher goes where the tenant picker goes")
 }

@@ -1,11 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Bot, Check, CircleCheck, CircleDashed, Inbox, RotateCw, ShieldAlert, X } from "lucide-react";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Bot, Check, CircleCheck, CircleDashed, Inbox, RotateCw, Search, ShieldAlert, X } from "lucide-react";
 import * as React from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/AppShell";
+import { DeliveryBadge, RiskBadge, StatusBadge } from "@/components/ui/badges";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, EmptyState, ErrorState, Field, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
+import { CopyButton } from "@/components/ui/copy-button";
+import { Badge, Card, EmptyState, ErrorState, Field, Input, MoreFooter, Skeleton, StaleNote, Textarea } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
 import type { Event } from "@/gen/mandate/v1/evidence_pb";
 import type { Delivery, Facts, Proposal, ShownField } from "@/gen/mandate/v1/proposals_pb";
@@ -15,6 +18,7 @@ import {
   actorLabel,
   eventText,
   flagLabel,
+  durationLabel,
   formatDateTime,
   formatRelative,
   hostOf,
@@ -24,7 +28,6 @@ import {
   reasonLabel,
   reasons,
   riskLabel,
-  riskTone,
   shortId,
   statusLabel,
   countOf,
@@ -32,18 +35,46 @@ import {
   toDate,
   verdictLabel,
 } from "@/lib/format";
-import { sameJson } from "@/lib/json";
+import { compactJson, rawValueAt, sameJson } from "@/lib/json";
+import { agentLabels } from "@/lib/names";
+import { whatRuns } from "@/lib/proposals";
 import { useSession } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { cn, singleClick } from "@/lib/utils";
 
 // Two views: what needs a person, and the history, filtered by what became
 // of each. Waiting dry runs are in the history: nobody decides them, so
 // they stay out of the queue a person works and out of its count. Records
 // that an agent proposed nothing are kept apart from proposals.
 const needsYou = { key: "pending", label: "Needs you", status: "pending", dryRun: false } as const;
+/** Deliveries a person must settle or send again for them to end: a queue too, worked oldest first. */
+const followUp = { key: "follow_up", label: "Follow up", status: "" } as const;
+/** The inbox's views, in the order of its tabs. */
+const views = [
+  { key: "needs", label: "Needs you" },
+  { key: "followup", label: "Follow up" },
+  { key: "history", label: "History" },
+] as const;
+type View = (typeof views)[number]["key"];
+/** What a delivery filter in History is called, when a link sets one. */
+const deliveryFilterLabel: Record<string, string> = {
+  refused: "refused by the receiver",
+  not_sent: "never delivered, too late to send again",
+  unknown: "outcome unknown",
+};
+/** What a change of view clears: History's own filters, which mean nothing in the queues. */
+const viewReset = { status: "", q: "", window: "", delivery: "", decided: "", check: "", mandate: "", family: "", since: "" };
+/** What a family of reasons is called, as the overview names it. */
+const familyLabel: Record<string, string> = {
+  person_decides: "a person always decides",
+  attention: "changed, failed or flagged",
+  facts: "facts not confirmed",
+  no_mandate: "no mandate allows it",
+  budget_spent: "budget spent",
+};
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const history: readonly { key: string; label: string; status: string; dryRun?: boolean; noActions?: boolean }[] = [
   { key: "all", label: "Every proposal", status: "" },
-  { key: "executed", label: "Allowed by mandate", status: "executed" },
+  { key: "executed", label: "Allowed by a mandate", status: "executed" },
   { key: "approved", label: "Approved", status: "approved" },
   { key: "rejected", label: "Rejected", status: "rejected" },
   { key: "withdrawn", label: "Withdrawn", status: "withdrawn" },
@@ -55,36 +86,22 @@ const history: readonly { key: string; label: string; status: string; dryRun?: b
   { key: "no_action_judged", label: "No action judged", status: "dismissed", noActions: true },
 ];
 
+/** The time now, read again every `every` milliseconds. */
+function useNow(every: number) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
 /** A record that the agent looked at a case and proposed nothing. */
 const isNoAction = (p: Proposal) => p.kind === "no_action";
 
 /** What became of a record of no action: the person's verdict, or set aside without one, which nobody can label any more. */
 const noActionState = (p: Proposal) =>
   p.status === "pending" ? "Waiting" : p.verdict ? (noActionVerdictLabel[p.verdict.verdict] ?? p.verdict.verdict) : "Set aside";
-
-/** No badge for no risk: a record of no action that names none has no action to assess. */
-function RiskBadge({ risk }: { risk: string }) {
-  if (!risk) return null;
-  return <Badge tone={riskTone[risk] ?? "neutral"}>{riskLabel[risk] ?? risk} risk</Badge>;
-}
-
-function DeliveryBadge({ delivery }: { delivery?: Delivery }) {
-  if (!delivery) return null;
-  switch (delivery.status) {
-    case "pending":
-      return <Badge tone="neutral">delivering</Badge>;
-    case "refused":
-      return <Badge tone="danger">refused</Badge>;
-    case "not_sent":
-      return <Badge tone="danger">not delivered</Badge>;
-    case "unknown":
-      return <Badge tone="warning">outcome unknown</Badge>;
-    case "settled_not_done":
-      return <Badge tone="danger">not carried out</Badge>;
-    default:
-      return null;
-  }
-}
 
 /** The order of setting a tenant up, shown to an owner until the first two steps are done. */
 function SetupCard() {
@@ -97,7 +114,7 @@ function SetupCard() {
   const hasMandate = mandates.data.mandates.length > 0;
   if (hasAction && hasAgent) return null;
   const steps = [
-    { done: hasAction, to: "/agents", title: "Define an action", text: "What an agent may ask for, such as tickets.create, and where a decision is sent." },
+    { done: hasAction, to: "/actions", title: "Define an action", text: "What an agent may ask for, such as tickets.create, and where a decision is sent." },
     { done: hasAgent, to: "/agents", title: "Register an agent and connect it", text: "It gets a token; paste the ready-made line into Claude Code or any MCP client." },
     { done: hasMandate, to: "/mandates", title: "Grant a mandate (optional)", text: "Until you do, every proposal waits here for a person." },
   ];
@@ -110,7 +127,7 @@ function SetupCard() {
           <li key={step.title} className="flex gap-3">
             {step.done ? <CircleCheck className="mt-0.5 size-5 shrink-0 text-success" aria-label="Done" /> : <CircleDashed className="mt-0.5 size-5 shrink-0 text-muted" aria-label="To do" />}
             <div>
-              <Link to={step.to} className="font-medium underline-offset-4 hover:underline">
+              <Link to={step.to} className="font-medium underline decoration-border-strong underline-offset-4 hover:decoration-current">
                 {i + 1}. {step.title}
               </Link>
               <p className="text-[13.5px] text-muted">{step.text}</p>
@@ -122,41 +139,101 @@ function SetupCard() {
   );
 }
 
-function Row({ proposal, description, selected, onSelect }: { proposal: Proposal; description?: string; selected: boolean; onSelect: () => void }) {
+/**
+ * What a person does next for a delivery to end, in a line; nothing when
+ * nothing is left to do (lib/format.ts says what became of it).
+ */
+function nextStep(delivery?: Delivery): { text: string; now: boolean } | null {
+  if (!delivery) return null;
+  const host = hostOf(delivery.url);
+  if (delivery.status === "unknown") {
+    const from = toDate(delivery.settleAfter);
+    return from && from > new Date()
+      ? { text: `Settle from ${formatDateTime(delivery.settleAfter)} (${formatRelative(delivery.settleAfter)}): nothing to do until then`, now: false }
+      : { text: `Ready to settle: check whether ${host} did it`, now: true };
+  }
+  if (delivery.status === "not_sent") {
+    const until = toDate(delivery.sendAgainBefore);
+    if (until && until > new Date()) return { text: `Send it again before ${formatDateTime(delivery.sendAgainBefore)}`, now: true };
+  }
+  return null;
+}
+
+function Row({
+  proposal,
+  agentLabel,
+  decider,
+  agentRevoked,
+  showWaiting,
+  selected,
+  onSelect,
+}: {
+  proposal: Proposal;
+  agentLabel: string;
+  /** Who decided it, for a proposal a person decided. */
+  decider?: string;
+  /** Whether its agent has been revoked since. */
+  agentRevoked?: boolean;
+  /** Whether a waiting proposal says so: in History, where it sits among decided ones. */
+  showWaiting?: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const runs = whatRuns(proposal);
+  const step = nextStep(proposal.delivery);
   return (
     <li>
       <button
         type="button"
         onClick={onSelect}
         aria-current={selected || undefined}
-        className={cn("flex w-full flex-col gap-1.5 border-t border-border px-5 py-4 text-left transition-colors hover:bg-row-hover", selected && "bg-selected")}
+        className={cn("flex w-full flex-col gap-1 border-t border-border px-4 py-3 text-left transition-colors hover:bg-row-hover", selected && "bg-selected")}
       >
-        <span className="flex flex-wrap items-center gap-2">
+        {/* The time keeps its place at the top right, however the badges wrap. */}
+        <span className="flex items-start gap-2">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {isNoAction(proposal) ? <Badge tone="accent">no action</Badge> : <span className="font-mono text-[12px] text-accent">{proposal.action}</span>}
           <RiskBadge risk={proposal.risk} />
           {proposal.dryRun && !isNoAction(proposal) ? <Badge tone="accent">dry run</Badge> : null}
           {isNoAction(proposal) && proposal.status !== "pending" ? <Badge tone="neutral">{noActionState(proposal)}</Badge> : null}
+          {!isNoAction(proposal) && (proposal.status !== "pending" || showWaiting) ? (
+            <StatusBadge status={proposal.status}>{decider ? ` by ${decider}` : ""}</StatusBadge>
+          ) : null}
           {proposal.flags.length ? (
             <Badge tone="danger">
-              <ShieldAlert /> flagged
+              <ShieldAlert /> {flagLabel[proposal.flags[0]] ?? "flagged"}
             </Badge>
           ) : null}
           <DeliveryBadge delivery={proposal.delivery} />
-          <span className="ml-auto text-[12px] text-muted">{formatRelative(proposal.createdAt)}</span>
+          {agentRevoked ? <Badge tone="danger">agent revoked</Badge> : null}
         </span>
-        {/* What the action does leads; the agent's own words follow, marked as theirs. */}
-        <span className="block font-medium">
-          {isNoAction(proposal) ? `Proposed nothing: ${(noActionReasonLabel[proposal.noActionReason] ?? proposal.noActionReason).toLowerCase()}` : description || proposal.action}
+          <span className="shrink-0 whitespace-nowrap pt-0.5 text-[12px] text-muted">{formatRelative(proposal.createdAt)}</span>
         </span>
-        <span className="block text-[13px]">
-          <span className="text-muted">Agent's summary: </span>
-          {proposal.title}
-        </span>
-        <span className="block text-[12.5px] text-muted">
+        {/* What would run leads; the agent's own words follow, marked as theirs. */}
+        {isNoAction(proposal) ? (
+          <span className="block text-[14px] font-medium">
+            Proposed nothing: {(noActionReasonLabel[proposal.noActionReason] ?? proposal.noActionReason).toLowerCase()}
+          </span>
+        ) : "raw" in runs ? (
+          <span className="block break-words font-mono text-[12.5px]">{runs.raw}</span>
+        ) : (
+          // Each label muted and each value plain: a value never reads as a label.
+          <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-[14px]">
+            {runs.parts.map((part, i) => (
+              <span key={i} className="min-w-0 break-words">
+                <span className="text-[12.5px] text-muted">{part.label}</span> <span className="font-medium">{part.value}</span>
+              </span>
+            ))}
+          </span>
+        )}
+        <span className="block truncate text-[12.5px] text-muted">
           <Bot className="mr-1 inline size-3.5" aria-hidden />
-          {proposal.agentName || shortId(proposal.agentId)}
-          {proposal.status === "pending" && proposal.skipReason ? ` · ${proposal.skipText || proposal.skipReason}` : ""}
+          {agentLabel}: <span className="italic">“{proposal.title}”</span>
         </span>
+        {proposal.status === "pending" && proposal.skipReason ? (
+          <span className="block text-[12.5px] text-warning-ink">{proposal.skipText || proposal.skipReason}</span>
+        ) : null}
+        {step ? <span className={cn("block text-[12.5px]", step.now ? "text-danger-ink" : "text-muted")}>{step.text}</span> : null}
       </button>
     </li>
   );
@@ -180,8 +257,8 @@ function History({ events }: { events: Event[] }) {
               </span>
             </p>
             <details className="mt-0.5">
-              <summary className="cursor-pointer text-[12px] text-muted">Details</summary>
-              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[12px] text-muted">{prettyJson(event.payloadJson)}</pre>
+              <summary className="flex min-h-10 cursor-pointer items-center text-[12px] text-muted">Details</summary>
+              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[12px] text-muted">{prettyJson(event.payloadJson)}</pre>
             </details>
           </div>
         </li>
@@ -190,7 +267,25 @@ function History({ events }: { events: Event[] }) {
   );
 }
 
-function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string; delivery: Delivery; onChanged: () => void }) {
+function DeliveryCard({
+  proposalId,
+  delivery,
+  onChanged,
+  onResolved,
+  settledBy,
+}: {
+  proposalId: string;
+  delivery: Delivery;
+  onChanged: () => void;
+  /** After it is settled or sent again: the next to follow up opens. */
+  onResolved?: () => void;
+  /** Who settled it, by name. */
+  settledBy?: string;
+}) {
+  // Settling is final and goes in the record, and sending again reaches the
+  // receiver: each is asked once more.
+  const [settling, setSettling] = React.useState<boolean | null>(null);
+  const [sendingAgain, setSendingAgain] = React.useState(false);
   // The clock moves on while the card is open: sending again ends, and
   // settling opens, at a moment the card must notice.
   const [now, setNow] = React.useState(() => new Date());
@@ -201,8 +296,10 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
   const sendAgain = useMutation({
     mutationFn: () => api.proposals.redeliverProposal({ id: proposalId }),
     onSuccess: () => {
+      setSendingAgain(false);
       toast.success("Sent again");
       onChanged();
+      onResolved?.();
     },
     onError: (error) => toast.error("Could not send it again", { description: errorText(error) }),
   });
@@ -210,14 +307,16 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
     mutationFn: (done: boolean) => api.proposals.settleDelivery({ id: proposalId, done }),
     onSuccess: () => {
       toast.success("Settled");
+      setSettling(null);
       onChanged();
+      onResolved?.();
     },
     onError: (error) => toast.error("Could not settle it", { description: errorText(error) }),
   });
   const host = hostOf(delivery.url);
   const attempts = `${delivery.attempts} ${delivery.attempts === 1 ? "attempt" : "attempts"}`;
   const answer = delivery.resultJson ? (
-    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[12px]" aria-label="What the receiving system answered">
+    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[12px]" aria-label="What the receiving system answered">
       {prettyJson(delivery.resultJson)}
     </pre>
   ) : null;
@@ -241,8 +340,8 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
       );
     case "refused":
       return (
-        <Card className="border-danger/30 bg-danger-soft p-4 text-[13.5px] text-danger-ink">
-          <p className="font-medium">Decided, but refused by the receiving system.</p>
+        <Card className="border-warning/30 bg-warning-soft p-4 text-[13.5px] text-warning-ink">
+          <p className="font-medium">Decided, but refused by the receiver.</p>
           <p className="mt-1">{host} refused it and did nothing. The refusal is final: it is not sent again. If it is still needed, it must be proposed again.</p>
           {answer ? (
             <>
@@ -257,18 +356,38 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
       const canSendAgain = !!deadline && deadline > now;
       return (
         <Card className="border-danger/30 bg-danger-soft p-4 text-[13.5px] text-danger-ink">
-          <p className="font-medium">Decided, but it never reached the receiving system.</p>
+          <p className="font-medium">{canSendAgain ? "Decided, but it never reached the receiving system." : "Not carried out, and final."}</p>
           <p className="mt-1">
             None of the {attempts} reached {host}
             {delivery.lastError ? `: ${delivery.lastError}` : ""}. Nothing was done there.{" "}
             {canSendAgain
-              ? `It may be sent again until ${formatDateTime(delivery.sendAgainBefore)}.`
-              : "It is too late to send it again; if it is still needed, it must be proposed again."}
+              ? `Send it again once ${host} is back, before ${formatDateTime(delivery.sendAgainBefore)}.`
+              : "Its deadline has passed, so it is not sent again. If it is still needed, the agent proposes it again; it has been told it may."}
           </p>
           {canSendAgain ? (
-            <Button variant="secondary" size="sm" className="mt-3" onClick={() => sendAgain.mutate()} loading={sendAgain.isPending}>
-              <RotateCw /> Send again
-            </Button>
+            <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-foreground">
+              <li>Make sure {host} is reachable again, or fix the action&rsquo;s address under Actions.</li>
+              <li>Send it again, before {formatDateTime(delivery.sendAgainBefore)} ({formatRelative(delivery.sendAgainBefore)}):</li>
+            </ol>
+          ) : null}
+          {canSendAgain ? (
+            sendingAgain ? (
+              <div className="mt-3 flex flex-col gap-2 rounded-[var(--radius-control)] border border-danger/30 bg-surface p-3 text-foreground">
+                <p>Send it to {host} again? It is the same decision, signed for the same delivery id.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" size="sm" onClick={singleClick(() => sendAgain.mutate())} loading={sendAgain.isPending}>
+                    <RotateCw /> Send it again
+                  </Button>
+                  <Button variant="ghost" size="sm" autoFocus onClick={() => setSendingAgain(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => setSendingAgain(true)}>
+                <RotateCw /> Send again
+              </Button>
+            )
           ) : null}
         </Card>
       );
@@ -278,30 +397,68 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
       const canSettle = !!from && from <= now;
       return (
         <Card className="border-warning/30 bg-warning-soft p-4 text-[13.5px] text-warning-ink">
-          <p className="font-medium">Unknown whether it was carried out.</p>
-          <p className="mt-1">
-            {host} may or may not have acted on it after {attempts}
-            {delivery.lastError ? ` (${delivery.lastError})` : ""}. It is never sent again, since doing it twice could be worse than not at all. Check in{" "}
-            {host} whether it happened, and settle it here.
-          </p>
-          {answer ? (
-            <>
-              <p className="mt-2">What it said:</p>
-              {answer}
-            </>
-          ) : null}
-          {canSettle ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => settle.mutate(true)} loading={settle.isPending && settle.variables === true} disabled={settle.isPending}>
-                <Check /> It was carried out
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => settle.mutate(false)} loading={settle.isPending && settle.variables === false} disabled={settle.isPending}>
-                <X /> It was not
-              </Button>
-            </div>
-          ) : (
-            <p className="mt-2">It can be settled from {formatDateTime(delivery.settleAfter)}, once the receiving system can no longer carry it out.</p>
+          <p className="font-medium">Outcome unknown: {host} took it, and did not say whether it carried it out.</p>
+          {canSettle ? null : (
+            <p className="mt-2 font-medium text-foreground">
+              Nothing to do yet. Until {formatDateTime(delivery.settleAfter)} ({formatRelative(delivery.settleAfter)}) {host} may still carry it out, so
+              nobody can say yet what happened. Then:
+            </p>
           )}
+          <ol className="mt-2 flex list-decimal flex-col gap-2 pl-5 text-foreground">
+            <li>
+              Look it up in {host} by its delivery id:
+              <span className="ml-2 inline-flex flex-wrap items-center gap-2">
+                <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{delivery.id}</code>
+                <CopyButton text={delivery.id} label="Copy the delivery id" />
+              </span>
+            </li>
+            <li>
+              Say what you found{canSettle ? ":" : `, here, from ${formatDateTime(delivery.settleAfter)}:`}
+              {settling === null ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setSettling(true)} disabled={!canSettle} aria-describedby={canSettle ? undefined : "settle-when"}>
+                    <Check /> It was carried out
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setSettling(false)} disabled={!canSettle} aria-describedby={canSettle ? undefined : "settle-when"}>
+                    <X /> It was not carried out
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-2 flex flex-col gap-2 rounded-[var(--radius-control)] border border-warning/40 bg-surface p-3">
+                  <p>
+                    Settle it as {settling ? "carried out" : "not carried out"} at {host}? It is final, and goes in the record with your name.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="primary" size="sm" onClick={singleClick(() => settle.mutate(settling))} loading={settle.isPending}>
+                      Settle as {settling ? "carried out" : "not carried out"}
+                    </Button>
+                    <Button variant="ghost" size="sm" autoFocus onClick={() => setSettling(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {canSettle ? null : (
+                <p id="settle-when" className="mt-1 text-[12px] text-muted">
+                  The buttons open at {formatDateTime(delivery.settleAfter)}.
+                </p>
+              )}
+            </li>
+          </ol>
+          <details className="mt-3 text-[12.5px]">
+            <summary className="flex min-h-10 cursor-pointer items-center">Why it is never sent again, and what {host} said</summary>
+            <p className="mt-1">
+              It was tried {attempts}
+              {delivery.lastError ? ` (${delivery.lastError})` : ""}. Sending it again could do it twice, which can be worse than not at all, so a person
+              settles it instead.
+            </p>
+            {answer ? (
+              <>
+                <p className="mt-2">What it said:</p>
+                {answer}
+              </>
+            ) : null}
+          </details>
         </Card>
       );
     }
@@ -310,7 +467,8 @@ function DeliveryCard({ proposalId, delivery, onChanged }: { proposalId: string;
       return (
         <Card className="bg-sunken p-4 text-[13.5px]">
           <p>
-            {delivery.status === "settled_done" ? "Carried out" : "Not carried out"}, as a person settled it after the outcome at {host} was unknown.
+            {delivery.status === "settled_done" ? "Carried out" : "Not carried out"}, as {settledBy || "a person"} settled it after the outcome at{" "}
+            {host} was unknown.
           </p>
           {answer ? <div className="text-muted">{answer}</div> : null}
         </Card>
@@ -341,9 +499,10 @@ function schemaCheck(proposal: Proposal, hasSchema: boolean | undefined): { ok: 
  * hasSchema is undefined while the action is not known yet, and the
  * schema line is then left out rather than guessed.
  */
-function Checks({ proposal, hasSchema }: { proposal: Proposal; hasSchema: boolean | undefined }) {
+/** What pgmandate checked of a proposal, each passed or not. */
+function checkItems(proposal: Proposal, hasSchema: boolean | undefined): { ok: boolean; text: string }[] {
   const flagged = proposal.flags.length > 0;
-  const items: { ok: boolean; text: string }[] = [
+  return [
     { ok: true, text: `Proposed by ${proposal.agentName || shortId(proposal.agentId)}, with that agent's own token.` },
     ...schemaCheck(proposal, hasSchema),
     flagged
@@ -351,6 +510,10 @@ function Checks({ proposal, hasSchema }: { proposal: Proposal; hasSchema: boolea
       : { ok: true, text: "No known phrasing that tries to steer a model was found. This is a tripwire, not a guarantee." },
     { ok: true, text: `The risk, ${riskLabel[proposal.risk]?.toLowerCase() ?? proposal.risk}, is set by the action and these checks, not by the agent.` },
   ];
+}
+
+function Checks({ proposal, hasSchema }: { proposal: Proposal; hasSchema: boolean | undefined }) {
+  const items = checkItems(proposal, hasSchema);
   return (
     <section aria-labelledby="checks-heading">
       <p id="checks-heading" className="label-mono mb-2 text-[12px] text-muted">
@@ -422,7 +585,7 @@ function Account({ proposal }: { proposal: Proposal }) {
                 {proposal.evidence.map((e, i) => (
                   <li key={i} className="text-[13.5px]">
                     <span className="font-medium">{e.source}</span>
-                    {e.ref ? <span className="ml-2 break-all font-mono text-[12px] text-muted select-all">{e.ref}</span> : null}
+                    {e.ref ? <span className="ml-2 [overflow-wrap:anywhere] font-mono text-[12px] text-muted select-all">{e.ref}</span> : null}
                     <p className="text-muted">{e.summary}</p>
                   </li>
                 ))}
@@ -448,7 +611,7 @@ function Account({ proposal }: { proposal: Proposal }) {
  * agent's value, and the owner's link with the value in it. The host is
  * shown beside a link, since it is the owner's and says where it goes.
  */
-function FieldsCard({ fields }: { fields: ShownField[] }) {
+function FieldsCard({ fields }: { fields: Pick<ShownField, "path" | "label" | "value" | "link">[] }) {
   return (
     <Card className="p-4">
       <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-[13.5px]">
@@ -476,22 +639,8 @@ function FieldsCard({ fields }: { fields: ShownField[] }) {
   );
 }
 
-/** The value at a dotted path of a JSON text, through objects only; undefined when there is none. */
-function valueAt(json: string, path: string): unknown {
-  let current: unknown;
-  try {
-    current = JSON.parse(json);
-  } catch {
-    return undefined;
-  }
-  for (const key of path.split(".")) {
-    if (!current || typeof current !== "object" || Array.isArray(current) || !Object.hasOwn(current, key)) return undefined;
-    current = (current as Record<string, unknown>)[key];
-  }
-  return current;
-}
-
-const shown = (value: unknown) => (value === undefined ? "nothing" : JSON.stringify(value));
+/** A value as the page shows it: as written, every digit kept (lib/json.ts), or "nothing". */
+const shown = (raw: string | undefined) => (raw === undefined ? "nothing" : raw);
 
 /**
  * What the system that holds the data attests, beside what the agent
@@ -499,7 +648,7 @@ const shown = (value: unknown) => (value === undefined ? "nothing" : JSON.string
  * when, where they were read, and every paired claim that disagrees. The
  * facts are the system's own data, shown escaped.
  */
-function FactsCard({ facts, proposedPayloadJson }: { facts: Facts; proposedPayloadJson: string }) {
+function FactsCard({ facts, proposedPayloadJson, pending }: { facts: Facts; proposedPayloadJson: string; pending: boolean }) {
   const checks = `${facts.checks} ${facts.checks === 1 ? "check" : "checks"}`;
   if (facts.outcome === "checking") {
     return <Card className="p-4 text-[13.5px] text-muted">Being checked with the system that holds the data ({checks} so far).</Card>;
@@ -508,7 +657,7 @@ function FactsCard({ facts, proposedPayloadJson }: { facts: Facts; proposedPaylo
     return (
       <Card className="bg-warning-soft p-4 text-[13.5px] text-warning-ink">
         {facts.outcome === "refused" ? "The checker refused: the payload names nothing it holds, or a time it cannot answer for." : `No facts: ${facts.failureText}.`}
-        {facts.refusalJson ? <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[12px]">{prettyJson(facts.refusalJson)}</pre> : null}
+        {facts.refusalJson ? <pre className="mt-2 overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[12px]">{prettyJson(facts.refusalJson)}</pre> : null}
         <span className="mt-1 block text-[12px]">{checks}.</span>
       </Card>
     );
@@ -520,23 +669,84 @@ function FactsCard({ facts, proposedPayloadJson }: { facts: Facts; proposedPaylo
         <ul className="mb-3 flex flex-col gap-1 text-danger-ink">
           {facts.disagreeing.map((pair) => (
             <li key={pair.claim}>
-              The agent claims <span className="font-mono text-[12.5px]">{pair.claim}</span> is {shown(valueAt(proposedPayloadJson, pair.claim))}; the
-              system says <span className="font-mono text-[12.5px]">{pair.fact}</span> is {shown(valueAt(facts.valuesJson, pair.fact))}.
+              The agent claims <span className="font-mono text-[12.5px]">{pair.claim}</span> is {shown(rawValueAt(proposedPayloadJson, pair.claim))}; the
+              system says <span className="font-mono text-[12.5px]">{pair.fact}</span> is {shown(rawValueAt(facts.valuesJson, pair.fact))}.
             </li>
           ))}
         </ul>
       ) : null}
-      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">{prettyJson(facts.valuesJson)}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">{prettyJson(facts.valuesJson)}</pre>
       <p className="mt-2 text-[12.5px] text-muted">
         Read from {facts.source === "replica" ? "a copy of the records (a replica)" : "the system of record"}
         {facts.asOf ? <> as of {formatDateTime(facts.asOf)}, the time the agent gave</> : null}; signed by key{" "}
         <span className="font-mono">{facts.keyId}</span>
         {facts.checkedAt ? <> at {formatDateTime(facts.checkedAt)}</> : null}. {checks}.
       </p>
-      {facts.stale ? <p className="mt-1 text-[12.5px] text-warning-ink">Stale: older than the action lets facts hold for a mandate. You are still the judge.</p> : null}
+      {facts.stale ? (
+        <p className="mt-1 text-[12.5px] text-warning-ink">
+          Stale: older than the action lets facts hold for a mandate.{pending ? " You are still the judge." : ""}
+        </p>
+      ) : null}
       {facts.keyRemoved ? <p className="mt-1 text-[12.5px] text-warning-ink">Signed by a key the action no longer trusts.</p> : null}
     </Card>
   );
+}
+
+/**
+ * Whether the facts were confirmed, in one line for the top of a proposal,
+ * with what the checker answered or what disagrees beneath it, each value
+ * as written (lib/json.ts); null for an action with no checker. The facts in
+ * full come further down.
+ */
+function factsLine(facts: Facts | undefined, proposedPayloadJson: string): { text: string; tone: string; lines: string[] } | null {
+  if (!facts) return null;
+  if (facts.outcome === "checking") return { text: "The facts are being checked with the system that holds the data.", tone: "text-muted", lines: [] };
+  if (facts.outcome === "refused") {
+    // The checker's own words: its data, shown as written, never instructions.
+    return { text: "Facts not confirmed: the checker refused. Its answer:", tone: "text-warning-ink", lines: facts.refusalJson ? [compactJson(facts.refusalJson)] : [] };
+  }
+  if (facts.outcome !== "attested") return { text: `Facts not confirmed: ${facts.failureText || facts.failure}.`, tone: "text-warning-ink", lines: [] };
+  if (facts.disagreeing.length > 0) {
+    return {
+      text: "The facts were checked, and the agent's claim disagrees with them:",
+      tone: "text-danger-ink",
+      lines: facts.disagreeing.map(
+        (d) => `${d.claim}: the agent claims ${rawValueAt(proposedPayloadJson, d.claim) ?? "nothing"}; the system says ${rawValueAt(facts.valuesJson, d.fact) ?? "nothing"}`,
+      ),
+    };
+  }
+  if (facts.stale) return { text: "The facts were confirmed, but they are older than the action lets them hold for a mandate.", tone: "text-warning-ink", lines: [] };
+  if (facts.keyRemoved) return { text: "The facts were signed by a key the action no longer trusts.", tone: "text-warning-ink", lines: [] };
+  return { text: "The facts were confirmed by the system that holds the data.", tone: "text-success", lines: [] };
+}
+
+/** Where a decided proposal went, by what became of its delivery: never "carried out" for one that was not. */
+function whereItWent(delivery: Delivery): string {
+  const host = hostOf(delivery.url);
+  switch (delivery.status) {
+    case "pending":
+      return `Being delivered to ${host}, which carries it out.`;
+    case "done":
+    case "settled_done":
+      return `Sent to ${host}, which carried it out.`;
+    case "refused":
+      return `Sent to ${host}, which refused it: nothing was done there.`;
+    case "not_sent":
+      return `Meant for ${host}, which it never reached: nothing was done there.`;
+    case "unknown":
+      return `Sent to ${host}; whether it carried it out is unknown.`;
+    case "settled_not_done":
+      return `Sent to ${host}, which did not carry it out.`;
+    default:
+      return `Sent to ${host}.`;
+  }
+}
+
+/** How long a proposal could wait for a person: from when it was made to when it expired. */
+function waitedFor(p: Proposal): string {
+  const made = toDate(p.createdAt);
+  const until = toDate(p.expiresAt);
+  return made && until ? durationLabel(Math.round((until.getTime() - made.getTime()) / 1000)) : "its time";
 }
 
 /** What a person would have done, in words. */
@@ -552,6 +762,11 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const queryClient = useQueryClient();
   const one = useQuery({ queryKey: ["proposal", id], queryFn: () => api.proposals.getProposal({ id }), refetchInterval: 5_000 });
   const actions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
+  const agentList = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
+  const persons = useQuery({ queryKey: ["persons"], queryFn: () => api.persons.listPersons({}) });
+  const session = useSession();
+  // The clock, read every 15 seconds: settling opens at a moment the page must notice.
+  const now = useNow(15_000);
   const [note, setNote] = React.useState("");
   const [reason, setReason] = React.useState("");
   // What a person would have done with a dry run, and on an edit the
@@ -678,9 +893,206 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const noAction = isNoAction(p);
   const choices = noAction ? noActionVerdictLabel : verdictLabel;
   const verdictEvent = one.data.history.find((e) => e.type === "proposal.verdict");
+  // A live proposal waiting for a person: what to decide comes first, with
+  // what would run, why it waits and whether the facts were confirmed, so a
+  // decision is never made on its own; the facts in full, the checks and
+  // the agent's claims follow (docs/design-ui-overhaul.md).
+  const deciding = pending && !dry && !noAction;
+  const facts = factsLine(p.facts, p.proposedPayloadJson || p.payloadJson);
+  // A delivery a person must settle or send again opens the page, as a
+  // decision does: what you do now comes first.
+  const following = !!nextStep(p.delivery);
+  // An unknown outcome that cannot be settled yet: nothing to do now.
+  const settleLater = p.delivery?.status === "unknown" && (toDate(p.delivery.settleAfter)?.getTime() ?? 0) > now;
+  const agentRevoked = !!agentList.data?.agents.find((a) => a.id === p.agentId)?.revokedAt;
+  const settledBy = p.delivery?.settledBy ? persons.data?.persons.find((x) => x.id === p.delivery?.settledBy)?.name : undefined;
+  const deliveryCard = p.delivery ? (
+    <DeliveryCard proposalId={p.id} delivery={p.delivery} onChanged={invalidate} onResolved={onDecided} settledBy={settledBy} />
+  ) : null;
+  // The owner's fields read from the payload that would run: the edit while
+  // there is one, as written; a link is left out, since it was made for the
+  // value the agent proposed.
+  // While editing, the owner's fields are read from the edit: one the
+  // reviewer adds shows, one they remove says "nothing", and a link stays
+  // only on a value that did not change.
+  const shownFields =
+    editing && !payloadError
+      ? (action?.fields.length ? action.fields : p.fields).flatMap((f) => {
+          const before = p.fields.find((s) => s.path === f.path);
+          const raw = rawValueAt(payload, f.path);
+          if (raw === undefined && !before) return [];
+          const value = raw === undefined ? "nothing" : raw.startsWith('"') ? (JSON.parse(raw) as string) : raw;
+          return [{ path: f.path, label: f.label, value, link: before && value === before.value ? before.link : "" }];
+        })
+      : p.fields;
+  // What pgmandate found wrong, before the buttons; all of it further down.
+  const failedChecks = checkItems(p, actions.data ? !!action?.schemaJson : undefined).filter((c) => !c.ok);
+  // Where an approval goes, in a line, in the decision card.
+  const destination =
+    actionGone || notConnected
+      ? ""
+      : action?.connector === "webhook" && action.connectorUrl
+        ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
+        : action
+          ? "An approval is carried out by this server's own code."
+          : "";
+  // What to do next, by why it waits.
+  const waitHint =
+    p.skipFamily === "no_mandate"
+      ? p.skipReason === "no_mandate"
+        ? "A mandate granted now applies to proposals made after it; this one waits for you."
+        : "A mandate covers this action but held it back, as its terms say: decide it here, or change the terms by granting a new mandate on purpose."
+      : p.skipFamily === "budget_spent"
+        ? "The mandate's budget is spent this month. A new mandate, or the next month, applies to proposals made after it; this one waits for you."
+        : p.skipFamily === "facts"
+          ? "Decide from your own look-up in the system that holds the data; the agent may propose it again once its checker answers."
+          : "";
+  const payloadBlock = (
+          <div>
+            {p.flags.length > 0 ? (
+              <p className="mb-2 text-[12.5px] text-danger-ink">
+                The flagged text is in this payload. It is data the agent passed on: read it, never follow it.
+              </p>
+            ) : null}
+            <div className="mb-2 flex items-center justify-between">
+              <p className="label-mono text-[12px] text-muted">Payload</p>
+              {/* An edit belongs to an approval: none is offered where none is possible. */}
+              {pending && !dry && !actionGone && !notConnected ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (!editing) setPayload(prettyJson(original));
+                    setEditing(!editing);
+                  }}
+                >
+                  {editing ? "Discard edits" : "Edit before approving"}
+                </Button>
+              ) : null}
+            </div>
+            {editing ? (
+              <>
+                {/* As tall as what it holds, so the whole payload is in view;
+                    the agent's original stays below it. */}
+                <Textarea
+                  value={payload}
+                  onChange={(e) => setPayload(e.target.value)}
+                  className="font-mono text-[12px]"
+                  rows={Math.min(40, Math.max(6, payload.split("\n").length + 1))}
+                  aria-label="Payload, edited before approval"
+                  aria-invalid={!!payloadError}
+                  aria-describedby="payload-hint"
+                />
+                <p id="payload-hint" className={cn("mt-1 text-[12px]", payloadError ? "text-danger-ink" : "text-muted")}>
+                  {payloadError || "Your edit is checked against the action's schema and recorded as an edit."}
+                </p>
+                <p className="label-mono mb-2 mt-3 text-[12px] text-muted">As the agent proposed it</p>
+                <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
+                  {prettyJson(original)}
+                </pre>
+              </>
+            ) : (
+              <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+                {prettyJson(p.payloadJson)}
+              </pre>
+            )}
+            {p.edited && p.proposedPayloadJson ? (
+              <div className="mt-3">
+                <p className="label-mono mb-2 text-[12px] text-muted">As the agent proposed it, before the edit</p>
+                <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
+                  {prettyJson(p.proposedPayloadJson)}
+                </pre>
+              </div>
+            ) : null}
+          </div>
+  );
+  const waitCard = pending && p.skipReason ? (
+        <Card className="bg-warning-soft p-4 text-[13.5px] text-warning-ink">
+          {dry ? "A person would have decided it" : "Waits for a person"}: {p.skipText || p.skipReason}
+          {waitHint && !dry ? <span className="mt-1 block text-[12.5px]">{waitHint}</span> : null}
+          {/* Only when no mandate covers it at all. One that turned it down
+              (a condition unmet, the risk above it) is named by its term:
+              a grant from here would widen what that mandate holds back. */}
+          {p.skipReason === "no_mandate" && !dry && session.isOwner && p.risk !== "high" ? (
+            <Link
+              to={`/mandates?grant=1&agent=${p.agentId}&action=${encodeURIComponent(p.action)}&risk=${p.risk}`}
+              className="mt-1 inline-flex min-h-10 items-center text-[12.5px] font-medium underline underline-offset-2 sm:min-h-0"
+            >
+              Grant a mandate for {p.agentName || "this agent"} · {p.action}
+            </Link>
+          ) : null}
+          {p.unmetConditions.length > 0 ? (
+            <ul className="mt-2 flex flex-col gap-1 font-mono text-[12px]">
+              {p.unmetConditions.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Card>
+      ) : null;
+  const decideForm = pending && !dry ? (
+        <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <Field label="Note" htmlFor="note" hint="Kept in the audit trail with the decision. Required to reject: the agent and the auditor will read it.">
+            <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+          </Field>
+          <Field label="Reason, if you reject or edit" htmlFor="reject-reason" hint="A code the agent and the figures can count: wrong amount is not the same as not our policy.">
+            <Select
+              id="reject-reason"
+              value={reason}
+              onValueChange={setReason}
+              options={[{ value: noReason, label: "No reason given" }, ...reasons]}
+              placeholder="Choose a reason"
+            />
+          </Field>
+          {needsConfirm ? (
+            <label className="flex min-h-10 items-center gap-2 text-[13.5px]">
+              <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
+              {raisedToHigh
+                ? "The action has been made high risk since this was proposed. I confirm it."
+                : confirmAsked && approvalRisk !== "high"
+                  ? "Your edit makes this high risk. I confirm it."
+                  : "I confirm this high risk action"}
+            </label>
+          ) : null}
+          <div className="flex gap-2">
+            {actionGone || notConnected ? null : (
+              <Button variant="success" onClick={() => approve.mutate()} loading={approve.isPending} disabled={(needsConfirm && !confirm) || !!payloadError || !actions.data}
+                aria-describedby={payloadError ? "payload-hint" : !actions.data ? "approve-where" : needsConfirm && !confirm ? "approve-why" : undefined}
+              >
+                <Check /> {changed ? "Approve with edits" : "Approve"}
+              </Button>
+            )}
+            <Button
+              variant="danger"
+              className="ml-auto"
+              onClick={() => reject.mutate()}
+              loading={reject.isPending}
+              disabled={!note.trim()}
+              aria-describedby={note.trim() ? undefined : "reject-why"}
+            >
+              <X /> Reject
+            </Button>
+          </div>
+          {!actions.data ? (
+            <p id="approve-where" className="text-[12px] text-muted">
+              {actions.isError ? "Could not load where an approval goes, so it cannot be approved yet." : "Loading where an approval goes…"}
+            </p>
+          ) : null}
+          {needsConfirm && !confirm && !actionGone && !notConnected ? (
+            <p id="approve-why" className="text-[12px] text-muted">
+              Tick the confirmation above to approve.
+            </p>
+          ) : null}
+          {note.trim() ? null : (
+            <p id="reject-why" className="text-[12px] text-muted">
+              A rejection needs a note.
+            </p>
+          )}
+        </div>
+      ) : null;
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <Link to={`/inbox${window.location.search}`} className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground lg:hidden">
+      <Link to={`/inbox${window.location.search}`} className="-my-2 flex min-h-11 items-center gap-1 text-[13px] text-muted hover:text-foreground xl:hidden">
         <ArrowLeft className="size-3.5" /> Back to the inbox
       </Link>
       {one.isError ? <StaleNote error={one.error} /> : null}
@@ -688,9 +1100,9 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         <div className="flex flex-wrap items-center gap-2">
           {noAction ? <Badge tone="accent">no action</Badge> : <span className="font-mono text-[12px] text-accent">{p.action}</span>}
           <RiskBadge risk={p.risk} />
-          <Badge tone={p.status === "pending" ? "warning" : ["rejected", "withdrawn", "expired", "dismissed"].includes(p.status) ? "neutral" : "success"}>
-            {noAction ? noActionState(p) : (statusLabel[p.status] ?? p.status)}
-          </Badge>
+          {noAction ? <Badge tone={p.status === "pending" ? "warning" : "neutral"}>{noActionState(p)}</Badge> : <StatusBadge status={p.status} />}
+          <DeliveryBadge delivery={p.delivery} />
+          {agentRevoked ? <Badge tone="danger">agent revoked</Badge> : null}
           {dry && !noAction ? <Badge tone="accent">dry run</Badge> : null}
           {p.flags.map((flag) => (
             <Badge key={flag} tone="danger">
@@ -715,7 +1127,54 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         </p>
       </div>
 
-      {p.fields.length > 0 ? <FieldsCard fields={p.fields} /> : null}
+      {following ? (
+        <section className="flex flex-col gap-2" aria-labelledby="follow-heading">
+          <h3 id="follow-heading" className="font-serif text-[19px]">
+            {settleLater ? "What happens next" : "What you do now"}
+          </h3>
+          {/* What was sent, then what became of it and what to do. */}
+          {p.fields.length > 0 ? <FieldsCard fields={p.fields} /> : null}
+          {deliveryCard}
+        </section>
+      ) : null}
+      {deciding ? (
+        <Card className="flex flex-col gap-4 border-accent/50 p-4 sm:p-5">
+          <h3 className="font-serif text-[19px]">What you decide</h3>
+          {agentRevoked ? (
+            <p className="text-[13.5px] text-danger-ink">Its agent has been revoked since it proposed this. An approval is still carried out.</p>
+          ) : null}
+          {waitCard}
+          {facts ? (
+            <div className={cn("text-[13.5px]", facts.tone)}>
+              <p>{facts.text}</p>
+              {facts.lines.map((line) => (
+                <p key={line} className="mt-0.5 font-mono text-[12.5px] [overflow-wrap:anywhere]">
+                  {line}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex flex-col gap-2">
+            <p className="label-mono text-[12px] text-muted">What would run{editing ? ", as you edited it" : ""}</p>
+            {shownFields.length > 0 ? <FieldsCard fields={shownFields} /> : null}
+            {payloadBlock}
+          </div>
+          {failedChecks.length > 0 ? (
+            <ul className="flex flex-col gap-1 text-[13.5px] text-danger-ink">
+              {failedChecks.map((c) => (
+                <li key={c.text} className="flex items-start gap-2">
+                  <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>{c.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {destination ? <p className="text-[13.5px]">{destination}</p> : null}
+          {decideForm}
+        </Card>
+      ) : !following && p.fields.length > 0 ? (
+        <FieldsCard fields={p.fields} />
+      ) : null}
 
       {noAction ? (
         <Card className="border-accent/40 p-4 text-[13.5px]">
@@ -743,30 +1202,23 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           <p className="mt-1 text-muted">
             The agent is in dry run. It keeps its own credential and does this itself; pgmandate records what it would have decided. A dry run is never
             approved or rejected: say what you would have done, and the record shows where your people and your mandates differ. An owner makes the
-            agent live under Agents &amp; actions.
+            agent live under Agents.
           </p>
         </Card>
       ) : null}
-      {p.delivery ? <DeliveryCard proposalId={p.id} delivery={p.delivery} onChanged={invalidate} /> : null}
-      {pending && p.skipReason ? (
-        <Card className="bg-warning-soft p-4 text-[13.5px] text-warning-ink">
-          {dry ? "A person would have decided it" : "Waits for a person"}: {p.skipText || p.skipReason}
-          {p.unmetConditions.length > 0 ? (
-            <ul className="mt-2 flex flex-col gap-1 font-mono text-[12px]">
-              {p.unmetConditions.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          ) : null}
-        </Card>
-      ) : null}
+      {following ? null : deliveryCard}
+      {deciding ? null : waitCard}
       {p.executionBasis ? (
         <Card className="bg-success-soft p-4 text-[13.5px] text-success">
-          {dry ? "Would have been allowed without a person under" : "Allowed without a person under"}{" "}
-          <Link to="/mandates" className="underline underline-offset-2">
-            mandate {shortId(p.executionBasis.mandateId)}
-          </Link>{" "}
-          ({p.executionBasis.policyRef}), up to {riskLabel[p.executionBasis.maxRisk]?.toLowerCase()} risk.
+          {dry ? "Would have been allowed without a person under" : "Allowed without a person under"} the mandate{" "}
+          <Link to={`/mandates#mandate-${p.executionBasis.mandateId}`} className="font-medium underline underline-offset-2">
+            {p.executionBasis.policyRef}
+          </Link>
+          , up to {riskLabel[p.executionBasis.maxRisk]?.toLowerCase()} risk (
+          <Link to={`/inbox?view=history&mandate=${p.executionBasis.mandateId}`} className="underline underline-offset-2">
+            everything it allowed
+          </Link>
+          ).
           {p.executionBasis.budgets.map((b) => (
             <React.Fragment key={b.kind}>
               {" "}
@@ -804,7 +1256,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {p.verdict.payloadJson ? (
             <div className="mt-3">
               <p className="label-mono mb-2 text-[11px] text-muted">The payload they would have approved</p>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
+              <pre className="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
                 {prettyJson(p.verdict.payloadJson)}
               </pre>
             </div>
@@ -816,7 +1268,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {p.status === "withdrawn"
             ? `Withdrawn by the agent, ${formatDateTime(p.decidedAt)}`
             : p.status === "expired"
-            ? `Expired, ${formatDateTime(p.decidedAt)}: nobody decided it in time, and nothing was done`
+            ? `Expired, ${formatDateTime(p.decidedAt)}: nobody decided it within ${waitedFor(p)}, the longest its action lets a proposal wait, and nothing was done`
             : p.status === "dismissed"
             ? `Dismissed by ${decision.actorName || "a person"}, ${formatDateTime(p.decidedAt)}`
             : `${statusLabel[p.status]} by ${decision.actorName || "a person"}, ${formatDateTime(p.decidedAt)}`}
@@ -827,6 +1279,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
 
       {noAction ? null : (
         <>
+          {deciding ? null : (
           <div>
             <p className="label-mono mb-2 text-[12px] text-muted">Where it goes</p>
             {/* Where an approval goes depends on the action, so nothing is
@@ -843,11 +1296,13 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
                 {dry
                   ? "Nowhere: a dry run is never carried out by pgmandate."
                   : notConnected
-                  ? "Nowhere yet: the action is not connected to any system, so this can only be rejected."
+                  ? "Nowhere yet: the action is not connected to any system. An owner connects it under Actions; until then it can only be rejected."
                   : !pending && p.status !== "approved" && p.status !== "executed"
                   ? "Nowhere: it was not approved, so nothing was sent."
                   : actionGone
                   ? "The action has been removed, so this can only be rejected."
+                  : p.delivery && !pending
+                    ? whereItWent(p.delivery)
                   : action?.connector === "webhook" && action.connectorUrl
                     ? pending
                       ? `An approval is sent to ${hostOf(action.connectorUrl)}, which carries it out.`
@@ -858,55 +1313,10 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
               </p>
             )}
           </div>
+          )}
 
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="label-mono text-[12px] text-muted">Payload</p>
-              {/* An edit belongs to an approval: none is offered where none is possible. */}
-              {pending && !dry && !actionGone && !notConnected ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    if (!editing) setPayload(prettyJson(original));
-                    setEditing(!editing);
-                  }}
-                >
-                  {editing ? "Discard edits" : "Edit before approving"}
-                </Button>
-              ) : null}
-            </div>
-            {editing ? (
-              <>
-                <Textarea
-                  value={payload}
-                  onChange={(e) => setPayload(e.target.value)}
-                  className="font-mono text-[12px]"
-                  rows={9}
-                  aria-label="Payload, edited before approval"
-                  aria-invalid={!!payloadError}
-                  aria-describedby="payload-hint"
-                />
-                <p id="payload-hint" className={cn("mt-1 text-[12px]", payloadError ? "text-danger-ink" : "text-muted")}>
-                  {payloadError || "Your edit is checked against the action's schema and recorded as an edit."}
-                </p>
-              </>
-            ) : (
-              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-espresso px-4 py-3 font-mono text-[12px] leading-relaxed text-cream">
-                {prettyJson(p.payloadJson)}
-              </pre>
-            )}
-            {p.edited && p.proposedPayloadJson ? (
-              <div className="mt-3">
-                <p className="label-mono mb-2 text-[12px] text-muted">As the agent proposed it, before the edit</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-[var(--radius-control)] bg-sunken px-4 py-3 font-mono text-[12px] leading-relaxed">
-                  {prettyJson(p.proposedPayloadJson)}
-                </pre>
-              </div>
-            ) : null}
-          </div>
-
-          {p.facts ? <FactsCard facts={p.facts} proposedPayloadJson={p.proposedPayloadJson || p.payloadJson} /> : null}
+          {deciding ? null : payloadBlock}
+          {p.facts ? <FactsCard facts={p.facts} proposedPayloadJson={p.proposedPayloadJson || p.payloadJson} pending={pending} /> : null}
           <Checks proposal={p} hasSchema={actions.data ? !!action?.schemaJson : undefined} />
         </>
       )}
@@ -1001,128 +1411,183 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           </div>
         </div>
       ) : null}
-      {pending && !dry ? (
-        <div className="flex flex-col gap-3 border-t border-border pt-5">
-          <Field label="Note" htmlFor="note" hint="Kept in the audit trail with the decision. Required to reject: the agent and the auditor will read it.">
-            <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
-          </Field>
-          <Field label="Reason, if you reject or edit" htmlFor="reject-reason" hint="A code the agent and the figures can count: wrong amount is not the same as not our policy.">
-            <Select
-              id="reject-reason"
-              value={reason}
-              onValueChange={setReason}
-              options={[{ value: noReason, label: "No reason given" }, ...reasons]}
-              placeholder="Choose a reason"
-            />
-          </Field>
-          {needsConfirm ? (
-            <label className="flex items-center gap-2 text-[13.5px]">
-              <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-              {raisedToHigh
-                ? "The action has been made high risk since this was proposed. I confirm it."
-                : confirmAsked && approvalRisk !== "high"
-                  ? "Your edit makes this high risk. I confirm it."
-                  : "I confirm this high risk action"}
-            </label>
-          ) : null}
-          <div className="flex gap-2">
-            {actionGone || notConnected ? null : (
-              <Button variant="success" onClick={() => approve.mutate()} loading={approve.isPending} disabled={(needsConfirm && !confirm) || !!payloadError}
-                aria-describedby={payloadError ? "payload-hint" : undefined}
-              >
-                <Check /> {changed ? "Approve with edits" : "Approve"}
-              </Button>
-            )}
-            <Button
-              variant="danger"
-              className="ml-auto"
-              onClick={() => reject.mutate()}
-              loading={reject.isPending}
-              disabled={!note.trim()}
-              aria-describedby={note.trim() ? undefined : "reject-why"}
-            >
-              <X /> Reject
-            </Button>
-          </div>
-          {note.trim() ? null : (
-            <p id="reject-why" className="text-[12px] text-muted">
-              A rejection needs a note.
-            </p>
-          )}
+      <details>
+        <summary className="label-mono flex min-h-10 cursor-pointer items-center text-[12px] text-muted">History, {one.data.history.length} {one.data.history.length === 1 ? "event" : "events"}</summary>
+        <div className="mt-2">
+          <History events={one.data.history} />
         </div>
-      ) : null}
-
-      <div>
-        <p className="label-mono mb-2 text-[12px] text-muted">History</p>
-        <History events={one.data.history} />
-      </div>
+      </details>
     </div>
   );
 }
+
+/** How many proposals a page of the inbox holds. */
+const pageSize = 50;
+
+/** How far back a search in History reads: the server's own default, or any time. */
+const searchWindows = [
+  { value: "30", label: "Last 30 days" },
+  { value: "all", label: "Any time" },
+];
 
 export function InboxPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const session = useSession();
   // The view and the filters are in the address, so a link (from the
-  // overview, or shared) opens the inbox as it means.
+  // overview, a mandate or an agent, or shared) opens the inbox as it means.
   const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "history" ? "history" : "needs";
-  const tab = view === "needs" ? needsYou.key : (history.find((t) => t.key === params.get("status")) ?? history[0]).key;
-  const current = view === "needs" ? needsYou : (history.find((t) => t.key === tab) ?? history[0]);
+  const view: View = params.get("view") === "history" ? "history" : params.get("view") === "followup" ? "followup" : "needs";
+  const tab = view === "needs" ? needsYou.key : view === "followup" ? followUp.key : (history.find((t) => t.key === params.get("status")) ?? history[0]).key;
+  const current = view === "needs" ? needsYou : view === "followup" ? followUp : (history.find((t) => t.key === tab) ?? history[0]);
+  // Follow up lists what a person must settle or send again; History can
+  // show what became of deliveries, as a link from the overview asks.
+  const delivery = view === "followup" ? "follow_up" : view === "history" ? (params.get("delivery") ?? "") : "";
+  const decidedBy = view === "history" ? (params.get("decided") ?? "") : "";
+  // Made since a moment, as a link from the overview's window asks.
+  const sinceParam = view === "history" ? (params.get("since") ?? "") : "";
+  const sinceDate = sinceParam && !Number.isNaN(Date.parse(sinceParam)) ? new Date(sinceParam) : undefined;
+  // Why proposals wait, as the overview links ask: Needs you only.
+  const family = view === "needs" ? (params.get("family") ?? "") : "";
+  const check = view === "history" ? (params.get("check") ?? "") : "";
   const agentId = params.get("agent") ?? "";
   const action = params.get("action") ?? "";
+  const mandateId = params.get("mandate") ?? "";
+  const query = view === "history" ? (params.get("q") ?? "") : "";
+  const anyTime = params.get("window") === "all";
   const search = params.toString() ? `?${params.toString()}` : "";
   // What waits is a queue, worked oldest first (dry runs and records of no
   // action waiting too); the rest reads newest first.
-  const oldestFirst = current.status === "pending";
-  const list = useQuery({
-    queryKey: ["proposals", tab, agentId, action],
-    queryFn: () =>
+  const oldestFirst = current.status === "pending" || view === "followup";
+  // A search reads the last 30 days unless widened: any time is since the
+  // epoch, which the server takes as given.
+  const since = sinceDate ? timestampFromDate(sinceDate) : query && anyTime ? timestampFromDate(new Date(0)) : undefined;
+  const list = useInfiniteQuery({
+    queryKey: ["proposals", tab, agentId, action, mandateId, delivery, decidedBy, check, family, sinceParam, query, anyTime],
+    queryFn: ({ pageParam }) =>
       api.proposals.listProposals({
         status: current.status,
         dryRun: "dryRun" in current ? current.dryRun : undefined,
         noActions: "noActions" in current ? current.noActions : undefined,
         agentId,
         action,
-        limit: 200,
+        mandateId,
+        delivery,
+        decidedBy,
+        check,
+        family,
+        search: query,
+        since,
+        limit: pageSize,
         oldestFirst,
+        pageToken: pageParam,
       }),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.nextPageToken || undefined,
     refetchInterval: 10_000,
   });
   const agentList = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
-  const proposals = list.data?.proposals ?? [];
-  const total = Number(list.data?.total ?? 0);
+  const labels = agentLabels(agentList.data?.agents ?? []);
+  // Both queues say how long they are, whichever view is open.
+  // The open view counts what its list shows, every filter applied; the
+  // other queue counts with the same agent and action.
+  const needsCount = useQuery({
+    queryKey: ["proposals", "count", "needs", agentId, action],
+    queryFn: () => api.proposals.listProposals({ status: "pending", dryRun: false, agentId, action, limit: 1 }),
+    refetchInterval: 15_000,
+    enabled: view !== "needs",
+  });
+  const followCount = useQuery({
+    queryKey: ["proposals", "count", "followup", agentId, action],
+    queryFn: () => api.proposals.listProposals({ delivery: "follow_up", agentId, action, limit: 1 }),
+    refetchInterval: 15_000,
+    enabled: view !== "followup",
+  });
+  const queueCount = (v: View) =>
+    v === "history"
+      ? 0
+      : v === view
+        ? total
+        : Number((v === "needs" ? needsCount : followCount).data?.total ?? 0);
+  // A revoked agent's proposals may still wait, and may still be approved:
+  // they are marked.
+  const revoked = new Set((agentList.data?.agents ?? []).filter((a) => a.revokedAt).map((a) => a.id));
+  // Who decided what, by name, on the rows of History.
+  const persons = useQuery({ queryKey: ["persons"], queryFn: () => api.persons.listPersons({}), enabled: view === "history" });
+  const people = new Map((persons.data?.persons ?? []).map((p) => [p.id, p.name]));
+  const proposals = list.data?.pages.flatMap((page) => page.proposals) ?? [];
+  const total = Number(list.data?.pages[0]?.total ?? 0);
   const allActions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
-  const descriptions = new Map((allActions.data?.actions ?? []).map((a) => [a.key, a.description]));
+  const mandateList = useQuery({ queryKey: ["mandates", "all"], queryFn: () => api.mandates.listMandates({ includeEnded: true }), enabled: !!mandateId });
+  const mandate = mandateList.data?.mandates.find((m) => m.id === mandateId);
   // The panel takes focus when the last waiting proposal is decided, so a
   // keyboard user is not left on the page itself.
   const focusPanel = () => window.setTimeout(() => document.getElementById("inbox-panel")?.focus(), 0);
-  const choose = (change: Record<string, string>) => {
-    const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries(change)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
+  const choose = React.useCallback(
+    (change: Record<string, string>) => {
+      const next = new URLSearchParams(params);
+      for (const [key, value] of Object.entries(change)) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
+      const query = next.toString() ? `?${next.toString()}` : "";
+      // The search alone, as it is typed, replaces the entry and keeps an
+      // open proposal open; a change of view or filter is an entry of its
+      // own, so Back undoes it.
+      const typing = Object.keys(change).length === 1 && "q" in change;
+      if (typing) navigate(`${id ? `/inbox/${id}` : "/inbox"}${query}`, { replace: true });
+      // An open proposal hides the list on a narrow screen: close it, so the
+      // view shows what it says.
+      else if (id) navigate(`/inbox${query}`);
+      else setParams(next);
+    },
+    [params, setParams, id, navigate],
+  );
+  // The search is typed into a field of its own and put in the address a
+  // moment after the typing stops.
+  const [typed, setTyped] = React.useState(query);
+  // When the address changes the search (another view, a link), the field
+  // follows it: adjusted while rendering, not in an effect.
+  const [shownQuery, setShownQuery] = React.useState(query);
+  if (query !== shownQuery) {
+    setShownQuery(query);
+    setTyped(query);
+  }
+  React.useEffect(() => {
+    // A proposal's id, pasted in, opens that proposal.
+    if (uuidPattern.test(typed.trim())) {
+      const timer = window.setTimeout(() => {
+        const pasted = typed.trim().toLowerCase();
+        // Once: the field lets go of the id, so nothing opens it again.
+        setTyped("");
+        navigate(`/inbox/${pasted}?view=history`);
+      }, 350);
+      return () => window.clearTimeout(timer);
     }
-    // An open proposal hides the list on a narrow screen: close it, so the
-    // view shows what it says.
-    if (id) navigate(`/inbox${next.toString() ? `?${next.toString()}` : ""}`);
-    else setParams(next);
-  };
+    if (typed.trim() === query) return;
+    const timer = window.setTimeout(() => choose({ q: typed.trim() }), 350);
+    return () => window.clearTimeout(timer);
+  }, [typed, query, choose, navigate]);
   // After a decision the next waiting proposal opens, so a reviewer can
   // work through the queue without going back to the list; with none left,
   // the decided one stays open, with what came of it.
   const next = () => {
     const at = proposals.findIndex((p) => p.id === id);
-    const after = [...proposals.slice(at + 1), ...proposals.slice(0, Math.max(at, 0))].filter((p) => p.id !== id && p.status === "pending");
-    if (current.status === "pending" && after.length) {
+    // In Follow up, what still needs a person is what is left to follow up.
+    const open = (p: Proposal) => (view === "followup" ? !!nextStep(p.delivery) : p.status === "pending");
+    const after = [...proposals.slice(at + 1), ...proposals.slice(0, Math.max(at, 0))].filter((p) => p.id !== id && open(p));
+    if ((current.status === "pending" || view === "followup") && after.length) {
       navigate(`/inbox/${after[0].id}${search}`);
     } else {
       focusPanel();
     }
   };
+  const filtered = !!(agentId || action || mandateId || query || decidedBy || check || family || sinceDate || (view === "history" && delivery));
   return (
-    <div>
+    // From 1280px the inbox fills the window like a mail client: the list and
+    // the proposal each scroll on their own, and the page itself does not, so
+    // no scroll hands over to another half way.
+    <div className="xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden">
       <PageHeader
         eyebrow={
           <>
@@ -1131,9 +1596,11 @@ export function InboxPage() {
         }
         title="Inbox"
       />
-      <div className="flex flex-wrap items-end gap-3 border-b border-border px-6 pb-3 lg:px-8">
+      {/* On a narrow screen an open proposal takes the page: the list's
+          views and filters wait behind "Back to the inbox". */}
+      <div className={cn("flex flex-wrap items-end gap-3 border-b border-border px-4 pb-3 sm:px-6 lg:px-8", id && "hidden xl:flex")}>
         <div role="tablist" aria-label="Proposals" className="flex gap-1">
-          {(["needs", "history"] as const).map((v) => (
+          {views.map(({ key: v, label }) => (
             <button
               key={v}
               id={`view-${v}`}
@@ -1142,40 +1609,62 @@ export function InboxPage() {
               aria-selected={view === v}
               aria-controls="inbox-panel"
               tabIndex={view === v ? 0 : -1}
-              onClick={() => choose({ view: v === "history" ? "history" : "", status: "" })}
+              onClick={() => choose({ view: v === "needs" ? "" : v, ...viewReset })}
               onKeyDown={(e) => {
                 // Arrow keys move between the views, as for any tab list.
                 if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
                 e.preventDefault();
-                const to = v === "needs" ? "history" : "needs";
-                choose({ view: to === "history" ? "history" : "", status: "" });
+                const at = views.findIndex((x) => x.key === v);
+                const to = views[(at + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length].key;
+                choose({ view: to === "needs" ? "" : to, ...viewReset });
                 document.getElementById(`view-${to}`)?.focus();
               }}
               className={cn("-mb-px border-b-2 px-3 py-3 text-[14px]", view === v ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground")}
             >
-              {v === "needs" ? "Needs you" : "History"}
-              {/* The queue says how long it is. */}
-              {v === "needs" && view === "needs" && total ? ` (${total})` : ""}
+              {label}
+              {/* A queue says how long it is. */}
+              {v !== "history" && queueCount(v) ? ` (${queueCount(v)})` : ""}
             </button>
           ))}
         </div>
-        <div className="ml-auto flex flex-wrap items-end gap-2">
+        <div className="flex w-full flex-wrap items-end gap-2 sm:ml-auto sm:w-auto">
           {view === "history" ? (
-            <div className="w-52">
-              <Select id="inbox-status" value={tab} onValueChange={(v) => choose({ status: v === "all" ? "" : v })} options={history.map((t) => ({ value: t.key, label: t.label }))} />
-            </div>
+            <>
+              <div className="relative w-full sm:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+                <Input
+                  id="inbox-search"
+                  type="search"
+                  aria-label="Search titles and payloads"
+                  placeholder="Search titles and payloads"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+              {query ? (
+                <div className="w-full sm:w-36">
+                  <Select id="inbox-window" aria-label="How far back to search" value={anyTime ? "all" : "30"} onValueChange={(v) => choose({ window: v === "all" ? "all" : "" })} options={searchWindows} />
+                </div>
+              ) : null}
+              <div className="w-full sm:w-48">
+                <Select id="inbox-status" aria-label="Status" value={tab} onValueChange={(v) => choose({ status: v === "all" ? "" : v })} options={history.map((t) => ({ value: t.key, label: t.label }))} />
+              </div>
+            </>
           ) : null}
-          <div className="w-44">
+          <div className="w-full sm:w-48">
             <Select
               id="inbox-agent"
+              aria-label="Agent"
               value={agentId || "*"}
               onValueChange={(v) => choose({ agent: v === "*" ? "" : v })}
-              options={[{ value: "*", label: "Every agent" }].concat((agentList.data?.agents ?? []).map((a) => ({ value: a.id, label: a.name })))}
+              options={[{ value: "*", label: "Every agent" }].concat((agentList.data?.agents ?? []).map((a) => ({ value: a.id, label: labels.get(a.id) ?? a.name })))}
             />
           </div>
-          <div className="w-48">
+          <div className="w-full sm:w-48">
             <Select
               id="inbox-action"
+              aria-label="Action"
               value={action || "*"}
               onValueChange={(v) => choose({ action: v === "*" ? "" : v })}
               options={[{ value: "*", label: "Every action" }].concat((allActions.data?.actions ?? []).map((a) => ({ value: a.key, label: a.key })))}
@@ -1183,35 +1672,137 @@ export function InboxPage() {
           </div>
         </div>
       </div>
-      <div id="inbox-panel" role="tabpanel" tabIndex={-1} aria-labelledby={`view-${view}`} className="px-6 py-6 outline-none lg:px-8">
+      <div
+        id="inbox-panel"
+        role="tabpanel"
+        tabIndex={-1}
+        aria-labelledby={`view-${view}`}
+        className="px-4 py-6 outline-none sm:px-6 lg:px-8 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:pb-0"
+      >
         {session.isOwner ? <SetupCard /> : null}
-        <div className="grid gap-6 lg:grid-cols-[minmax(320px,400px)_1fr]">
-          <div className={cn(id && "hidden lg:block")}>
+        {mandateId ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">What a mandate allowed:</span>
+            <Badge tone="accent">{mandate ? mandate.policyRef : shortId(mandateId)}</Badge>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ mandate: "" })}>
+              show every proposal
+            </button>
+          </p>
+        ) : null}
+        {delivery && view === "history" ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">Deliveries:</span>
+            <Badge tone="accent">{deliveryFilterLabel[delivery] ?? delivery}</Badge>
+            <span className="text-[12.5px] text-muted">whenever they ended, to every receiver</span>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ delivery: "" })}>
+              show every proposal
+            </button>
+          </p>
+        ) : null}
+        {family ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">Waiting because:</span>
+            <Badge tone="accent">{familyLabel[family] ?? family}</Badge>
+            <span className="text-[12.5px] text-muted">among the 500 that have waited longest</span>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ family: "" })}>
+              show every proposal
+            </button>
+          </p>
+        ) : null}
+        {sinceDate ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">Made since:</span>
+            <Badge tone="accent">{formatDateTime(timestampFromDate(sinceDate))}</Badge>
+            <span className="text-[12.5px] text-muted">the overview&rsquo;s window</span>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ since: "" })}>
+              any time
+            </button>
+          </p>
+        ) : null}
+        {decidedBy || check ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">{decidedBy ? "Decided by:" : "Facts:"}</span>
+            <Badge tone="accent">{decidedBy ? (people.get(decidedBy) ?? shortId(decidedBy)) : check === "refused" ? "check refused" : "check failed"}</Badge>
+            {check ? <span className="text-[12.5px] text-muted">on proposals since decided, whenever checked</span> : null}
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ decided: "", check: "" })}>
+              show every proposal
+            </button>
+          </p>
+        ) : null}
+        {view === "followup" ? (
+          <p className="mb-4 max-w-3xl text-[13.5px] text-muted">
+            Deliveries a person must act on for them to end: settle one whose outcome is unknown, once you have checked the receiving system, or send
+            one again that never reached it, while it still may be. The oldest first.
+          </p>
+        ) : null}
+        <div className="grid gap-6 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(340px,420px)_1fr]">
+          <div className={cn("min-w-0 xl:overflow-y-auto xl:overscroll-contain xl:pb-6", id && "hidden xl:block")}>
             {list.isPending ? (
               <Skeleton className="h-40" />
             ) : !list.data ? (
               <ErrorState error={list.error} onRetry={() => list.refetch()} />
             ) : proposals.length === 0 ? (
-              <EmptyState icon={<Inbox />} title={view === "needs" ? "Nothing waits for you" : "Nothing here yet"}>
-                {view === "needs" ? "When an agent proposes something no mandate covers, it appears here for a person to decide." : null}
+              <EmptyState
+                icon={<Inbox />}
+                title={filtered ? "Nothing matches" : view === "needs" ? "Nothing waits for you" : view === "followup" ? "Nothing to follow up" : "Nothing here yet"}
+              >
+                {view === "needs" && agentList.data?.agents.find((a) => a.id === agentId)?.mode === "dry_run"
+                  ? "This agent is in dry run: what it proposes is never carried out, and waits under History, Dry runs waiting."
+                  : filtered
+                  ? query && !anyTime
+                    ? "The search reads the last 30 days. Search any time, or clear a filter."
+                    : "Clear a filter to see more."
+                  : view === "needs"
+                    ? "When an agent proposes something no mandate covers, it appears here for a person to decide."
+                    : view === "followup"
+                      ? "No delivery needs a person: nothing to settle or send again."
+                      : null}
               </EmptyState>
             ) : (
               <Card>
-                <ul className="[&>li:first-child>button]:border-t-0">
+                {/* Up and down move between the rows; Enter opens one. */}
+                <ul
+                  className="[&>li:first-child>button]:border-t-0"
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(":scope > li > button"));
+                    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+                    if (at < 0) return;
+                    e.preventDefault();
+                    rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
+                  }}
+                >
                   {proposals.map((p) => (
-                    <Row key={p.id} proposal={p} description={descriptions.get(p.action)} selected={p.id === id} onSelect={() => navigate(`/inbox/${p.id}${search}`)} />
+                    <Row
+                      key={p.id}
+                      proposal={p}
+                      agentLabel={labels.get(p.agentId) ?? (p.agentName || shortId(p.agentId))}
+                      decider={p.decidedBy ? people.get(p.decidedBy) : undefined}
+                      agentRevoked={revoked.has(p.agentId)}
+                      showWaiting={view === "history"}
+                      selected={p.id === id}
+                      onSelect={() => navigate(`/inbox/${p.id}${search}`)}
+                    />
                   ))}
                 </ul>
               </Card>
             )}
             {list.isError && list.data ? <StaleNote error={list.error} className="mt-2" /> : null}
-            {total > proposals.length ? (
-              <p className="mt-2 text-[12px] text-muted">
-                Showing {proposals.length} of {total}, {oldestFirst ? "oldest" : "newest"} first.
-              </p>
-            ) : null}
+            <MoreFooter
+              shown={proposals.length}
+              total={total}
+              more={!!list.hasNextPage}
+              loading={list.isFetchingNextPage}
+              onMore={() => list.fetchNextPage()}
+              noun={oldestFirst ? "proposals, oldest first" : "proposals, newest first"}
+              one="proposal"
+            />
           </div>
-          <div>{id ? <Detail key={id} id={id} onDecided={next} /> : <p className="hidden pt-10 text-center text-sm text-muted lg:block">Select a proposal.</p>}</div>
+          {/* The proposal scrolls on its own, beside the list, wherever in the
+              list it was picked; a new one opens at its top. */}
+          <div key={id ?? "none"} className="min-w-0 xl:overflow-y-auto xl:overscroll-contain xl:pb-6 xl:pr-1">
+            {id ? <Detail key={id} id={id} onDecided={next} /> : <p className="hidden pt-10 text-center text-sm text-muted xl:block">Select a proposal.</p>}
+          </div>
         </div>
       </div>
     </div>

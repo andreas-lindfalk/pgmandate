@@ -17,7 +17,8 @@ const buttonVariants = cva(
         link: "h-auto px-0 text-accent underline-offset-4 hover:underline",
       },
       size: {
-        sm: "h-8 px-3 text-[13px]",
+        // Tall enough to tap on a phone; compact from the small breakpoint on.
+        sm: "h-10 px-3 text-[13px] sm:h-8",
         md: "h-10 px-4 text-sm",
         lg: "h-11 px-5 text-[15px]",
         icon: "size-10",

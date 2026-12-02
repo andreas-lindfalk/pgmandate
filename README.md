@@ -56,7 +56,7 @@ docker compose -f deploy/quickstart/compose.yaml up
 
 Open the setup link the server prints, name your organisation and yourself, and you are its owner. Then, in the UI:
 
-1. **Define an action.** On *Agents & actions*, choose *Define an action*: key `tickets.create`, risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","properties":{"subject":{"type":"string"}}}`. When it is saved, the page shows the tenant and the audience a receiver needs.
+1. **Define an action.** On *Actions*, choose *Define an action*: key `tickets.create`, risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","properties":{"subject":{"type":"string"}}}`. When it is saved, the page shows the tenant and the audience a receiver needs.
 2. **Start a receiver** that prints what it is sent, inside the container, in another terminal: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate receiver -tenant <tenant> -audience <audience>`. It fetches the server's keys from the public address; if you changed the port in the compose file, add `-keys-url http://localhost:8585/.well-known/pgmandate-keys`.
 3. **Register an agent** and tick **Live from the start**. Its token is shown once: copy it.
 4. **Propose,** as the agent: [connect it over MCP](#connect-an-agent), or send one request:
@@ -65,7 +65,7 @@ Open the setup link the server prints, name your organisation and yourself, and 
      -d '{"action":"tickets.create","title":"Printer jams","idempotencyKey":"try-1","rationale":"Three reports from floor 3.","payloadJson":"{\"subject\":\"Printer jams\"}"}'
    ```
    No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
-5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents & actions* says, under *Without a person*, what it may now do on its own, and the *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
+5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents* says, under *Without a person*, what it may now do on its own, and the *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
 
 The passwords are fixed in the compose file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real, and how to do all of this from the command line.
 

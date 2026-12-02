@@ -129,6 +129,11 @@ type world struct {
 	// sequence is what it was before facts.
 	checker *testfix.Checker
 	f       *rand.Rand
+	// m draws whether the owner revokes the mandate or replaces it, apart
+	// from r, so the rest of a sequence is what it was before replacing.
+	m *rand.Rand
+	// replaced counts the times a grant replaced the mandate.
+	replaced int
 }
 
 // connectedFor says whether the action of a proposal is connected.
@@ -174,6 +179,7 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	w.receiver, w.url = receiver, server.URL
 	s.connect(w, true)
 	w.checker, w.f = testfix.NewChecker(s.T(), 7), rand.New(rand.NewPCG(seed^0xfac7, seed)) //nolint:gosec // a test's generator
+	w.m = rand.New(rand.NewPCG(seed^0x4e9a, seed))                                          //nolint:gosec // a test's generator
 	refund, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
 		Key: refundAction, Description: "Refund a ticket", Risk: mandates.RiskLow, MayExecute: true,
 		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
@@ -183,15 +189,21 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	s.Require().NoError(err)
 	w.receiver.Trust(refund.ConnectorAudience, w.t.Id)
 	w.checker.Trust(s.T(), refund.CheckAudience, w.t.Id)
-	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, mandates.Input{
+	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, modelMandate(nil))
+	s.Require().NoError(err)
+	w.mandateId = m.Id
+	return w
+}
+
+// modelMandate is the mandate of every sequence, replacing the one named.
+func modelMandate(replaces *uuid.UUID) mandates.Input {
+	return mandates.Input{
 		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
 		// A refund is decided on the priority its checker attests as well:
 		// when the facts agree with the claim, the same rule.
 		Condition: `payload.priority <= 3 && (action == "tickets.create" || facts.priority <= 3)`,
-	})
-	s.Require().NoError(err)
-	w.mandateId = m.Id
-	return w
+		Replaces:  replaces,
+	}
 }
 
 // connect defines the action with its webhook, or as not connected.
@@ -277,6 +289,9 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 			if w.disconnected > 0 {
 				reached["action disconnected"]++
 			}
+			if w.replaced > 0 {
+				reached["mandate replaced"]++
+			}
 			for _, p := range w.proposals {
 				if p.action == refundAction {
 					reached["refund "+p.facts]++
@@ -309,7 +324,7 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
 			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action",
-			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts"} {
+			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts", "mandate replaced"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 	}
@@ -454,6 +469,20 @@ func (s *ModelSuite) step(w *world) {
 		s.Require().NoError(err, w.history())
 		w.note("expire %s", p.id)
 		p.status = proposals.StatusExpired
+	case op < 69 && w.m.IntN(2) == 0: // the owner replaces the mandate with one of the same terms
+		old := w.mandateId
+		m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, modelMandate(&old))
+		w.note("replace the mandate (revoked already: %v) -> %v", w.revoked, err)
+		if w.revoked {
+			// What is no longer in force is not replaced, and nothing is granted.
+			s.Require().Error(err, w.history())
+			return
+		}
+		s.Require().NoError(err, w.history())
+		// The old one is revoked with the grant; the new one's budget
+		// counts from zero.
+		w.mandateId, w.spent = m.Id, 0
+		w.replaced++
 	case op < 69: // the owner revokes the mandate
 		err := s.W.Kernel.Mandates.Revoke(w.t.Owner, w.mandateId)
 		w.note("revoke the mandate (revoked already: %v) -> %v", w.revoked, err)
@@ -781,6 +810,14 @@ func (s *ModelSuite) check(w *world, where string) {
 		`SELECT count(*) FROM mandate.proposals WHERE execution_basis->>'mandateId' = $1 AND status = 'executed'`, w.mandateId.String()).Scan(&spent))
 	s.Require().Equal(w.spent, spent, "%s: the mandate's spend; %s", where, w.history())
 	s.Require().LessOrEqual(spent, modelBudget, "%s: the mandate allowed more than its budget; %s", where, w.history())
+	// A replacement leaves one mandate in force, never two or none; a
+	// revoke leaves none.
+	var inForce, revoked int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,
+		`SELECT count(*) FILTER (WHERE revoked_at IS NULL AND valid_until > now()), count(*) FILTER (WHERE revoked_at IS NOT NULL) FROM mandate.mandates WHERE tenant_id = $1`,
+		w.t.Id).Scan(&inForce, &revoked))
+	s.Require().Equal(map[bool]int{true: 0, false: 1}[w.revoked], inForce, "%s: the mandates in force; %s", where, w.history())
+	s.Require().Equal(w.replaced+map[bool]int{true: 1, false: 0}[w.revoked], revoked, "%s: the mandates revoked, by a revoke or a replacement; %s", where, w.history())
 }
 
 func (s *ModelSuite) chainVerifies(w *world, where string) {

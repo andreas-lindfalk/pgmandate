@@ -4,7 +4,7 @@ How an agent connects, what it is told, and what whoever runs it should know. Th
 
 ## Connecting an agent
 
-An agent needs the MCP address and its token, which is shown once when it is issued (in the UI under *Agents & actions*, or by `pgmandate agent create`). In Claude Code:
+An agent needs the MCP address and its token, which is shown once when it is issued (in the UI under *Agents*, or by `pgmandate agent create`). In Claude Code:
 
 ```sh
 claude mcp add --transport http pgmandate http://127.0.0.1:8585/mcp --header "Authorization: Bearer mnd_..."

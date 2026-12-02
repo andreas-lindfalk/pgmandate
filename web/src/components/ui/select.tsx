@@ -11,6 +11,7 @@ export function Select({
   className,
   disabled,
   "aria-describedby": describedBy,
+  "aria-label": label,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -20,11 +21,14 @@ export function Select({
   className?: string;
   disabled?: boolean;
   "aria-describedby"?: string;
+  /** What it chooses, for a select with no visible label of its own. */
+  "aria-label"?: string;
 }) {
   return (
     <SelectPrimitive.Root value={value || undefined} onValueChange={onValueChange} disabled={disabled}>
       <SelectPrimitive.Trigger
         aria-describedby={describedBy}
+        aria-label={label}
         id={id}
         className={cn(
           "flex h-10 w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-input-border bg-surface px-3 text-left text-sm focus:border-accent disabled:bg-sunken data-[placeholder]:text-muted",

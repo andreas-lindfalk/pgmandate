@@ -130,7 +130,7 @@ export function TenantPickerPage() {
                 type="button"
                 onClick={() => {
                   session.selectTenant(tenant.tenantId);
-                  navigate("/inbox");
+                  navigate("/overview");
                 }}
                 className="flex w-full items-center justify-between rounded-[var(--radius-card)] border border-border bg-surface px-4 py-3.5 text-left hover:border-accent/50"
               >

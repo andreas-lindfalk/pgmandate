@@ -51,7 +51,8 @@ modules/agentapi/       The agent contract (mandate.agent.v1), served as JSON ov
                         what an agent may do, its rate limit, waits and guidance texts
 mcp/                    The same contract over MCP: a thin layer that calls modules/agentapi in process
 proto/ gen/             The Connect contract and its generated Go and TypeScript
-web/                    The UI (React, Vite, Tailwind); embed.go serves the build
+web/                    The UI (React, Vite, Tailwind); embed.go serves the build. web/*_test.go read its source;
+                        web/e2e are browser tests (Playwright) of the lists and the decision panel
 internal/testfix/       The shared fixture of the integration tests
 examples/helpdesk/      An embedded host: a ticket table guarded by mandate.may_write_for and builtin actions
 examples/webhook/       A reference receiver of deliveries (contract v2): signature, audience, once, deadline, explicit answer
@@ -89,6 +90,7 @@ docs/                   agents.md (connecting an agent), receivers.md (writing a
 - Every table with tenant data has a test that another tenant cannot read or write it. Every rule the database enforces has a test that bypasses the Go code and is refused by Postgres. What must hold when two things happen at once (the budget, one decision per proposal, the log) has a test that runs them at once.
 - Where two implementations must agree (a condition in Go and in SQL, a number as Go writes it and as `jsonb` keeps it), a test makes cases from a seed and fails on any difference. A normal run is short and from a fixed seed; `MANDATE_RANDOM_CASES=1000000 MANDATE_RANDOM_SEED=random` makes a hunt of it, and the seed is logged. What a hunt finds goes into the table of cases written by hand, with its fix. Logic that needs no database also has Go fuzz targets (`go test -run '^$' -fuzz FuzzCondition ./modules/mandates/`).
 - A new migration is held to `upgrade_test.go`, which loads the rows 0.1.0 wrote (`testdata/upgrade/v0.1.0.sql`) into its schema and upgrades them. The fixture is never edited: it is what a release wrote. What a proposal, a mandate and a delivery must do is in the model of `model_test.go`; a change to those rules changes the model in the same change.
+- The web app's behaviour that only a browser shows (paging, filters in the address, keyboard use, what is in view before a decision) is tested in `web/e2e` against a running server with the large demo tenant: `make demo-large`, `make run`, `make test-e2e`. CI runs them. The rest of the web app is held by source tests in `web/*_test.go`.
 - Run `go test -p 4 -timeout 600s ./...` (the parallelism bounds how many Postgres containers start at once). A single package: `go test -timeout 120s ./modules/proposals/`.
 - A failing test is never dismissed as unrelated without an explanation of why the change cannot have caused it.
 - Before handing over: `make lint`, `go vet`, and the tests of the packages you changed. Then review your own diff (in Claude Code, `/code-review`) and fix what you find, with a test per fix.
