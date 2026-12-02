@@ -2,6 +2,24 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: 0.3.0
+
+- **0.3.0 is cut** now that taking pgmandate into use is done as a whole, as decided below. It holds everything since 0.2.0: checks that hold up against slow checkers, a plain setup (one model page, reasons in plain words, `explain`), the overview and the operational minimum, the web UI overhaul, a stand-in checker on the command line, a tenant's setup as a file with `plan` and `apply`, the README as one page with the quickstart held to CI, and the showcase example.
+- **Three migrations since 0.2.0** (`0016` to `0018`: slow checkers, the overview, the lists). A database is upgraded when the server starts, as from every release since 0.1.0.
+- **The quickstart pulls this image.** Before it, the quickstart's text said to build from the clone; that sentence now matters only on a clone ahead of the release.
+- **Next is limits per key,** as before.
+
+## 2026-12-02: a showcase example, a trading agent on paper money
+
+Built as [design-portfolio-example.md](design-portfolio-example.md) sets out, from the plan the pre-pilot's session wrote and this side reviewed. No change to pgmandate but one sentence in the web UI, which said steering text was in a payload when it was in the agent's account.
+
+- **`examples/portfolio` is the showcase:** one agent, made of four sub-agents, trades for one person on a simulated account. Where she granted a mandate it trades on its own; the rest waits for her. It is what pgmandate is for, shown in a setting anyone follows, and it says on every screen that nothing in it is real.
+- **It uses pgmandate as an outsider,** to find the faults of what landed this month before a release does: the command line for the setup file, the people's API for decisions and the try, MCP for the agent. The code that runs the day imports only `sign` and the two reference examples from the module. What it met is in [feedback.md](feedback.md).
+- **One agent towards pgmandate.** The sub-agents, their debate and their models are the agent's own. The debate travels as the proposal's rationale and evidence. Messaging between agents and model routing stay off the roadmap.
+- **Every number a mandate reads is the broker's.** The trade actions are held to facts, and the broker works out each comparison (order value, cash left, share of the account), so a mandate never does arithmetic on what the agent wrote.
+- **The day is scripted and holds itself to the script:** no model is called, each idea says what is expected of it, and the run stops when pgmandate does otherwise. A golden test plays the whole day against a server started from the binary, on every pull request and nightly.
+- **Left out for now:** live models (no keys at hand, and an untested client is worse than none), a film, and the blind test that decides whether a film goes at the top of the README.
+
 ## 2026-12-02: the README is one page again
 
 Built as [design-readme.md](design-readme.md) sets out. No change to the code but the smoke test and a test.

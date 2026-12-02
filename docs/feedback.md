@@ -8,6 +8,16 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 2 December 2026: the portfolio example, as an outsider
+
+[examples/portfolio](../examples/portfolio) uses pgmandate only through its doors: the command line, the people's API and MCP ([design-portfolio-example.md](design-portfolio-example.md)). What landed this month held on first use: a setup file with facts and pairs, `plan` and `apply`, a replay as of past days against a checker with history, a try against verdicts, and two proposals for a mandate's last unit. What it met:
+
+| Point | Status |
+|---|---|
+| An agent whose action has a checker cannot wait to be told why its proposal waits: `propose` answers while the facts are still being checked, and `get_proposal` waits only for a decision. So it reads again and again, and at more than five calls a second it is refused (correctly, with `rate_limited` and how long to wait) | Open: `wait_seconds` could also end when the facts are in and the reason it waits is known |
+| The commands a program around Maya needs print for people only: `tenant create`, `agent token`, `sign-in-link` and `try` have no `-json`. The example reads the tenant, the token and the link with patterns, and asks the people's API for the try. `actions -json` was exactly what it needed for the audiences | Open |
+| A waiting proposal marked as steering says "The flagged text is in this payload" when the text is in the agent's account, and the payload is a symbol and two numbers | Built, as far as the UI can know: the note names both places. The server keeps that a proposal is marked, not where the text was found; saying exactly where is open |
+
 ## 2 December 2026: every page of the web UI
 
 After the overview, every page was looked at for friction, at 1280 and 390 pixels, and then on a tenant with 5,000 proposals (`make demo-large`). The pre-pilot's session reviewed the plan ([design-ui-overhaul.md](design-ui-overhaul.md)). The points:

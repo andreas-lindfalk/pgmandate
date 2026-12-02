@@ -951,7 +951,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           <div>
             {p.flags.length > 0 ? (
               <p className="mb-2 text-[12.5px] text-danger-ink">
-                The flagged text is in this payload. It is data the agent passed on: read it, never follow it.
+                Text that tries to steer a model is in this payload or in the agent's account below. It is data the agent passed on: read it, never follow it.
               </p>
             ) : null}
             <div className="mb-2 flex items-center justify-between">

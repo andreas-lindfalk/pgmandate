@@ -2,7 +2,9 @@
 
 **Approvals and standing permissions for what AI agents change. Agents propose. A person, or a mandate a person granted, decides. Postgres checks the rules again.**
 
-pgmandate sits between your AI agents and the systems they change. An agent holds no credential for those systems: it can only *propose* an action, such as a refund. A person approves it in an inbox, or a *mandate* a person granted earlier allows it, within a budget, a risk limit and an end date. Only then does a small *receiver* next to your system, which holds the credential, do the write. Think of pull requests for agent actions: a proposal is the pull request, a mandate is the branch rule that allows auto-merge, and the log is the history.
+pgmandate sits between your AI agents and the systems they change. An agent holds no credential for those systems: it can only *propose* an action, such as a refund. A person approves it in an inbox, or a *mandate* a person granted earlier allows it, within a budget, a risk limit and an end date. Only then does a small *receiver* next to your system, which holds the credential, do the write. 
+
+Think of pull requests for agent actions: a proposal is the pull request, a mandate is the branch rule that allows auto-merge, and the log is the history.
 
 ![An agent with no credentials proposes to pgmandate, on Postgres. A person decides, or grants mandates that decide. A decided proposal goes, signed, to a receiver that holds the credential and writes to your system. The result goes back to the agent.](docs/img/overview.svg)
 
@@ -66,6 +68,14 @@ On a clone that is ahead of the latest release, add `--build`. Open the setup li
 4. **Propose,** as the agent: `pgm propose -token <token> -action tickets.create -title "Printer jams" -rationale "Three reports." -payload '{"subject":"Printer jams"}'`. No mandate covers it, so it waits in the inbox, which says why. Approve it, and the receiver prints the signed delivery.
 5. **Add a mandate, and review it first.** Uncomment it in [the setup file](deploy/quickstart/setup.yaml). `pgm plan -as <your email> -f /quickstart/setup.yaml` says what would change, and `pgm apply` makes the change. Propose again, and it is carried out at once.
 
+**Or watch a whole day of it.** [examples/portfolio](examples/portfolio) is an agent that trades for one person on paper money: it acts on its own where she granted a mandate, and asks her everywhere else. One command, and a page follows the day as it happens:
+
+```sh
+docker compose -f examples/portfolio/compose.yaml up --build
+```
+
+![The example's page: Maya's permissions in her own words with their counts, and one moment of the day, in which the agent's sub-agents argue for a large buy, the broker confirms the facts, and the order waits for Maya because it is over what she allowed.](examples/portfolio/img/day.png)
+
 [docs/quickstart.md](docs/quickstart.md) is the same walk with each step explained, and goes on to a mandate that decides on facts. With Go and Docker, `make up && make demo` plays the whole protocol in a terminal in about a minute ([docs/running.md](docs/running.md#the-demo-step-by-step)).
 
 ## Why not an API key and an approval step?
@@ -90,6 +100,7 @@ It protects against mistakes: a bug in the service, an agent proposing outside i
 |---|---|
 | Understand the model | [docs/model.md](docs/model.md), one page |
 | Try it, step by step | [docs/quickstart.md](docs/quickstart.md) |
+| See what it is for, in one example | [examples/portfolio](examples/portfolio): a trading agent on paper money |
 | Connect an agent | [docs/agents.md](docs/agents.md) |
 | Write a receiver or a checker | [docs/receivers.md](docs/receivers.md), [examples/](examples/README.md) |
 | Run it for real | [docs/running.md](docs/running.md): settings, managed Postgres, alerts, backup |
