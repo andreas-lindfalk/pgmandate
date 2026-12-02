@@ -2,6 +2,19 @@
 
 What others ship that overlaps with pgmandate, going by their own documentation as of November 2026, checked again on the 27th. What is particular to pgmandate, and what it shares with others, is in [scope.md](scope.md#what-it-brings).
 
+## Why not an API key and an approval step?
+
+That works for one agent in one framework, but the agent still holds a key it could use without asking. Others close part of the gap:
+- **Gateways** such as AWS's AgentCore Policy and the MCP gateways of TrueFoundry and Permit.io decide per call in front of the tool, and some let one approval cover the next minutes.
+- **Governance libraries** such as Microsoft's Agent Governance Toolkit run policies, budgets and approvals inside the agent's own process.
+- **Credential brokers** such as Auth0's Token Vault keep the key away from the agent.
+
+A mandate is a different kind of permission: one row a named person granted, cited by every decision it allows, on a database the agent cannot reach, which enforces it again, conditions included, and which can decide on facts your own system signs rather than on what the agent claims. A condition that cannot be evaluated never allows. What pgmandate lacks is high availability, and a receiver is yours to write.
+
+A gateway and pgmandate work together: agents can reach pgmandate's MCP endpoint through a gateway you already run ([scope.md](scope.md#behind-a-gateway-or-a-framework-you-already-have)).
+
+## What others ship
+
 | Approach | Examples | What it decides | Relation to pgmandate |
 |---|---|---|---|
 | Gateways and cloud agent platforms | AgentCore Policy (Cedar, and temporal policies in Dogwood), agentgateway, Docker, Permit.io and TrueFoundry MCP gateways | Allow, deny or ask, per tool call, in front of the tool. Many hold the tool's credential. AgentCore's temporal policies also count and sum calls within one session, over at most 24 hours, and a policy can run in a log-only mode first | Complementary, and overlapping where a gateway holds the key. A mandate is a named person's grant over months, with a policy reference, on your own Postgres, and a person decides what it does not cover |
@@ -27,4 +40,4 @@ Keeping credentials away from agents and asking a person before risky calls is, 
 - **Identity platforms**, such as Microsoft Entra Agent ID with Agent 365, and Okta, give agents an identity, an owner and access reviews.
 - **Agent frameworks** have approval steps inside one run.
 
-What pgmandate does differently, and what it lacks, is in the README's [Why not an API key and an approval step?](../README.md#why-not-an-api-key-and-an-approval-step).
+What pgmandate does differently, and what it lacks, is at the top of this page: [Why not an API key and an approval step?](#why-not-an-api-key-and-an-approval-step)

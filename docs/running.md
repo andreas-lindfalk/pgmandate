@@ -27,7 +27,7 @@ It ends with the commands for what to do next:
 - The demo's receiver stops with the demo. Start the one it prints (`go run ./cmd/pgmandate receiver ...`) in another terminal, so that what you approve has somewhere to land. Without it a delivery retries and then shows as not delivered, and you can send it again before its deadline.
 - The token the demo prints connects your own agent ([agents.md](agents.md)). Its budget is spent, so grant a new mandate in the UI to see proposals go through by themselves.
 
-Each `make demo` adds another tenant with the same name; `make reset` starts clean. `make demo-ui-gifs` records the README's films of the UI: from a clean `make reset && make up && make demo`, with `make run` and the demo's receiver running, as `MANDATE_AGENT_TOKEN=<the token it printed> make demo-ui-gifs`. It needs Playwright's Chromium (`cd web && pnpm exec playwright install chromium`) and ffmpeg, and since it approves the demo's refund and grants a mandate, each recording starts from that clean reset again ([web/scripts/record-ui.mjs](../web/scripts/record-ui.mjs)). `make demo-terminal-gif` records its terminal film (with vhs and tmux).
+Each `make demo` adds another tenant with the same name; `make reset` starts clean.
 
 `make demo-large` seeds one tenant, *Harbor Analytics*, with a tenant's volume, to try the web UI on: 5,000 proposals from four agents over eight actions, about 20,000 events, and every outcome the record can hold. It takes about three minutes, and runs through the agent contract and a receiver and a checker of its own, which stop when it ends; then `make run` and sign in as `maya@harbor.example` (owner) or `tom@harbor.example` (reviewer). `make test-e2e` runs the browser tests of the lists and the decision panel against that server ([web/e2e](../web/e2e)); CI runs them on the same tenant of 5,000 proposals.
 
@@ -333,6 +333,8 @@ The binary reports what `git describe --tags` says of the commit: the tag itself
 ## Releasing
 
 Before the tag, set `until` in [deploy/quickstart/setup.yaml](../deploy/quickstart/setup.yaml) about eleven months ahead: a mandate holds at most 366 days, so the quickstart's example dates pass.
+
+When the web UI has changed what the README's three pictures show, take them again: walk [the quickstart](quickstart.md) to its end, and run [web/scripts/readme-shots.mjs](../web/scripts/readme-shots.mjs) with a sign-in link, as its first lines say.
 
 Push a tag, or publish a release on GitHub with a new tag:
 

@@ -95,6 +95,20 @@ Hashes and digests are computed over a canonical JSON form, so they can be check
 
 Deliveries are signed with an Ed25519 key from the environment, never stored in the database, and published at `/.well-known/pgmandate-keys`. Each webhook action has an audience, `pgm:<tenant>:<key>:<random>`, drawn by the database when the action is defined, defined again after removal, or moved, and named in the signed body, so a receiver accepts only deliveries for its own action and tenant. A delivery is sent to the action's address and audience as recorded; when an owner moves the action, deliveries never possibly sent move with it in the same transaction, and the move is logged.
 
+## Why Postgres
+
+**Why a database at all.** The decision, the budget it spends, the delivery it records and the log event commit in one transaction, or not at all, so two servers cannot both spend the last of a budget. The rules hold on every path that writes, whether the server, a Go service that embeds pgmandate, or the command line, so a bug in the service cannot record what they refuse. The tests check this by writing to the database directly, past the Go code. And the record of who allowed what is in a database you run, back up and audit yourself. When it is a Postgres kept for pgmandate alone, that record is also apart from your systems' data, out of reach of a bug or a person with access only to them.
+
+**Why Postgres, and not MySQL, Spanner or SQLite.** The second gate is built from features that Postgres has together and the others lack:
+
+- **Row level security.** Thirteen policies keep each tenant's rows apart from the server's own role, not only in its queries. MySQL and SQLite have no row level security.
+- **Triggers that can refuse.** Thirty-six triggers in PL/pgSQL check each proposal, decision, mandate, check of facts and log entry, and refuse with their own message. They read who is acting from a scope the transaction declares with `set_config`, which lasts for that transaction and no longer. Spanner has no triggers.
+- **The rule, in the database.** A mandate's condition is kept as a plan in `jsonb`. Postgres checks the plan when the mandate is granted, and evaluates it on the payload actually executed and the facts the decision cites.
+- **The job queue in the same transaction.** Deliveries are jobs in [River](https://riverqueue.com), a queue built on Postgres, so a delivery's job commits with its decision or not at all.
+- **It runs everywhere.** Every cloud offers it managed, setup needs no superuser, and it runs on-premise and in a test container, with no licence to buy.
+
+So the store is not pluggable: the database as a second gate is the point. Nor is pgmandate a Postgres extension. It is a server that keeps its tables in schemas of their own, in a database of yours: on a Postgres server you already run, or on one kept for it.
+
 ## People and sign-in
 
 A session is a random token; only its hash is stored. It reaches the server as a bearer header, or as an HttpOnly cookie set when a person signs in (the OpenID Connect callback, a setup or sign-in link, or dev login). Dev login, with an email only, exists for local use and is refused unless the server listens on loopback and the request asks for localhost.
