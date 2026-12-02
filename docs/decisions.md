@@ -2,6 +2,17 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: a stand-in checker on the command line
+
+Built as [design-checker-standin.md](design-checker-standin.md) sets out. No migration, and no change to the check contract or the kernel.
+
+- **`pgmandate checker` stands in for a checker,** as `pgmandate receiver` does for a receiver: it verifies each check as a checker must, and answers from a file of records a person writes, picked by one field of the payload. `pgmandate checker key` makes its key and prints the public half, and defining an action prints the command that starts it, so the three steps need no knowledge of the protocol.
+- **It never fills a fact in from the agent's claim.** A payload that names no record is refused, and the proposal waits for a person. A record is answered as it is written, digit for digit.
+- **Its facts are a replica's, always,** never the system of record's. An action held to facts from the record (`facts_from_record`) is therefore never allowed, live, on a file. No third source was added to the contract.
+- **It may answer live proposals,** and is not for production: a file, no history, check ids kept in memory. Going on to a real checker means replacing its key on the action, not adding one beside it; the docs and the command say so.
+- **A file that cannot be read whole is not a refusal:** nothing is answered and pgmandate asks again, so a file caught half way through a save, or fixed a moment later, recovers.
+- **The Docker quickstart keeps the stand-in's key in its volume and mounts the records from the clone,** since the image has no shell and keeps nothing else. CI makes the container again in between to hold both.
+
 ## 2026-12-02: a web UI that holds up in daily use
 
 Built as [design-ui-overhaul.md](design-ui-overhaul.md) sets out (migration `0018`).

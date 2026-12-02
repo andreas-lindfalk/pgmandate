@@ -73,6 +73,64 @@ Once there is a record, `pgmandate try` with a grant's flags, less `-policy`, `-
 
 A new agent starts in a dry run unless it is created with `-mode live`: see [a dry run first](agents.md#a-dry-run-first).
 
+**A rule on facts, before a checker exists.** `pgmandate checker` stands in for a checker as `pgmandate receiver` does for your system: it answers each check from a file of records you write ([design-checker-standin.md](design-checker-standin.md)).
+
+```sh
+./pgmandate checker key                    # makes its key once, in .local/checker.key, and prints the public key
+./pgmandate action define -tenant $T -as alice@acme.example -key refunds.issue -risk low -may-execute \
+  -url http://127.0.0.1:8586/ -schema '{"type":"object","required":["order_id","amount_paid"],"properties":{"order_id":{"type":"string"},"amount_paid":{"type":"number"}}}' \
+  -facts-schema '{"type":"object","properties":{"order_id":{"type":"string"},"customer_id":{"type":"string"},"amount_paid":{"type":"number"}}}' \
+  -check-url http://127.0.0.1:8587/ -fact-keys <the public key> -fact-pairs amount_paid=amount_paid
+# prints both audiences, and the two commands below filled in
+
+./pgmandate checker -tenant $T -audience <check audience> -facts facts.json   # in another terminal
+# Stop the receiver from before and start it again with both actions' audiences:
+./pgmandate receiver -tenant $T -audience <the tickets.create audience>,<the refunds.issue audience>
+
+./pgmandate grant -tenant $T -as alice@acme.example -agent <agent id> -actions refunds.issue -max-risk low -budget 20 -policy "AI policy v1" \
+  -condition 'facts.amount_paid <= 50'
+```
+
+`facts.json` holds the records per action key, each picked by one field of the payload. This is the quickstart's, [deploy/quickstart/facts/facts.json](../deploy/quickstart/facts/facts.json):
+
+```json
+{
+  "refunds.issue": {
+    "by": "order_id",
+    "records": {
+      "ORD-1001": { "order_id": "ORD-1001", "customer_id": "C-17", "amount_paid": 240 },
+      "ORD-1002": { "order_id": "ORD-1002", "customer_id": "C-18", "amount_paid": 35 },
+      "ORD-1003": { "order_id": "ORD-1003", "customer_id": "C-19", "amount_paid": 30 }
+    }
+  }
+}
+```
+
+Then propose as the agent, and see the four outcomes:
+
+```sh
+./pgmandate propose -token <the agent's token> -action refunds.issue -title "Refund ORD-1002" -rationale "Returned." -payload '{"order_id":"ORD-1002","amount_paid":35}'
+# executed: the record agrees with the claim, and 35 is within the mandate's 50
+./pgmandate propose -token <the agent's token> -action refunds.issue -title "Refund ORD-1003" -rationale "Returned." -payload '{"order_id":"ORD-1003","amount_paid":25}'
+# waits (facts_mismatch): the agent claims 25, the record says 30. Both are within 50: only the pair stops it
+./pgmandate propose -token <the agent's token> -action refunds.issue -title "Refund ORD-1001" -rationale "Returned." -payload '{"order_id":"ORD-1001","amount_paid":240}'
+# waits (condition_not_met): the claim is true, and 240 is over the limit. The condition reads the record,
+# not the claim, so a claim of less would not get past it either
+./pgmandate propose -token <the agent's token> -action refunds.issue -title "Refund ORD-9999" -rationale "Returned." -payload '{"order_id":"ORD-9999","amount_paid":20}'
+# waits (facts_missing): the file holds no such order, so the stand-in refuses the check
+```
+
+The stand-in prints each check and the record it answered, or why it refused. It does not know which claims are paired with which facts, so a mismatch shows as the record it answered: that the claim disagrees is said in the inbox and by `./pgmandate proposals -tenant $T`.
+
+- The file is read on every check, so an edit changes the next answer. A file caught half way through a save answers nothing, and pgmandate asks again. A record or an action written twice is refused, since one of the two would be answered without a word.
+- A payload that names no record is refused, and the proposal waits for a person: a record is never filled in from what the agent claims.
+- It answers as a replica, never as the system of record, so an action defined with `-facts-from-record` is never allowed, live, on a file.
+- It has no history: a check as of a past time is refused, so a `try` or a replay over past proposals gets no facts from it.
+- Only `checker key` makes the key. The stand-in started where there is none says so and stops, so it never signs with a key the action does not trust; name the file with `-key-file` when you start it from another folder.
+- It fetches pgmandate's keys when it starts: start it again after the server's signing key is rotated.
+- It is not a checker for production. When a real one takes over, give the action the real checker's key in place of the stand-in's (`-fact-keys` replaces the list); `pgmandate actions` shows whose keys an action trusts.
+
+
 ## Running it
 
 One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.2.0`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.2.0 version` prints the release; without arguments it serves.
@@ -124,6 +182,8 @@ From there the owner works in the UI. Locally the same command is `go run ./cmd/
 | `MANDATE_SIGNING_KEY_CREATE` | `true` makes the file named by `MANDATE_SIGNING_KEY_FILE` once, when it does not exist, with a new key readable only by its owner, as the quickstart does. Without it a missing file stops the server, so a mistyped path never makes a key receivers do not trust |
 | `MANDATE_SIGNING_KEYS_PREVIOUS` | comma separated public keys, in standard base64, that are still published but no longer sign: how a key is rotated |
 | `MANDATE_RECEIVER_ADDR` | where `pgmandate receiver` and the demo's receiver listen, default `127.0.0.1:8586` |
+| `MANDATE_CHECKER_ADDR` | where `pgmandate checker`, the stand-in checker, listens, default `127.0.0.1:8587` |
+| `MANDATE_CHECKER_KEY_FILE` | the file the stand-in checker's own key is kept in, made once by `pgmandate checker key`; default `.local/checker.key`, beside the local signing key, where git and an image build leave it out; the quickstart keeps it in its volume |
 
 ### On a managed Postgres
 

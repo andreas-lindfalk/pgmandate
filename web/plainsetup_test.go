@@ -67,3 +67,13 @@ func TestARefusedCheckReadsAsOne(t *testing.T) {
 	}
 	require.Contains(t, page(t, "AgentsPage.tsx"), "used this month", "budgets counted as the mandates list counts them")
 }
+
+// When an action with a checker is saved, the card that tells the checker
+// its audience also shows the stand-in's command, filled in, for trying
+// rules on facts before a checker exists.
+func TestTheStandInCheckerIsOfferedWithTheCheckAudience(t *testing.T) {
+	src := page(t, "ActionsPage.tsx")
+	require.Contains(t, src, "{receiverFor.checkAudience && session.tenant ? (")
+	require.Contains(t, src, "text={`pgmandate checker -tenant ${session.tenant.tenantId} -audience ${receiverFor.checkAudience} -facts facts.json`}")
+	require.Contains(t, src, "Not for production.")
+}

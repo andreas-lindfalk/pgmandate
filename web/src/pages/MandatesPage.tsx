@@ -291,12 +291,23 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   // stays in the dialog's flow: the button that moved on may be gone
   // (Next becomes Grant), and the new step's fields are above it.
   const stepRefs = [React.useRef<HTMLDivElement>(null), React.useRef<HTMLDivElement>(null), React.useRef<HTMLDivElement>(null)];
+  // Focus is asked for with the step and given in an effect, once the step
+  // is on screen: a frame can come before React has shown it, and a field
+  // in a hidden step takes no focus.
+  const [focusAsk, setFocusAsk] = React.useState<{ step: number; on: "first" | "condition" } | null>(null);
+  React.useEffect(() => {
+    if (!focusAsk) return;
+    const target =
+      focusAsk.on === "condition"
+        ? conditionRef.current
+        : stepRefs[focusAsk.step - 1].current?.querySelector<HTMLElement>("input:not([disabled]), textarea, select, button:not([disabled]), [href]");
+    target?.focus();
+    // Only when focus is asked for: the refs are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAsk]);
   const goTo = (n: number) => {
     setStep(n);
-    requestAnimationFrame(() => {
-      const first = stepRefs[n - 1].current?.querySelector<HTMLElement>("input:not([disabled]), textarea, select, button:not([disabled]), [href]");
-      first?.focus();
-    });
+    setFocusAsk({ step: n, on: "first" });
   };
   // The mandate this grant replaces, when it is a change.
   const replacing = tryOnly || replaceDropped ? undefined : start?.replaces;
@@ -391,7 +402,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const showConditionError = () => {
     setConditionOpen(true);
     setStep(2);
-    requestAnimationFrame(() => conditionRef.current?.focus());
+    setFocusAsk({ step: 2, on: "condition" });
   };
   // A refusal of the condition is shown at the field, where it can be fixed:
   // only when there is one, and the server's message is about it.

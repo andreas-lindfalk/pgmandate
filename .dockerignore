@@ -7,3 +7,5 @@ web/dist
 .env.*
 /mandate
 /pgmandate
+# Local keys and scratch files: never part of a build
+.local

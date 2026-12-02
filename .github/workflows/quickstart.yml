@@ -12,6 +12,7 @@ on:
     paths:
       - "deploy/**"
       - "cmd/**"
+      - "internal/**"
       - "modules/**"
       - "pkg/**"
       - "mcp/**"

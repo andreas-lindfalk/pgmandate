@@ -72,6 +72,16 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
   pgmandate receiver -tenant ID -audience A1,A2 [-keys K1,K2 | -keys-url URL] [-addr 127.0.0.1:8586] [-brief]
                                      a local receiver that prints the deliveries it accepts; it trusts the
                                      server's published keys unless -keys names them
+  pgmandate checker key [-key-file .local/checker.key]
+                                     make the stand-in checker's key, once, and print its public half to
+                                     set on an action (action define -fact-keys)
+  pgmandate checker -tenant ID -audience A1,A2 -facts facts.json [-key-file .local/checker.key] [-keys K1,K2 | -keys-url URL]
+                    [-addr 127.0.0.1:8587] [-brief]
+                                     a local stand-in for a checker, to try rules on facts without writing
+                                     one: it answers each check from a file of records, {"<action>": {"by":
+                                     "<payload field>", "records": {"<value>": {<facts>}}}}, read anew every
+                                     time. No record: refused, and the proposal waits for a person. Its
+                                     facts are a file's, answered as a replica's: not for production
   pgmandate propose -token mnd_... -action a.b -title T -rationale WHY -payload '{...}' [-evidence '[...]'] [-key K] [-run R] [-url U] [-brief]
                     [-as-of 2026-11-01T09:00:00Z]
                                      propose as an agent over MCP, as any agent would, and print the answer;
@@ -189,6 +199,9 @@ Environment:
   MANDATE_OIDC_ISSUER, MANDATE_OIDC_CLIENT_ID, MANDATE_OIDC_CLIENT_SECRET, MANDATE_OIDC_REDIRECT_URL
   MANDATE_ALLOW_PRIVATE_CONNECTORS   true lets webhook connectors live on local and private addresses
   MANDATE_RECEIVER_ADDR      where receiver and the demo's receiver listen, default 127.0.0.1:8586
+  MANDATE_CHECKER_ADDR       where checker, the stand-in checker, listens, default 127.0.0.1:8587
+  MANDATE_CHECKER_KEY_FILE   the file the stand-in checker's own key is kept in, made once by checker key;
+                             default .local/checker.key
   MANDATE_AGENT_TOKEN        the token propose uses when -token is not given
   MANDATE_SIGNING_KEY        the Ed25519 seed deliveries are signed with, 32 bytes in standard base64
   MANDATE_SIGNING_KEY_FILE   the same, in a file. Without either, on a loopback address, one is made
@@ -230,10 +243,14 @@ type config struct {
 	// allowPrivate lets webhook connectors live on local and private addresses.
 	allowPrivate bool
 	receiverAddr string
-	publicUrl    string
-	devLogin     bool
-	sessionTtl   time.Duration
-	oidc         *auth.OidcConfig
+	// checkerAddr and checkerKeyFile are the stand-in checker's: where it
+	// listens, and the file its own key is kept in.
+	checkerAddr    string
+	checkerKeyFile string
+	publicUrl      string
+	devLogin       bool
+	sessionTtl     time.Duration
+	oidc           *auth.OidcConfig
 }
 
 func loadConfig() (config, error) {
@@ -246,6 +263,11 @@ func loadConfig() (config, error) {
 		ownerGiven:   os.Getenv("MANDATE_DATABASE_URL") != "",
 		allowPrivate: env("MANDATE_ALLOW_PRIVATE_CONNECTORS", "false") == "true",
 		receiverAddr: env("MANDATE_RECEIVER_ADDR", "127.0.0.1:8586"),
+
+		checkerAddr: env("MANDATE_CHECKER_ADDR", "127.0.0.1:8587"),
+		// Beside the local signing key: .local is ignored by git and by the
+		// image's build, so the key is never committed or copied by accident.
+		checkerKeyFile: env("MANDATE_CHECKER_KEY_FILE", ".local/checker.key"),
 
 		appPasswordGiven: os.Getenv("MANDATE_APP_PASSWORD") != "",
 		clientIpHeader:   os.Getenv("MANDATE_CLIENT_IP_HEADER"),
@@ -425,6 +447,8 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 		return Demo(ctx, appUrl, cfg.receiverAddr, signer, out)
 	case "receiver":
 		return receiver(ctx, cfg, args, out)
+	case "checker":
+		return checkerCommand(ctx, cfg, args, out)
 	case "propose":
 		return proposeCommand(ctx, cfg, args, out)
 	case "tenant", "person", "agent", "action", "notify":
@@ -706,23 +730,33 @@ func localSigningKey() (string, error) {
 // create is not set, a missing file is an error, so a mistyped path never
 // quietly makes a key that receivers do not trust.
 func keyFile(path string, create bool) (string, error) {
+	text, made, err := keyFileMade(path, create)
+	if made {
+		slog.Warn("made a new signing key; receivers trust its public half from /.well-known/pgmandate-keys", "file", path)
+	}
+	return text, err
+}
+
+// keyFileMade reads the key in the file, or makes one there once when
+// create is set, and says whether it made it.
+func keyFileMade(path string, create bool) (string, bool, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err == nil {
 		if strings.TrimSpace(string(raw)) == "" {
-			return "", fmt.Errorf("%s is empty; remove it, or put a key in it", path)
+			return "", false, fmt.Errorf("%s is empty; remove it, or put a key in it", path)
 		}
-		return strings.TrimSpace(string(raw)), nil
+		return strings.TrimSpace(string(raw)), false, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) || !create {
-		return "", err
+		return "", false, err
 	}
 	seed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(seed); err != nil {
-		return "", err
+		return "", false, err
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // the operator names the file
-		return "", err
+		return "", false, err
 	}
 	text := base64.StdEncoding.EncodeToString(seed)
 	// Written whole to a file of its own, then linked into place, which
@@ -730,23 +764,22 @@ func keyFile(path string, create bool) (string, error) {
 	// and of two servers starting at once only one key is kept.
 	tmp, err := os.CreateTemp(dir, ".signing-key-*")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer os.Remove(tmp.Name()) //nolint:errcheck
 	if _, err := tmp.WriteString(text + "\n"); err != nil {
 		_ = tmp.Close()
-		return "", err
+		return "", false, err
 	}
 	if err := tmp.Close(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := os.Link(tmp.Name(), path); errors.Is(err, fs.ErrExist) {
-		return keyFile(path, false)
+		return keyFileMade(path, false)
 	} else if err != nil {
-		return "", err
+		return "", false, err
 	}
-	slog.Warn("made a new signing key; receivers trust its public half from /.well-known/pgmandate-keys", "file", path)
-	return text, nil
+	return text, true, nil
 }
 
 // keysHandler publishes the public keys a receiver trusts, current first.
@@ -1566,10 +1599,16 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
 				defined.ConnectorAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
+			// The stand-in's line, filled in, as for the checker below.
+			fmt.Fprintf(out, "\nTo try it before your system receives, a stand-in prints what it is sent (one receiver takes several audiences, comma separated):\n  pgmandate receiver -tenant %s -audience %s\n",
+				tenantId, defined.ConnectorAudience)
 		}
 		if defined.CheckAudience != "" {
 			fmt.Fprintf(out, "check audience %s\n\nConfigure the checker with this audience and the tenant id: it answers nothing else. It verifies every check with the keys at %s/.well-known/pgmandate-keys, and signs its facts with the key you gave.\n",
 				defined.CheckAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
+			// The stand-in's line, filled in: the audience is known only now.
+			fmt.Fprintf(out, "\nTo try it before a checker exists, a stand-in answers from a file of records. It signs with the key pgmandate checker key made, which must be the key this action was given:\n  pgmandate checker -tenant %s -audience %s -facts facts.json\n",
+				tenantId, defined.CheckAudience)
 		}
 		if os.Getenv("MANDATE_PUBLIC_URL") == "" && (defined.ConnectorAudience != "" || defined.CheckAudience != "") {
 			// The keys are the server's: this command knows its address only

@@ -1,0 +1,10 @@
+{
+  "refunds.issue": {
+    "by": "order_id",
+    "records": {
+      "ORD-1001": { "order_id": "ORD-1001", "customer_id": "C-17", "amount_paid": 240 },
+      "ORD-1002": { "order_id": "ORD-1002", "customer_id": "C-18", "amount_paid": 35 },
+      "ORD-1003": { "order_id": "ORD-1003", "customer_id": "C-19", "amount_paid": 30 }
+    }
+  }
+}
