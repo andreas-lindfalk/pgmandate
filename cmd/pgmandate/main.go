@@ -96,6 +96,7 @@ The commands below act on the database directly, as the person named with -as. R
                           [-fields '[{"path":"order.id","label":"Order","link":"https://shop.example/orders/{value}"}]']
                           (-fields replaces the fields a reviewer is shown; left out, they are kept)
                           [-description TEXT] [-department D]                    prints the webhook's audience
+                          Defining it again changes only what is given: every flag left out keeps what the action has.
                           A webhook needs -url and a schema. -wait is how long a proposal waits for a decision
                           before it expires (1m to 720h); -deliver-within how long after a decision its delivery
                           may be carried out (2m to 168h). -may-execute lets a mandate allow it without a person;
@@ -106,13 +107,21 @@ The commands below act on the database directly, as the person named with -as. R
                           checker signs them with a key you set (-fact-keys, its public keys), and a claim that
                           disagrees with the fact it is paired with leaves the proposal to a person. Each left
                           out is kept; -check-url "" removes the checker. Prints the checker's audience.
+                          [-facts-only] [-claim-fields a,b] [-facts-from-record]
+                          -facts-only: conditions of mandates covering it read facts, the action and -claim-fields only.
+                          -facts-from-record: a live proposal is allowed only on facts from the system of record.
   pgmandate action remove -tenant ID -as EMAIL -key a.b
-  pgmandate actions -tenant ID [-all]
+  pgmandate actions -tenant ID [-all] [-json]     each action, its audiences included; -json prints it whole, one a line
+  pgmandate explain -tenant ID [-agent ID] [-json]
+                  For each agent and action: whether it runs without a person, and if not, why; which
+                  mandates cover it, with their budget left this month.
   pgmandate grant -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N -policy REF
-                  [-days 90] [-department D] [-condition 'payload.amount <= 500']
+                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-anyway]
                   -budget is how many executions it may allow per month. Without -agent the mandate
-                  covers every agent of the tenant. -condition narrows it by the
-                  payload: fields compared with literals (== != < <= > >= in), combined with && || !.
+                  covers every agent of the tenant. -condition narrows it by the payload, and by
+                  facts.* for an action with a checker: fields compared with literals (== != < <= > >= in),
+                  combined with && || !. A grant that would allow nothing as written (a pattern that names
+                  no action, a risk below every action it covers) is refused with why, unless -anyway.
   pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
                 [-condition CEL] [-since 2006-01-02] [-until 2006-01-02] [-limit 50]
                   What the mandate would have done to the proposals already made, against what
@@ -385,7 +394,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 			return fmt.Errorf("%s needs a subcommand", command)
 		}
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
-	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions":
+	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
 		return admin(ctx, cfg, command, args, out)
 	case "verify-export":
 		return verifyExport(args, out)
@@ -904,7 +913,7 @@ func receiver(ctx context.Context, cfg config, args []string, out io.Writer) err
 	keysUrl := flags.String("keys-url", strings.TrimSuffix(cfg.publicUrl, "/")+"/.well-known/pgmandate-keys", "where to fetch the published keys")
 	brief := flags.Bool("brief", false, "print one line per delivery instead of its body")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("receiver: %w", err)
+		return helpOr(err, "receiver", flags, out)
 	}
 	tenantId, err := uuid.Parse(*tenant)
 	if err != nil || len(splitList(*audiences)) == 0 {
@@ -1049,7 +1058,7 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	brief := flags.Bool("brief", false, "print what happened in a few lines instead of the answer")
 	asOf := flags.String("as-of", "", "for a dry run that replays a past case: its cutoff, in RFC 3339, the time the facts are checked as of")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("propose: %w", err)
+		return helpOr(err, "propose", flags, out)
 	}
 	if *token == "" || *action == "" || *title == "" || *rationale == "" {
 		return errors.New("propose needs -token, -action, -title and -rationale")
@@ -1222,7 +1231,12 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	subject := flags.String("subject", "", "subject id")
 	limit := flags.Int("limit", 50, "limit")
 	all := flags.Bool("all", false, "include ended")
+	jsonOut := flags.Bool("json", false, "for actions and explain: print JSON, one object a line")
+	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to")
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return helpOr(err, command, flags, out)
+		}
 		return fmt.Errorf("%s: %w\n%s", command, err, usage)
 	}
 	if len(headTexts) > 0 && command != "verify" {
@@ -1247,7 +1261,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
-		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}},
+		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"json", []string{"actions", "explain"}}, {"anyway", []string{"grant"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
 			return fmt.Errorf("%s: -%s is for %s", command, only.flag, strings.Join(only.commands, " and "))
@@ -1401,12 +1415,41 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		} else if *schemaText != "" {
 			input.Schema = []byte(*schemaText)
 		}
-		// Defining replaces the fields and what the action declares about
-		// facts; on the command line, a definition that does not name one
-		// keeps what it has.
+		// On the command line, defining an action again changes only what
+		// it names: every setting left out keeps what the action has, so a
+		// new description never turns delegation off. A new action takes
+		// the defaults.
 		existing, err := kernel.Actions.Get(scoped, *key)
 		if err != nil && fault.CodeOf(err) != fault.NotFound {
 			return err
+		}
+		// A removed action defined again is a new one: it keeps nothing of
+		// what it was, delegation least of all.
+		if err == nil && existing.RemovedAt != nil {
+			existing, err = actions.Action{}, fault.New(fault.NotFound, "removed")
+		}
+		keptDelegation := err == nil && !given["may-execute"] && existing.MayExecute
+		if err == nil {
+			keepUnless(given, "description", &input.Description, existing.Description)
+			keepUnless(given, "risk", &input.Risk, existing.Risk)
+			keepUnless(given, "wait", &input.WaitLimit, existing.WaitLimit)
+			keepUnless(given, "deliver-within", &input.DeliverWithin, existing.DeliverWithin)
+			keepUnless(given, "may-execute", &input.MayExecute, existing.MayExecute)
+			keepUnless(given, "connector", &input.Connector, existing.ConnectorKind)
+			keepUnless(given, "url", &input.Url, existing.ConnectorUrl)
+			keepUnless(given, "department", &input.Department, existing.Department)
+			if !given["schema"] && !given["schema-file"] {
+				input.Schema = existing.Schema
+			}
+			// A setting given wins over one kept that it rules out: a
+			// connector other than a webhook has no address, and a high
+			// risk action defined as data is never delegated.
+			if given["connector"] && input.Connector != actions.ConnectorWebhook && !given["url"] {
+				input.Url = ""
+			}
+			if given["risk"] && input.Risk == mandates.RiskHigh && input.Connector != actions.ConnectorBuiltin && !given["may-execute"] {
+				input.MayExecute = false
+			}
 		}
 		input.FactsSchema, input.CheckUrl, input.FactPairs = existing.FactsSchema, existing.CheckUrl, existing.FactPairs
 		input.FactsValidFor, input.CheckWithin = existing.FactsValidFor, existing.CheckWithin
@@ -1448,6 +1491,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return err
 		}
 		printAction(out, defined)
+		if keptDelegation && defined.MayExecute {
+			// A left-out -may-execute used to turn delegation off; a script
+			// that relied on it is told.
+			fmt.Fprintln(out, "note: it still may run without a person under a mandate, kept from before; -may-execute=false turns that off")
+		}
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
 				defined.ConnectorAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
@@ -1455,6 +1503,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if defined.CheckAudience != "" {
 			fmt.Fprintf(out, "check audience %s\n\nConfigure the checker with this audience and the tenant id: it answers nothing else. It verifies every check with the keys at %s/.well-known/pgmandate-keys, and signs its facts with the key you gave.\n",
 				defined.CheckAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
+		}
+		if os.Getenv("MANDATE_PUBLIC_URL") == "" && (defined.ConnectorAudience != "" || defined.CheckAudience != "") {
+			// The keys are the server's: this command knows its address only
+			// when told.
+			fmt.Fprintf(out, "\nThe keys address assumes the server is at %s. If it is not, set MANDATE_PUBLIC_URL to its address in this shell.\n", strings.TrimSuffix(cfg.publicUrl, "/"))
 		}
 	case "agent limits":
 		id, err := uuid.Parse(*agentId)
@@ -1503,7 +1556,35 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return err
 		}
 		for _, e := range list {
+			if *jsonOut {
+				if err := json.NewEncoder(out).Encode(actionJson(e)); err != nil {
+					return err
+				}
+				continue
+			}
 			printAction(out, e)
+		}
+	case "explain":
+		var only *uuid.UUID
+		if *agentId != "" {
+			id, err := uuid.Parse(*agentId)
+			if err != nil {
+				return errors.New("-agent must be an agent id")
+			}
+			only = &id
+		}
+		explained, err := kernel.Explain(scoped, only)
+		if err != nil {
+			return err
+		}
+		for _, e := range explained {
+			if *jsonOut {
+				if err := json.NewEncoder(out).Encode(explainedJson(e)); err != nil {
+					return err
+				}
+				continue
+			}
+			printExplained(out, e)
 		}
 	case "grant":
 		input := mandates.Input{
@@ -1516,11 +1597,14 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			input.AgentId = &id
 		}
-		m, err := kernel.Mandates.Grant(scoped, input)
+		m, notes, err := kernel.GrantChecked(scoped, input, *anyway)
 		if err != nil {
 			return err
 		}
 		printMandate(out, m, 0)
+		for _, note := range notes {
+			fmt.Fprintf(out, "note: %s\n", note)
+		}
 	case "try":
 		if given["days"] || given["department"] {
 			return errors.New("try: a draft has no -days or -department; they decide nothing")
@@ -1586,8 +1670,15 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		waiting, err := kernel.WaitReasons(scoped, list)
+		if err != nil {
+			return err
+		}
 		for _, p := range list {
 			printProposal(out, p)
+			if reason, ok := waiting[p.Id]; ok && reason != "" {
+				printWaitReason(out, reason, p.ShownRisk())
+			}
 			if d, ok := delivered[p.Id]; ok {
 				printDelivery(out, d)
 			}
@@ -1708,6 +1799,9 @@ func verifyExport(args []string, out io.Writer) error {
 	var headTexts []string
 	flags.Func("head", "a head kept earlier, seq:hash, that the chain must still hold", collect(&headTexts))
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return helpOr(err, "verify-export", flags, out)
+		}
 		return fmt.Errorf("verify-export: %w\n%s", err, usage)
 	}
 	heads, err := parseHeads(headTexts)
@@ -1923,6 +2017,12 @@ func printAction(out io.Writer, e actions.Action) {
 		execute = "may execute under a mandate"
 	}
 	fmt.Fprintf(out, "action %-24s %-7s waits %s  %s  %s%s\n", e.Key, e.Risk, e.WaitLimit, execute, connector, state)
+	if e.Description != "" {
+		fmt.Fprintf(out, "  %s\n", e.Description)
+	}
+	if e.ConnectorAudience != "" {
+		fmt.Fprintf(out, "  receiver audience %s\n", e.ConnectorAudience)
+	}
 	for _, f := range e.Fields {
 		link := ""
 		if f.Link != "" {
@@ -1936,6 +2036,9 @@ func printAction(out io.Writer, e actions.Action) {
 			checker = "checked at " + e.CheckUrl + ", signed by " + strings.Join(e.KeyIds(), ", ")
 		}
 		fmt.Fprintf(out, "  facts %s; they hold %s, a check takes at most %s\n", checker, e.FactsValidFor, e.CheckWithin)
+		if e.CheckAudience != "" {
+			fmt.Fprintf(out, "  check audience %s\n", e.CheckAudience)
+		}
 		for _, p := range e.FactPairs {
 			fmt.Fprintf(out, "  pairs the claim %s with the fact %s\n", p.Claim, p.Fact)
 		}
@@ -2069,6 +2172,56 @@ func printProposal(out io.Writer, p proposals.Proposal) {
 		risk = "-"
 	}
 	fmt.Fprintf(out, "%s %-9s %-7s %-16s %q%s\n", p.Id, p.ShownStatus(), risk, action, p.Title, extra)
+}
+
+// helpOr answers -h with the command's part of the usage and its flags,
+// and returns any other parse error as the command's.
+func helpOr(err error, command string, flags *flag.FlagSet, out io.Writer) error {
+	if !errors.Is(err, flag.ErrHelp) {
+		return fmt.Errorf("%s: %w", command, err)
+	}
+	fmt.Fprint(out, commandUsage(command))
+	fmt.Fprintln(out, "\nFlags:")
+	flags.SetOutput(out)
+	flags.PrintDefaults()
+	flags.SetOutput(io.Discard)
+	return nil
+}
+
+// commandUsage is the command's lines of the usage: the line that starts
+// with it, and the lines that go on from it.
+func commandUsage(command string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(usage, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "pgmandate ") {
+			in = trimmed == "pgmandate "+command || strings.HasPrefix(trimmed, "pgmandate "+command+" ")
+		} else if trimmed == "" || !strings.HasPrefix(line, "    ") {
+			in = false
+		}
+		if in {
+			b.WriteString(line + "\n")
+		}
+	}
+	if b.Len() == 0 {
+		return "pgmandate " + command + "\n"
+	}
+	return b.String()
+}
+
+// keepUnless keeps an action's setting when its flag was not given.
+func keepUnless[T any](given map[string]bool, flag string, value *T, existing T) {
+	if !given[flag] {
+		*value = existing
+	}
+}
+
+// printWaitReason says why a proposal waits for a person: the family, the
+// sentence, and the code a script or the export reads.
+func printWaitReason(out io.Writer, code, risk string) {
+	r := proposals.ReasonFor(code, risk)
+	fmt.Fprintf(out, "  waits: %s. %s (%s)\n", proposals.FamilyLabel(r.Family), r.Person, r.Code)
 }
 
 func printEvent(out io.Writer, e events.Stored) {

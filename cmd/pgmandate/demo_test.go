@@ -230,10 +230,15 @@ func TestDemoAndCommandLine(t *testing.T) {
 	agentId := submatch(t, `agent ([0-9a-f-]{36})`, out.String())
 	agentToken := submatch(t, `token (mnd_\S+)`, out.String())
 
+	// No tickets action exists yet: the grant is refused as one that would
+	// allow nothing, unless the owner grants it anyway.
+	grant := []string{"-tenant", tenantId, "-as", "cli@test.example", "-agent", agentId, "-actions", "tickets.*", "-max-risk", "low", "-budget", "5", "-policy", "CLI-POLICY",
+		"-condition", `action == "tickets.create"`}
+	require.ErrorContains(t, run(ctx, "grant", grant, &out), "this mandate would not do what it seems to: tickets.* names no action of this tenant")
 	out.Reset()
-	require.NoError(t, run(ctx, "grant", []string{"-tenant", tenantId, "-as", "cli@test.example", "-agent", agentId, "-actions", "tickets.*", "-max-risk", "low", "-budget", "5", "-policy", "CLI-POLICY",
-		"-condition", `action == "tickets.create"`}, &out))
+	require.NoError(t, run(ctx, "grant", append(grant, "-anyway"), &out))
 	require.Contains(t, out.String(), "0 of 5 executions")
+	require.Contains(t, out.String(), "note: the agent is in dry run: nothing it proposes is carried out until it is live")
 	require.Contains(t, out.String(), `when action == "tickets.create"`)
 	require.Error(t, run(ctx, "grant", []string{"-tenant", tenantId, "-as", "cli@test.example", "-actions", "*", "-max-risk", "high", "-budget", "5", "-policy", "P"}, &out))
 
@@ -269,10 +274,60 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.create", "-risk", "low", "-may-execute", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`}, &out))
 	require.Regexp(t, `audience pgm:`+tenantId+`:tickets\.create:[0-9a-f]{16}`, out.String(), "the webhook's audience is printed for its receiver")
 	require.NotContains(t, out.String(), "mws_", "there is no secret any more")
+	if os.Getenv("MANDATE_PUBLIC_URL") == "" {
+		require.Contains(t, out.String(), "If it is not, set MANDATE_PUBLIC_URL to its address in this shell.", "the keys address is said to be assumed")
+	}
 	out.Reset()
 	require.NoError(t, run(ctx, "actions", []string{"-tenant", tenantId}, &out))
 	require.Contains(t, out.String(), "action tickets.create")
 	require.Contains(t, out.String(), "may execute under a mandate")
+	require.Regexp(t, `receiver audience pgm:`+tenantId+`:tickets\.create:[0-9a-f]{16}`, out.String(), "the audience is shown again, not only when defined")
+	out.Reset()
+	require.NoError(t, run(ctx, "actions", []string{"-tenant", tenantId, "-json"}, &out))
+	var whole map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var a map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &a), line)
+		if a["key"] == "tickets.create" {
+			whole = a
+		}
+	}
+	require.NotNil(t, whole, out.String())
+	require.Equal(t, "low", whole["risk"])
+	require.Equal(t, true, whole["mayExecute"])
+	require.Equal(t, map[string]any{"type": "object"}, whole["schema"], "the schema whole")
+	require.Regexp(t, `^pgm:`, whole["audience"])
+	require.Contains(t, whole, "deliverWithinSeconds")
+	require.Contains(t, whole, "department")
+	require.ErrorContains(t, run(ctx, "mandates", []string{"-tenant", tenantId, "-json"}, &out), "-json is for actions and explain")
+
+	// Defining it again changes only what is named: a new description keeps
+	// its risk, delegation, address and schema.
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.create", "-description", "Open a ticket"}, &out))
+	require.Contains(t, out.String(), "action tickets.create           low     waits 168h0m0s  may execute under a mandate  webhook https://helpdesk.example/hooks")
+	require.Contains(t, out.String(), "  Open a ticket\n")
+	require.Contains(t, out.String(), "note: it still may run without a person under a mandate, kept from before; -may-execute=false turns that off")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.create", "-may-execute=false"}, &out))
+	require.Contains(t, out.String(), "a person decides", "a setting named is changed")
+	require.Contains(t, out.String(), "  Open a ticket\n", "and the rest kept")
+	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "tickets.create", "-may-execute"}, &out))
+
+	// What runs without a person: the agent is in dry run, so nothing does,
+	// and it says what would once it is live.
+	out.Reset()
+	require.NoError(t, run(ctx, "explain", []string{"-tenant", tenantId, "-agent", agentId}, &out))
+	require.Contains(t, out.String(), "agent cli-bot ("+agentId+") in dry run: nothing it proposes is carried out")
+	require.Regexp(t, `runs   tickets\.create +Runs without a person, up to low risk, within the mandate's budget\. Only when the payload meets a mandate's condition`, out.String())
+	require.Contains(t, out.String(), "(CLI-POLICY): up to low risk, 0 of 5 used this month, when action == \"tickets.create\"")
+	out.Reset()
+	require.NoError(t, run(ctx, "explain", []string{"-tenant", tenantId, "-agent", agentId, "-json"}, &out))
+	var explained map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &explained))
+	require.Equal(t, true, explained["dryRun"])
+	require.ErrorContains(t, run(ctx, "explain", []string{"-tenant", tenantId, "-agent", "nope"}, &out), "-agent must be an agent id")
+	out.Reset()
 	require.Error(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "Bad.Key", "-url", "https://x"}, &out))
 
 	out.Reset()
@@ -281,8 +336,9 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, os.WriteFile(chainFile, out.Bytes(), 0o600))
 	out.Reset()
 	require.NoError(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile}, &out))
-	require.Contains(t, out.String(), "chain intact: 6 events, head 6:")
-	// The head kept at five events is held by the chain that grew since.
+	require.Contains(t, out.String(), "chain intact: 9 events, head 9:")
+	// The head kept at five events is held by the chain that grew since: the
+	// action defined, and defined three times again.
 	out.Reset()
 	require.NoError(t, run(ctx, "verify-export", []string{"-tenant", tenantId, "-file", chainFile, "-head", kept[1]}, &out))
 	require.Contains(t, out.String(), "holds the kept head "+kept[1])
@@ -606,6 +662,8 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.NoError(t, run(ctx, "proposals", []string{"-tenant", demoTenant(t, text), "-status", "pending"}, &out))
 	refund := regexp.MustCompile(`([0-9a-f-]{36}) pending   high    refunds.issue`).FindStringSubmatch(out.String())
 	require.NotNil(t, refund, out.String())
+	require.Contains(t, out.String(), "  waits: A person decides. A person always decides this action. (action_not_executable)\n",
+		"each waiting proposal says why, in words and as the code")
 	out.Reset()
 	require.NoError(t, run(ctx, "approve", []string{"-tenant", demoTenant(t, text), "-as", "alice@acme.example", "-proposal", refund[1], "-confirm"}, &out))
 	require.Contains(t, out.String(), "approved")
@@ -1032,4 +1090,58 @@ func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
 		"judged on facts signed by a key removed since: 1\n"+
 		"judged on facts as of a time the agent chose: 4, of which 2 allowed\n"+
 		"dry runs judged on a replica's facts where the system of record is required: 5, of which 1 allowed; live, they would have waited\n", out.String())
+}
+
+// Every command answers -h with its part of the usage and its flags, not
+// with an error.
+func TestEveryCommandAnswersHelp(t *testing.T) {
+	ctx := context.Background()
+	for _, command := range [][]string{{"receiver"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
+		var out bytes.Buffer
+		require.NoError(t, run(ctx, command[0], append(command[1:], "-h"), &out), command)
+		require.Contains(t, out.String(), "pgmandate "+strings.Join(command, " "), command)
+		require.Contains(t, out.String(), "\nFlags:\n", command)
+	}
+}
+
+// Defining an action again from the command line keeps what it is not
+// given, except what a setting given rules out; a removed action defined
+// again starts from the defaults.
+func TestDefiningAnActionAgain(t *testing.T) {
+	ctx := context.Background()
+	pg, err := testkit.StartPostgres(ctx)
+	require.NoError(t, err)
+	defer pg.Close()
+	t.Setenv("MANDATE_DATABASE_URL", pg.OwnerUrl)
+	t.Setenv("MANDATE_APP_PASSWORD", "app")
+	var out bytes.Buffer
+	require.NoError(t, run(ctx, "tenant", []string{"create", "-name", "Co", "-owner", "o@test.example", "-owner-name", "O"}, &out))
+	tenant := submatch(t, `tenant ([0-9a-f-]{36})`, out.String())
+	define := func(args ...string) (string, error) {
+		out.Reset()
+		err := run(ctx, "action", append([]string{"define", "-tenant", tenant, "-as", "o@test.example", "-key", "tickets.create"}, args...), &out)
+		return out.String(), err
+	}
+	_, err = define("-risk", "medium", "-may-execute", "-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`)
+	require.NoError(t, err)
+
+	got, err := define("-risk", "high")
+	require.NoError(t, err, "raising the risk to high turns delegation off, rather than refuse the kept -may-execute")
+	require.Contains(t, got, "high    waits 168h0m0s  a person decides  webhook https://helpdesk.example/hooks")
+	_, err = define("-risk", "high", "-may-execute")
+	require.ErrorContains(t, err, "always decided by a person", "named, the contradiction is refused")
+
+	got, err = define("-connector", "none")
+	require.NoError(t, err, "a connector without an address drops the kept one")
+	require.Contains(t, got, "  none")
+	require.NotContains(t, got, "helpdesk.example")
+
+	got, err = define("-connector", "webhook", "-url", "https://helpdesk.example/hooks", "-risk", "low", "-may-execute")
+	require.NoError(t, err)
+	require.Contains(t, got, "may execute under a mandate")
+	out.Reset()
+	require.NoError(t, run(ctx, "action", []string{"remove", "-tenant", tenant, "-as", "o@test.example", "-key", "tickets.create"}, &out))
+	got, err = define("-url", "https://helpdesk.example/hooks", "-schema", `{"type":"object"}`)
+	require.NoError(t, err)
+	require.Contains(t, got, "low     waits 168h0m0s  a person decides", "a removed action defined again keeps nothing of what it was")
 }

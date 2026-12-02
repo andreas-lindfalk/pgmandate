@@ -8,6 +8,32 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 1 December 2026: the first hour from five sides
+
+The pre-pilot's session graded a stranger's first hour C+ and overview and monitoring C−, and found the surface, not the engine, to be the weight. Five reviewers then ran pgmandate for real, each from one side (a newcomer, the UI, operations, the owner, the integrator), and a scripted walkthrough (setting up, then watching a seeded history) ran on `main` as a baseline. The newcomer got an agent working under a mandate on the first try; both walkers set up in about six minutes and both needed a rescue at the same place, the check audience; watching, their answers were right but put together from many screens. The points, checked against the code:
+
+| Point | Status |
+|---|---|
+| No single page, about 50 concepts before anything runs, and the README's "Try it" below most of them | Built: [model.md](model.md), one page; the README opens with where you end up, keeps "How it works" to four nouns, and puts a step-by-step "Try it" first among the how-tos ([design-plain-setup.md](design-plain-setup.md)) |
+| Three switches decide whether anything runs without a person, and the README named none | Built: named in the README, model.md and the action form ("Without a person?") |
+| Nothing says what an agent may do without a person | Built: `pgmandate explain`, `ExplainAgents`, and *Without a person* on each agent's card |
+| Why a proposal waits is 20 engineers' codes, worded three times | Built: five families and one table of sentences, read by the inbox, the CLI, notifications and the agent; the API returns `skip_family` and `skip_text` |
+| `action define` reset core flags it was not given, and kept facts flags | Built: it keeps every setting it is not given |
+| `grant` took a pattern that names no action, a risk below every action covered, a condition needing facts an action does not declare | Built: refused with the reason unless `-anyway` (the UI asks again); an agent in dry run, and a mandate every agent shares, are noted |
+| The check audience was shown nowhere after saving | Built: shown on save, on the action's card, and by `pgmandate actions` |
+| Registering an agent issued no token | Built: registering issues one, shown once |
+| A delivery that ran out after its receiver refused it said "could not be sent" | Built: the last attempt's failure stays in the error |
+| An object sent over HTTP as `payload` read as no payload | Built: the answer says the field is `payloadJson` |
+| `actions` printed no audiences and no machine-readable form; `-h` was an error | Built: audiences and description shown, `-json`, and `-h` on every command |
+| No overview of what happened, no counts per action or agent, no list of failed or stuck deliveries | Next branch: an overview page and a new inbox |
+| Backup and restore undocumented (a restore brings back what was revoked after the backup), failures logged at INFO without the tenant, no metrics | Next branch: a restore runbook, failures at WARN with tenant and action, the counters the alerts need |
+| Setup kept in a file, reviewed before it applies | Roadmap: `apply -f` with `plan`, after the overview |
+| A budget is per calendar month only; a total cap and a cap per key are asked for | Roadmap item 7, limits per key |
+| A checker needs code: there is no stand-in checker on the command line, as there is a receiver, nor a generated checker configuration; a checker's key id was defined only for pgmandate's keys | Built: the key id is defined in the checker's section ([receivers.md](receivers.md#writing-a-checker)). Open: a stand-in checker or a generated configuration, not yet placed |
+| The "changed, failed or flagged" family mixes harmless changes with failures | Decided: families are for reading; alerts, in the next branch, read the codes |
+
+The same walkthrough on the branch, with fresh walkers and the same seed: both set up in four to five minutes, and on the facts stretch one needed no rescue and one a rescue at a new place, a checker's key id, since documented. Nobody was held up by the check audience. Watching, what waits and why was read off the list in plain words, and what a revoke would stop came from `explain` in one step; counts per action and agent, failed deliveries in one place and each agent's record are still put together by hand, which is the next branch's work. A refused check that read like a confirmed one in the history, budgets counted as left in one place and used in another, and `budgets.spent` on an execution's basis (the count before it) were fixed or documented on the branch.
+
 ## 1 December 2026: a checker in front of a data warehouse
 
 The pre-pilot's session wrote a checker that reads a data warehouse, where one read can take longer than an attempt waited. Its three points and a follow-up, checked against the code:

@@ -222,3 +222,18 @@ func TestNextRetryStopsAtTheLastMomentAnAttemptMayOpen(t *testing.T) {
 	require.False(t, next.Before(before.Add(backoffMin)), "no deadline, no cap")
 	require.False(t, next.After(time.Now().Add(backoffMax)), "no deadline, no cap")
 }
+
+// The last failure recorded follows why a delivery ended, once: never the
+// end of an earlier round, never itself, never nested.
+func TestTheLastFailureRecordedIsSaidOnce(t *testing.T) {
+	ended := "the deadline came before the delivery could be sent"
+	require.Equal(t, "; the last failure recorded: the receiver answered 401 without an outcome",
+		lastAttempt(Delivery{LastError: "the receiver answered 401 without an outcome"}, ended))
+	require.Empty(t, lastAttempt(Delivery{}, ended), "no failure recorded")
+	require.Empty(t, lastAttempt(Delivery{LastError: ended}, ended), "the failure is why it ended")
+	require.Empty(t, lastAttempt(Delivery{LastError: "the action no longer has a webhook connector"}, ended), "an earlier round's end, before it was sent again")
+	require.Equal(t, "; the last failure recorded: the receiver answered 403 without an outcome",
+		lastAttempt(Delivery{LastError: ended + "; the last failure recorded: the receiver answered 403 without an outcome"}, "the deadline came"),
+		"sent again and ended again with no attempt between: the failure the earlier round recorded is carried on, once")
+	require.Equal(t, "; the last failure recorded: blocked: x", lastAttempt(Delivery{LastError: "blocked: x; the last failure recorded: older"}, ended), "never nested")
+}

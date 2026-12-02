@@ -59,11 +59,11 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 		}
 		input.AgentId = &id
 	}
-	m, err := h.kernel.Mandates.Grant(ctx, input)
+	m, notes, err := h.kernel.GrantChecked(ctx, input, req.GetAnyway())
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0)}, nil
+	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0), Notes: notes}, nil
 }
 
 func (h *mandateHandler) RevokeMandate(ctx context.Context, req *mandatev1.RevokeMandateRequest) (*mandatev1.RevokeMandateResponse, error) {
@@ -124,7 +124,13 @@ func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryManda
 func toTryReasons(counts map[string]int64) []*mandatev1.TryReason {
 	out := make([]*mandatev1.TryReason, 0, len(counts))
 	for reason, count := range counts {
-		out = append(out, &mandatev1.TryReason{Reason: reason, Count: count})
+		text := proposals.ReasonOf(reason).Person
+		if reason == mandates.SkipRiskAbove {
+			// A count holds proposals of every risk: high ones among them
+			// wait whatever the mandate.
+			text = "Its risk was above what the mandate allows, or high, which a person always decides."
+		}
+		out = append(out, &mandatev1.TryReason{Reason: reason, Count: count, Text: text})
 	}
 	slices.SortFunc(out, func(a, b *mandatev1.TryReason) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Reason, b.Reason))
@@ -144,6 +150,9 @@ func toTried(list []proposals.TriedProposal) []*mandatev1.TriedProposal {
 			DryRun: p.DryRun, ProposedAt: ts(p.ProposedAt), Allowed: p.Allowed, Reason: p.Reason,
 			Verdict: p.Verdict, VerdictReason: p.VerdictReason, EditAllowed: p.EditAllowed,
 		})
+		if p.Reason != "" {
+			out[len(out)-1].ReasonText = proposals.ReasonFor(p.Reason, p.Risk).Person
+		}
 	}
 	return out
 }

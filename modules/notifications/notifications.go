@@ -28,7 +28,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/notifications/internal/repo"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
@@ -350,40 +349,14 @@ func (s *Service) SendTest(ctx context.Context) error {
 	return nil
 }
 
-// reasons are the skip reasons as a person reads them in a chat tool. The web
-// app (skipText) and the agent API (agentapi) word the same reasons for their
-// own readers; a reason the database refused is worded in render.
-var reasons = map[string]string{
-	mandates.SkipNoMandate:             "no mandate covers it",
-	mandates.SkipRiskAbove:             "the risk is above what the mandate allows",
-	mandates.SkipBudgetSpent:           "the mandate's budget for this month is spent",
-	mandates.SkipConditionUnmet:        "the payload does not meet the mandate's condition",
-	proposals.SkipFlagged:              "it carries text that tries to steer a model",
-	proposals.SkipNotExecutable:        "a person always decides this action",
-	proposals.SkipActionFailed:         "the system that carries it out refused it",
-	proposals.SkipExecutionFailed:      "the execution failed",
-	proposals.SkipAgentRevoked:         "the agent is revoked",
-	proposals.SkipActionChanged:        "the action's risk was raised since it was proposed",
-	proposals.SkipPayloadInvalid:       "the payload no longer fits the action's schema",
-	proposals.SkipActionRemoved:        "the action has been removed, so it can only be rejected",
-	proposals.SkipNotConnected:         "the action is not connected, so it can only be rejected",
-	proposals.SkipFactsMissing:         "no facts were attested for it",
-	proposals.SkipFactsStale:           "its facts are too old to decide on",
-	proposals.SkipFactsKeyRemoved:      "its facts were signed by a key no longer trusted",
-	proposals.SkipFactsMismatch:        "a claim disagrees with the fact it is paired with",
-	proposals.SkipFactsNotFromRecord:   "its facts came from a copy, not the system of record",
-	proposals.SkipConditionReadsClaims: "the action is decided on facts only, and the mandate's condition reads the payload",
-}
-
 // render writes the message for the chat tool. Every value in it comes
 // from an owner's definitions or the server, and is escaped all the same.
 func (s *Service) render(kind string, m Message) map[string]any {
-	reason := reasons[m.Reason]
-	if code, ok := strings.CutPrefix(m.Reason, proposals.SkipRefused); ok && reason == "" {
-		reason = "the database refused to carry it out under its own rules (" + code + ")"
-	}
-	if reason == "" && m.Reason != "" {
-		reason = "it was left for a person"
+	// Why it waits, as the people who decide read it (proposals.ReasonFor).
+	// It is server text today; it is escaped all the same, as every value.
+	reason := ""
+	if m.Reason != "" {
+		reason = proposals.ReasonFor(m.Reason, m.Risk).Person
 	}
 	link := ""
 	if s.publicUrl != "" {
@@ -393,7 +366,7 @@ func (s *Service) render(kind string, m Message) map[string]any {
 		escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
 		text := fmt.Sprintf("*A proposal waits for a person:* `%s`, %s risk, from %s.", escape(m.Action), escape(m.Risk), escape(m.Agent))
 		if reason != "" {
-			text += " Why: " + reason + "."
+			text += " Why: " + escape(reason)
 		}
 		if link != "" {
 			text += " <" + link + "|Open it in pgmandate>"
@@ -403,7 +376,7 @@ func (s *Service) render(kind string, m Message) map[string]any {
 	escape := strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "'", "|", "\\|", "@", "@\u200b", "<", "\\<").Replace
 	text := fmt.Sprintf("**A proposal waits for a person:** `%s`, %s risk, from %s.", strings.ReplaceAll(m.Action, "`", "'"), escape(m.Risk), escape(m.Agent))
 	if reason != "" {
-		text += " Why: " + reason + "."
+		text += " Why: " + escape(reason)
 	}
 	if link != "" {
 		text += " Open it in pgmandate: " + link

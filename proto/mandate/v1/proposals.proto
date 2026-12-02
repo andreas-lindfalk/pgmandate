@@ -143,6 +143,12 @@ message Proposal {
   // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
   string skip_reason = 18;
+  // The family skip_reason belongs to (docs/model.md): person_decides,
+  // no_mandate, budget_spent, facts or attention; empty when it does not
+  // wait. Families may be added.
+  string skip_family = 33;
+  // skip_reason as a sentence for the people who decide.
+  string skip_text = 34;
   Delivery delivery = 19;
   // The payload as the agent proposed it. It differs from payload_json
   // when a person edited it on approval.

@@ -387,6 +387,7 @@ func (s *ApiSuite) Test_OwnerRunsTheTenantAndReviewerDecides() {
 	})
 	s.Require().NoError(err)
 	s.Require().Equal("flagged", byId[second.Id.String()].GetSkipReason())
+	s.Require().Equal(proposals.FamilyAttention, byId[second.Id.String()].GetSkipFamily())
 	s.Require().Equal("high", byId[second.Id.String()].GetRisk())
 
 	approved, err := s.props.ApproveProposal(reviewer, &mandatev1.ApproveProposalRequest{Id: first.Id.String(), Title: "Printer jams on floor 3", Note: "ok", PayloadJson: `{"subject":"Printer jams on 3"}`})
@@ -491,6 +492,66 @@ func (s *ApiSuite) Test_OwnerRunsTheTenantAndReviewerDecides() {
 
 // A high-risk proposal is approved over the people API only with the
 // explicit confirmation the inbox sends; without it nothing happens.
+// What each agent may do without a person, for the people who decide.
+// This suite runs no jobs, so nothing executes here, and the answer says so.
+func (s *ApiSuite) Test_ExplainSaysWhatRunsWithoutAPerson() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	m, err := s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{Actions: []string{"test.low"}, MaxRisk: mandates.RiskLow, BudgetCount: 3, PolicyRef: "P-9", Days: 30})
+	s.Require().NoError(err)
+
+	got, err := s.agents.ExplainAgents(reviewer, &mandatev1.ExplainAgentsRequest{AgentId: t.AgentId.String()})
+	s.Require().NoError(err)
+	s.Require().Len(got.GetAgents(), 1)
+	agent := got.GetAgents()[0]
+	s.Require().Equal(t.AgentId.String(), agent.GetAgent().GetId())
+	s.Require().False(agent.GetDryRun())
+	var low *mandatev1.ExplainedAction
+	for _, a := range agent.GetActions() {
+		if a.GetAction() == "test.low" {
+			low = a
+		}
+	}
+	s.Require().NotNil(low)
+	s.Require().False(low.GetAutonomous(), "no executions run in this suite")
+	s.Require().Equal(proposals.WhyIdle, low.GetWhy())
+	s.Require().Equal(proposals.FamilyAttention, low.GetFamily())
+	s.Require().Equal("A person decides: executions do not run on this server.", low.GetText())
+	s.Require().Equal(mandates.RiskLow, low.GetMaxRisk())
+	s.Require().Len(low.GetMandates(), 1)
+	covering := low.GetMandates()[0]
+	s.Require().Equal(m.Id.String(), covering.GetId())
+	s.Require().Equal("P-9", covering.GetPolicyRef())
+	s.Require().EqualValues(3, covering.GetBudgetCount())
+	s.Require().EqualValues(3, covering.GetRemaining())
+	s.Require().True(covering.GetEveryAgent(), "granted for every agent")
+
+	all, err := s.agents.ExplainAgents(reviewer, &mandatev1.ExplainAgentsRequest{})
+	s.Require().NoError(err)
+	s.Require().Len(all.GetAgents(), 1)
+	_, err = s.agents.ExplainAgents(reviewer, &mandatev1.ExplainAgentsRequest{AgentId: "nope"})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
+// A grant that would allow nothing is refused, naming why, unless anyway;
+// what does not stop a grant comes back beside it.
+func (s *ApiSuite) Test_AGrantSaysWhatItWouldNotDo() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	req := &mandatev1.GrantMandateRequest{AgentId: t.AgentId.String(), Actions: []string{"tikets.close"}, MaxRisk: "low", BudgetCount: 5, PolicyRef: "P", Days: 30}
+	_, err := s.mandates.GrantMandate(owner, req)
+	s.code(err, connect.CodeFailedPrecondition)
+	s.Require().ErrorContains(err, "tikets.close names no action of this tenant")
+	req.Anyway = true
+	granted, err := s.mandates.GrantMandate(owner, req)
+	s.Require().NoError(err)
+	s.Require().Equal([]string{"tikets.close"}, granted.GetMandate().GetActions())
+	s.Require().Equal([]string{"tikets.close names no action of this tenant"}, granted.GetNotes(), "granted anyway, the problem is still said")
+	shared, err := s.mandates.GrantMandate(owner, &mandatev1.GrantMandateRequest{Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 5, PolicyRef: "P", Days: 30})
+	s.Require().NoError(err)
+	s.Require().Equal([]string{"it covers every agent of the tenant, and they share its budget"}, shared.GetNotes())
+}
+
 func (s *ApiSuite) Test_AnUnknownStatusIsRefusedNotAnEmptyQueue() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
@@ -635,6 +696,8 @@ func (s *ApiSuite) Test_AWaitingProposalSaysWhatTheConditionMissed() {
 	got, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: p.Id.String()})
 	s.Require().NoError(err)
 	s.Require().Equal(mandates.SkipConditionUnmet, got.GetProposal().GetSkipReason())
+	s.Require().Equal(proposals.FamilyNoMandate, got.GetProposal().GetSkipFamily(), "the family beside the code")
+	s.Require().Equal("It does not meet the condition of any mandate that covers it.", got.GetProposal().GetSkipText())
 	s.Require().Equal([]string{"mandate " + m.Id.String()[:8] + ": payload.amount <= 500 (payload.amount is 750)"}, got.GetProposal().GetUnmetConditions())
 
 	// Another reason to wait says nothing about conditions.
@@ -1330,6 +1393,7 @@ func (s *ApiSuite) Test_ADraftMandateIsTried() {
 	s.Require().Len(got.GetLeftByReason(), 1)
 	s.Require().Equal(mandates.SkipConditionUnmet, got.GetLeftByReason()[0].GetReason())
 	s.Require().EqualValues(2, got.GetLeftByReason()[0].GetCount())
+	s.Require().Equal("It does not meet the condition of any mandate that covers it.", got.GetLeftByReason()[0].GetText())
 	s.Require().EqualValues(1, got.GetAllowedByVerdict().GetEdit())
 	s.Require().EqualValues(1, got.GetAllowedByVerdict().GetReject())
 	s.Require().EqualValues(1, got.GetLeftByVerdict().GetApprove())
@@ -1341,6 +1405,7 @@ func (s *ApiSuite) Test_ADraftMandateIsTried() {
 	s.Require().Equal("edit", first.GetVerdict())
 	s.Require().Equal("wrong_amount", first.GetVerdictReason())
 	s.Require().True(first.GetAllowed())
+	s.Require().Empty(first.GetReasonText(), "allowed: no reason")
 	s.Require().NotNil(first.EditAllowed)
 	s.Require().False(first.GetEditAllowed(), "60 is beyond the condition")
 	s.Require().Nil(got.GetObjected()[1].EditAllowed, "a rejection has no payload approved")

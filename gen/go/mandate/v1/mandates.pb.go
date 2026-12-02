@@ -275,7 +275,12 @@ type GrantMandateRequest struct {
 	Department  string `protobuf:"bytes,7,opt,name=department,proto3" json:"department,omitempty"`
 	// Optional: narrows the mandate by the content of a proposal, such as
 	// payload.amount <= 500 && payload.currency in ["EUR", "SEK"].
-	Condition     string `protobuf:"bytes,8,opt,name=condition,proto3" json:"condition,omitempty"`
+	Condition string `protobuf:"bytes,8,opt,name=condition,proto3" json:"condition,omitempty"`
+	// A grant that would not allow what it seems to (a pattern that names no
+	// action, no action it covers it can allow, a condition that needs facts
+	// an action does not declare) is refused with FailedPrecondition, naming
+	// each problem, unless anyway is set.
+	Anyway        bool `protobuf:"varint,9,opt,name=anyway,proto3" json:"anyway,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -366,9 +371,19 @@ func (x *GrantMandateRequest) GetCondition() string {
 	return ""
 }
 
+func (x *GrantMandateRequest) GetAnyway() bool {
+	if x != nil {
+		return x.Anyway
+	}
+	return false
+}
+
 type GrantMandateResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Mandate       *Mandate               `protobuf:"bytes,1,opt,name=mandate,proto3" json:"mandate,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Mandate *Mandate               `protobuf:"bytes,1,opt,name=mandate,proto3" json:"mandate,omitempty"`
+	// What to know about the grant that did not stop it, such as an agent in
+	// dry run, or a mandate every agent shares.
+	Notes         []string `protobuf:"bytes,2,rep,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -406,6 +421,13 @@ func (*GrantMandateResponse) Descriptor() ([]byte, []int) {
 func (x *GrantMandateResponse) GetMandate() *Mandate {
 	if x != nil {
 		return x.Mandate
+	}
+	return nil
+}
+
+func (x *GrantMandateResponse) GetNotes() []string {
+	if x != nil {
+		return x.Notes
 	}
 	return nil
 }
@@ -659,9 +681,12 @@ func (x *TryCounts) GetNone() int64 {
 // How many proposals the draft left to a person for one reason, a skip
 // reason as an execution writes it.
 type TryReason struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Reason        string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
-	Count         int64                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Reason string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
+	Count  int64                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// The reason as a sentence for the people who decide, as the inbox says
+	// it of a proposal waiting now.
+	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -710,6 +735,13 @@ func (x *TryReason) GetCount() int64 {
 	return 0
 }
 
+func (x *TryReason) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type TriedProposal struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -728,7 +760,9 @@ type TriedProposal struct {
 	VerdictReason string `protobuf:"bytes,12,opt,name=verdict_reason,json=verdictReason,proto3" json:"verdict_reason,omitempty"`
 	// For an edit: whether the draft would have allowed the payload the
 	// person approved. Unset when no such payload is kept.
-	EditAllowed   *bool `protobuf:"varint,13,opt,name=edit_allowed,json=editAllowed,proto3,oneof" json:"edit_allowed,omitempty"`
+	EditAllowed *bool `protobuf:"varint,13,opt,name=edit_allowed,json=editAllowed,proto3,oneof" json:"edit_allowed,omitempty"`
+	// reason as a sentence for the people who decide; empty when allowed.
+	ReasonText    string `protobuf:"bytes,14,opt,name=reason_text,json=reasonText,proto3" json:"reason_text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -852,6 +886,13 @@ func (x *TriedProposal) GetEditAllowed() bool {
 		return *x.EditAllowed
 	}
 	return false
+}
+
+func (x *TriedProposal) GetReasonText() string {
+	if x != nil {
+		return x.ReasonText
+	}
+	return ""
 }
 
 type TryMandateResponse struct {
@@ -1085,7 +1126,7 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\x13ListMandatesRequest\x12#\n" +
 	"\rinclude_ended\x18\x01 \x01(\bR\fincludeEnded\"G\n" +
 	"\x14ListMandatesResponse\x12/\n" +
-	"\bmandates\x18\x01 \x03(\v2\x13.mandate.v1.MandateR\bmandates\"\xf9\x01\n" +
+	"\bmandates\x18\x01 \x03(\v2\x13.mandate.v1.MandateR\bmandates\"\x91\x02\n" +
 	"\x13GrantMandateRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
 	"\aactions\x18\x02 \x03(\tR\aactions\x12\x19\n" +
@@ -1097,9 +1138,11 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\n" +
 	"department\x18\a \x01(\tR\n" +
 	"department\x12\x1c\n" +
-	"\tcondition\x18\b \x01(\tR\tcondition\"E\n" +
+	"\tcondition\x18\b \x01(\tR\tcondition\x12\x16\n" +
+	"\x06anyway\x18\t \x01(\bR\x06anyway\"[\n" +
 	"\x14GrantMandateResponse\x12-\n" +
-	"\amandate\x18\x01 \x01(\v2\x13.mandate.v1.MandateR\amandate\"&\n" +
+	"\amandate\x18\x01 \x01(\v2\x13.mandate.v1.MandateR\amandate\x12\x14\n" +
+	"\x05notes\x18\x02 \x03(\tR\x05notes\"&\n" +
 	"\x14RevokeMandateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
 	"\x15RevokeMandateResponse\"\x88\x02\n" +
@@ -1115,10 +1158,11 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\aapprove\x18\x01 \x01(\x03R\aapprove\x12\x12\n" +
 	"\x04edit\x18\x02 \x01(\x03R\x04edit\x12\x16\n" +
 	"\x06reject\x18\x03 \x01(\x03R\x06reject\x12\x12\n" +
-	"\x04none\x18\x04 \x01(\x03R\x04none\"9\n" +
+	"\x04none\x18\x04 \x01(\x03R\x04none\"M\n" +
 	"\tTryReason\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x03R\x05count\"\x96\x03\n" +
+	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"\xb7\x03\n" +
 	"\rTriedProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x16\n" +
@@ -1134,7 +1178,9 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	" \x01(\tR\x06reason\x12\x18\n" +
 	"\averdict\x18\v \x01(\tR\averdict\x12%\n" +
 	"\x0everdict_reason\x18\f \x01(\tR\rverdictReason\x12&\n" +
-	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01B\x0f\n" +
+	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01\x12\x1f\n" +
+	"\vreason_text\x18\x0e \x01(\tR\n" +
+	"reasonTextB\x0f\n" +
 	"\r_edit_allowed\"\x8f\x06\n" +
 	"\x12TryMandateResponse\x12\x16\n" +
 	"\x06judged\x18\x01 \x01(\x03R\x06judged\x12\x18\n" +

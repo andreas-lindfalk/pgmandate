@@ -634,8 +634,14 @@ type Proposal struct {
 	// refused_ followed by the database's error code, as
 	// in refused_permission_denied. Codes may be added: handle one you do not
 	// know as "waits for a person".
-	SkipReason string    `protobuf:"bytes,18,opt,name=skip_reason,json=skipReason,proto3" json:"skip_reason,omitempty"`
-	Delivery   *Delivery `protobuf:"bytes,19,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	SkipReason string `protobuf:"bytes,18,opt,name=skip_reason,json=skipReason,proto3" json:"skip_reason,omitempty"`
+	// The family skip_reason belongs to (docs/model.md): person_decides,
+	// no_mandate, budget_spent, facts or attention; empty when it does not
+	// wait. Families may be added.
+	SkipFamily string `protobuf:"bytes,33,opt,name=skip_family,json=skipFamily,proto3" json:"skip_family,omitempty"`
+	// skip_reason as a sentence for the people who decide.
+	SkipText string    `protobuf:"bytes,34,opt,name=skip_text,json=skipText,proto3" json:"skip_text,omitempty"`
+	Delivery *Delivery `protobuf:"bytes,19,opt,name=delivery,proto3" json:"delivery,omitempty"`
 	// The payload as the agent proposed it. It differs from payload_json
 	// when a person edited it on approval.
 	ProposedPayloadJson string `protobuf:"bytes,20,opt,name=proposed_payload_json,json=proposedPayloadJson,proto3" json:"proposed_payload_json,omitempty"`
@@ -832,6 +838,20 @@ func (x *Proposal) GetExecutionBasis() *ExecutionBasis {
 func (x *Proposal) GetSkipReason() string {
 	if x != nil {
 		return x.SkipReason
+	}
+	return ""
+}
+
+func (x *Proposal) GetSkipFamily() string {
+	if x != nil {
+		return x.SkipFamily
+	}
+	return ""
+}
+
+func (x *Proposal) GetSkipText() string {
+	if x != nil {
+		return x.SkipText
 	}
 	return ""
 }
@@ -2160,7 +2180,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x18RedeliverProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"M\n" +
 	"\x19RedeliverProposalResponse\x120\n" +
-	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xbf\t\n" +
+	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xfd\t\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -2186,7 +2206,10 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"created_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12C\n" +
 	"\x0fexecution_basis\x18\x11 \x01(\v2\x1a.mandate.v1.ExecutionBasisR\x0eexecutionBasis\x12\x1f\n" +
 	"\vskip_reason\x18\x12 \x01(\tR\n" +
-	"skipReason\x120\n" +
+	"skipReason\x12\x1f\n" +
+	"\vskip_family\x18! \x01(\tR\n" +
+	"skipFamily\x12\x1b\n" +
+	"\tskip_text\x18\" \x01(\tR\bskipText\x120\n" +
 	"\bdelivery\x18\x13 \x01(\v2\x14.mandate.v1.DeliveryR\bdelivery\x122\n" +
 	"\x15proposed_payload_json\x18\x14 \x01(\tR\x13proposedPayloadJson\x12#\n" +
 	"\rapproval_risk\x18\x15 \x01(\tR\fapprovalRisk\x12\x1c\n" +

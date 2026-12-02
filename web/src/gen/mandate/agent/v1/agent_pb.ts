@@ -981,6 +981,9 @@ export type Budget = Message<"mandate.agent.v1.Budget"> & {
   limit: number;
 
   /**
+   * On an execution's basis: how many executions the mandate had allowed
+   * this month before this one, so the last one allowed reads limit - 1.
+   *
    * @generated from field: optional int32 spent = 3;
    */
   spent?: number | undefined;

@@ -229,7 +229,7 @@ func (s *NotifiersSuite) Test_TheMessageCarriesNothingTheAgentWrote() {
 	content := posts[0].Body["content"].(string)
 	s.Require().Contains(content, "`test.manual`")
 	s.Require().Contains(content, "low risk")
-	s.Require().Contains(content, "a person always decides this action")
+	s.Require().Contains(content, "Why: A person always decides this action.")
 	s.Require().Contains(content, testfix.PublicUrl+"/inbox/"+p.Id.String())
 	for _, agentText := range []string{"everyone", "secret", "personal", "rationale"} {
 		s.Require().NotContains(content, agentText)
@@ -304,7 +304,7 @@ func (s *NotifiersSuite) Test_ARemovedActionIsTheReason() {
 	s.Require().Len(posts, 1)
 	text := posts[0].Body["text"].(string)
 	s.Require().Contains(text, "`notes.add`")
-	s.Require().Contains(text, "Why: the action has been removed, so it can only be rejected.")
+	s.Require().Contains(text, "Why: The action was removed, so it can only be rejected.")
 }
 
 func (s *NotifiersSuite) Test_ARefusalIsFinalAndAFailureIsRetried() {

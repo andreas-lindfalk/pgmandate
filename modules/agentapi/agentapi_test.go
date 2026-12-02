@@ -93,6 +93,16 @@ func (s *AgentApiSuite) mcpCall(token, tool string, arguments any) string {
 	return result.Content[0].(*sdk.TextContent).Text
 }
 
+// An agent that sends the payload as an object over HTTP, as it would over
+// MCP, is told where it goes.
+func (s *AgentApiSuite) Test_APayloadSentAsAnObjectOverHttpIsToldWhereItGoes() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	status, body := s.post(bearer{token: t.Token}, "Propose", `{"action":"test.manual","title":"Object","idempotencyKey":"run-1:1",
+		"rationale":"Why.","payload":{"subject":"x"}}`)
+	s.Require().Equal(http.StatusBadRequest, status, string(body))
+	s.Require().Contains(string(body), "no payload was given: over HTTP it is payloadJson")
+}
+
 // The same service answers over HTTP and over MCP, with the same answer:
 // over MCP the JSON text fields are objects, with every digit kept.
 func (s *AgentApiSuite) Test_TheSameAnswerOverMcpAndHttp() {

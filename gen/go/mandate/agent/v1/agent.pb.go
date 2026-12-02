@@ -1692,8 +1692,10 @@ func (x *ExecutionBasis) GetCondition() string {
 type Budget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// count, today the only kind.
-	Kind          string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	Limit         int32  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Kind  string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Limit int32  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// On an execution's basis: how many executions the mandate had allowed
+	// this month before this one, so the last one allowed reads limit - 1.
 	Spent         *int32 `protobuf:"varint,3,opt,name=spent,proto3,oneof" json:"spent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

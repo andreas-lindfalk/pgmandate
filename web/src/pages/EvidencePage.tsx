@@ -9,7 +9,7 @@ import { Badge, Card, EmptyState, ErrorState, Field, Input, Skeleton, StaleNote 
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { Link } from "react-router";
-import { actorLabel, countOf, eventLabel, formatDateTime, prettyJson, proposalEvents } from "@/lib/format";
+import { actorLabel, countOf, eventText, formatDateTime, prettyJson, proposalEvents } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 function download(name: string, text: string) {
@@ -152,10 +152,10 @@ export function EvidencePage() {
                     <td className="px-2 py-2" title={e.type}>
                       {proposalEvents.has(e.type) ? (
                         <Link to={`/inbox/${e.subjectId}`} className="underline-offset-2 hover:underline">
-                          {eventLabel[e.type] ?? e.type}
+                          {eventText(e.type, e.payloadJson)}
                         </Link>
                       ) : (
-                        (eventLabel[e.type] ?? e.type)
+                        eventText(e.type, e.payloadJson)
                       )}
                       {isDryRun(e.payloadJson) ? (
                         <Badge tone="accent" className="ml-2">

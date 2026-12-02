@@ -22,6 +22,376 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ExplainAgentsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One agent, or empty for every agent not revoked.
+	AgentId       string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExplainAgentsRequest) Reset() {
+	*x = ExplainAgentsRequest{}
+	mi := &file_mandate_v1_agents_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainAgentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainAgentsRequest) ProtoMessage() {}
+
+func (x *ExplainAgentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_agents_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainAgentsRequest.ProtoReflect.Descriptor instead.
+func (*ExplainAgentsRequest) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ExplainAgentsRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+type ExplainAgentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agents        []*ExplainedAgent      `protobuf:"bytes,1,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExplainAgentsResponse) Reset() {
+	*x = ExplainAgentsResponse{}
+	mi := &file_mandate_v1_agents_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainAgentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainAgentsResponse) ProtoMessage() {}
+
+func (x *ExplainAgentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_agents_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainAgentsResponse.ProtoReflect.Descriptor instead.
+func (*ExplainAgentsResponse) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ExplainAgentsResponse) GetAgents() []*ExplainedAgent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+type ExplainedAgent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// In dry run nothing the agent proposes is carried out; the actions say
+	// what would run once it is live.
+	DryRun        bool               `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	Actions       []*ExplainedAction `protobuf:"bytes,3,rep,name=actions,proto3" json:"actions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExplainedAgent) Reset() {
+	*x = ExplainedAgent{}
+	mi := &file_mandate_v1_agents_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainedAgent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainedAgent) ProtoMessage() {}
+
+func (x *ExplainedAgent) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_agents_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainedAgent.ProtoReflect.Descriptor instead.
+func (*ExplainedAgent) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ExplainedAgent) GetAgent() *Agent {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
+func (x *ExplainedAgent) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+func (x *ExplainedAgent) GetActions() []*ExplainedAction {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+type ExplainedAction struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Action string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Risk   string                 `protobuf:"bytes,2,opt,name=risk,proto3" json:"risk,omitempty"`
+	// Whether a mandate can carry it out without a person, within its budget
+	// and, when conditional, its condition.
+	Autonomous  bool `protobuf:"varint,3,opt,name=autonomous,proto3" json:"autonomous,omitempty"`
+	Conditional bool `protobuf:"varint,4,opt,name=conditional,proto3" json:"conditional,omitempty"`
+	// Why not, when not autonomous: the family (person_decides, no_mandate,
+	// attention) and the code (action_not_executable, action_not_connected,
+	// no_mandate, risk_above_mandate, or idle when executions do not run).
+	Family string `protobuf:"bytes,5,opt,name=family,proto3" json:"family,omitempty"`
+	Why    string `protobuf:"bytes,6,opt,name=why,proto3" json:"why,omitempty"`
+	// The highest risk a covering mandate allows, empty when none covers it.
+	MaxRisk string `protobuf:"bytes,7,opt,name=max_risk,json=maxRisk,proto3" json:"max_risk,omitempty"`
+	// Autonomous, and every mandate that allows it has spent its budget.
+	BudgetSpent bool `protobuf:"varint,8,opt,name=budget_spent,json=budgetSpent,proto3" json:"budget_spent,omitempty"`
+	// The answer in a sentence.
+	Text          string             `protobuf:"bytes,9,opt,name=text,proto3" json:"text,omitempty"`
+	Mandates      []*CoveringMandate `protobuf:"bytes,10,rep,name=mandates,proto3" json:"mandates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExplainedAction) Reset() {
+	*x = ExplainedAction{}
+	mi := &file_mandate_v1_agents_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainedAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainedAction) ProtoMessage() {}
+
+func (x *ExplainedAction) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_agents_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainedAction.ProtoReflect.Descriptor instead.
+func (*ExplainedAction) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ExplainedAction) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetRisk() string {
+	if x != nil {
+		return x.Risk
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetAutonomous() bool {
+	if x != nil {
+		return x.Autonomous
+	}
+	return false
+}
+
+func (x *ExplainedAction) GetConditional() bool {
+	if x != nil {
+		return x.Conditional
+	}
+	return false
+}
+
+func (x *ExplainedAction) GetFamily() string {
+	if x != nil {
+		return x.Family
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetWhy() string {
+	if x != nil {
+		return x.Why
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetMaxRisk() string {
+	if x != nil {
+		return x.MaxRisk
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetBudgetSpent() bool {
+	if x != nil {
+		return x.BudgetSpent
+	}
+	return false
+}
+
+func (x *ExplainedAction) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetMandates() []*CoveringMandate {
+	if x != nil {
+		return x.Mandates
+	}
+	return nil
+}
+
+// A mandate in force that covers the action, with its budget left this
+// month.
+type CoveringMandate struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	PolicyRef   string                 `protobuf:"bytes,2,opt,name=policy_ref,json=policyRef,proto3" json:"policy_ref,omitempty"`
+	MaxRisk     string                 `protobuf:"bytes,3,opt,name=max_risk,json=maxRisk,proto3" json:"max_risk,omitempty"`
+	Condition   string                 `protobuf:"bytes,4,opt,name=condition,proto3" json:"condition,omitempty"`
+	BudgetCount int64                  `protobuf:"varint,5,opt,name=budget_count,json=budgetCount,proto3" json:"budget_count,omitempty"`
+	Remaining   int64                  `protobuf:"varint,6,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	// Granted for every agent of the tenant, so its budget is shared.
+	EveryAgent    bool `protobuf:"varint,7,opt,name=every_agent,json=everyAgent,proto3" json:"every_agent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoveringMandate) Reset() {
+	*x = CoveringMandate{}
+	mi := &file_mandate_v1_agents_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoveringMandate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoveringMandate) ProtoMessage() {}
+
+func (x *CoveringMandate) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_agents_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoveringMandate.ProtoReflect.Descriptor instead.
+func (*CoveringMandate) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CoveringMandate) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CoveringMandate) GetPolicyRef() string {
+	if x != nil {
+		return x.PolicyRef
+	}
+	return ""
+}
+
+func (x *CoveringMandate) GetMaxRisk() string {
+	if x != nil {
+		return x.MaxRisk
+	}
+	return ""
+}
+
+func (x *CoveringMandate) GetCondition() string {
+	if x != nil {
+		return x.Condition
+	}
+	return ""
+}
+
+func (x *CoveringMandate) GetBudgetCount() int64 {
+	if x != nil {
+		return x.BudgetCount
+	}
+	return 0
+}
+
+func (x *CoveringMandate) GetRemaining() int64 {
+	if x != nil {
+		return x.Remaining
+	}
+	return 0
+}
+
+func (x *CoveringMandate) GetEveryAgent() bool {
+	if x != nil {
+		return x.EveryAgent
+	}
+	return false
+}
+
 type Agent struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -44,7 +414,7 @@ type Agent struct {
 
 func (x *Agent) Reset() {
 	*x = Agent{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[0]
+	mi := &file_mandate_v1_agents_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56,7 +426,7 @@ func (x *Agent) String() string {
 func (*Agent) ProtoMessage() {}
 
 func (x *Agent) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[0]
+	mi := &file_mandate_v1_agents_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69,7 +439,7 @@ func (x *Agent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Agent.ProtoReflect.Descriptor instead.
 func (*Agent) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{0}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Agent) GetId() string {
@@ -150,7 +520,7 @@ type Token struct {
 
 func (x *Token) Reset() {
 	*x = Token{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[1]
+	mi := &file_mandate_v1_agents_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -162,7 +532,7 @@ func (x *Token) String() string {
 func (*Token) ProtoMessage() {}
 
 func (x *Token) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[1]
+	mi := &file_mandate_v1_agents_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -175,7 +545,7 @@ func (x *Token) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Token.ProtoReflect.Descriptor instead.
 func (*Token) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{1}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Token) GetId() string {
@@ -235,7 +605,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[2]
+	mi := &file_mandate_v1_agents_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +617,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[2]
+	mi := &file_mandate_v1_agents_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +630,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{2}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{7}
 }
 
 type ListAgentsResponse struct {
@@ -272,7 +642,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[3]
+	mi := &file_mandate_v1_agents_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -284,7 +654,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[3]
+	mi := &file_mandate_v1_agents_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -297,7 +667,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{3}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListAgentsResponse) GetAgents() []*Agent {
@@ -323,7 +693,7 @@ type CreateAgentRequest struct {
 
 func (x *CreateAgentRequest) Reset() {
 	*x = CreateAgentRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[4]
+	mi := &file_mandate_v1_agents_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -335,7 +705,7 @@ func (x *CreateAgentRequest) String() string {
 func (*CreateAgentRequest) ProtoMessage() {}
 
 func (x *CreateAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[4]
+	mi := &file_mandate_v1_agents_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -348,7 +718,7 @@ func (x *CreateAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{4}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateAgentRequest) GetName() string {
@@ -388,7 +758,7 @@ type CreateAgentResponse struct {
 
 func (x *CreateAgentResponse) Reset() {
 	*x = CreateAgentResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[5]
+	mi := &file_mandate_v1_agents_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -400,7 +770,7 @@ func (x *CreateAgentResponse) String() string {
 func (*CreateAgentResponse) ProtoMessage() {}
 
 func (x *CreateAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[5]
+	mi := &file_mandate_v1_agents_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -413,7 +783,7 @@ func (x *CreateAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentResponse.ProtoReflect.Descriptor instead.
 func (*CreateAgentResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{5}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateAgentResponse) GetAgent() *Agent {
@@ -432,7 +802,7 @@ type RevokeAgentRequest struct {
 
 func (x *RevokeAgentRequest) Reset() {
 	*x = RevokeAgentRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[6]
+	mi := &file_mandate_v1_agents_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -444,7 +814,7 @@ func (x *RevokeAgentRequest) String() string {
 func (*RevokeAgentRequest) ProtoMessage() {}
 
 func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[6]
+	mi := &file_mandate_v1_agents_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -457,7 +827,7 @@ func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAgentRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{6}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RevokeAgentRequest) GetId() string {
@@ -475,7 +845,7 @@ type RevokeAgentResponse struct {
 
 func (x *RevokeAgentResponse) Reset() {
 	*x = RevokeAgentResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[7]
+	mi := &file_mandate_v1_agents_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -487,7 +857,7 @@ func (x *RevokeAgentResponse) String() string {
 func (*RevokeAgentResponse) ProtoMessage() {}
 
 func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[7]
+	mi := &file_mandate_v1_agents_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -500,7 +870,7 @@ func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAgentResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{7}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{12}
 }
 
 type SetAgentLimitsRequest struct {
@@ -514,7 +884,7 @@ type SetAgentLimitsRequest struct {
 
 func (x *SetAgentLimitsRequest) Reset() {
 	*x = SetAgentLimitsRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[8]
+	mi := &file_mandate_v1_agents_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -526,7 +896,7 @@ func (x *SetAgentLimitsRequest) String() string {
 func (*SetAgentLimitsRequest) ProtoMessage() {}
 
 func (x *SetAgentLimitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[8]
+	mi := &file_mandate_v1_agents_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -539,7 +909,7 @@ func (x *SetAgentLimitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentLimitsRequest.ProtoReflect.Descriptor instead.
 func (*SetAgentLimitsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{8}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SetAgentLimitsRequest) GetId() string {
@@ -572,7 +942,7 @@ type SetAgentLimitsResponse struct {
 
 func (x *SetAgentLimitsResponse) Reset() {
 	*x = SetAgentLimitsResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[9]
+	mi := &file_mandate_v1_agents_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -584,7 +954,7 @@ func (x *SetAgentLimitsResponse) String() string {
 func (*SetAgentLimitsResponse) ProtoMessage() {}
 
 func (x *SetAgentLimitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[9]
+	mi := &file_mandate_v1_agents_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -597,7 +967,7 @@ func (x *SetAgentLimitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentLimitsResponse.ProtoReflect.Descriptor instead.
 func (*SetAgentLimitsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{9}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SetAgentLimitsResponse) GetAgent() *Agent {
@@ -621,7 +991,7 @@ type SetAgentModeRequest struct {
 
 func (x *SetAgentModeRequest) Reset() {
 	*x = SetAgentModeRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[10]
+	mi := &file_mandate_v1_agents_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +1003,7 @@ func (x *SetAgentModeRequest) String() string {
 func (*SetAgentModeRequest) ProtoMessage() {}
 
 func (x *SetAgentModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[10]
+	mi := &file_mandate_v1_agents_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +1016,7 @@ func (x *SetAgentModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentModeRequest.ProtoReflect.Descriptor instead.
 func (*SetAgentModeRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{10}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SetAgentModeRequest) GetId() string {
@@ -679,7 +1049,7 @@ type SetAgentModeResponse struct {
 
 func (x *SetAgentModeResponse) Reset() {
 	*x = SetAgentModeResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[11]
+	mi := &file_mandate_v1_agents_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -691,7 +1061,7 @@ func (x *SetAgentModeResponse) String() string {
 func (*SetAgentModeResponse) ProtoMessage() {}
 
 func (x *SetAgentModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[11]
+	mi := &file_mandate_v1_agents_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -704,7 +1074,7 @@ func (x *SetAgentModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentModeResponse.ProtoReflect.Descriptor instead.
 func (*SetAgentModeResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{11}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetAgentModeResponse) GetAgent() *Agent {
@@ -724,7 +1094,7 @@ type IssueTokenRequest struct {
 
 func (x *IssueTokenRequest) Reset() {
 	*x = IssueTokenRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[12]
+	mi := &file_mandate_v1_agents_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -736,7 +1106,7 @@ func (x *IssueTokenRequest) String() string {
 func (*IssueTokenRequest) ProtoMessage() {}
 
 func (x *IssueTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[12]
+	mi := &file_mandate_v1_agents_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -749,7 +1119,7 @@ func (x *IssueTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueTokenRequest.ProtoReflect.Descriptor instead.
 func (*IssueTokenRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{12}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *IssueTokenRequest) GetAgentId() string {
@@ -776,7 +1146,7 @@ type IssueTokenResponse struct {
 
 func (x *IssueTokenResponse) Reset() {
 	*x = IssueTokenResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[13]
+	mi := &file_mandate_v1_agents_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -788,7 +1158,7 @@ func (x *IssueTokenResponse) String() string {
 func (*IssueTokenResponse) ProtoMessage() {}
 
 func (x *IssueTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[13]
+	mi := &file_mandate_v1_agents_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -801,7 +1171,7 @@ func (x *IssueTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueTokenResponse.ProtoReflect.Descriptor instead.
 func (*IssueTokenResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{13}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *IssueTokenResponse) GetToken() *Token {
@@ -827,7 +1197,7 @@ type ListTokensRequest struct {
 
 func (x *ListTokensRequest) Reset() {
 	*x = ListTokensRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[14]
+	mi := &file_mandate_v1_agents_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +1209,7 @@ func (x *ListTokensRequest) String() string {
 func (*ListTokensRequest) ProtoMessage() {}
 
 func (x *ListTokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[14]
+	mi := &file_mandate_v1_agents_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +1222,7 @@ func (x *ListTokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTokensRequest.ProtoReflect.Descriptor instead.
 func (*ListTokensRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{14}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListTokensRequest) GetAgentId() string {
@@ -871,7 +1241,7 @@ type ListTokensResponse struct {
 
 func (x *ListTokensResponse) Reset() {
 	*x = ListTokensResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[15]
+	mi := &file_mandate_v1_agents_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -883,7 +1253,7 @@ func (x *ListTokensResponse) String() string {
 func (*ListTokensResponse) ProtoMessage() {}
 
 func (x *ListTokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[15]
+	mi := &file_mandate_v1_agents_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -896,7 +1266,7 @@ func (x *ListTokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTokensResponse.ProtoReflect.Descriptor instead.
 func (*ListTokensResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{15}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListTokensResponse) GetTokens() []*Token {
@@ -915,7 +1285,7 @@ type RevokeTokenRequest struct {
 
 func (x *RevokeTokenRequest) Reset() {
 	*x = RevokeTokenRequest{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[16]
+	mi := &file_mandate_v1_agents_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -927,7 +1297,7 @@ func (x *RevokeTokenRequest) String() string {
 func (*RevokeTokenRequest) ProtoMessage() {}
 
 func (x *RevokeTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[16]
+	mi := &file_mandate_v1_agents_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -940,7 +1310,7 @@ func (x *RevokeTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeTokenRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{16}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RevokeTokenRequest) GetId() string {
@@ -958,7 +1328,7 @@ type RevokeTokenResponse struct {
 
 func (x *RevokeTokenResponse) Reset() {
 	*x = RevokeTokenResponse{}
-	mi := &file_mandate_v1_agents_proto_msgTypes[17]
+	mi := &file_mandate_v1_agents_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1340,7 @@ func (x *RevokeTokenResponse) String() string {
 func (*RevokeTokenResponse) ProtoMessage() {}
 
 func (x *RevokeTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_agents_proto_msgTypes[17]
+	mi := &file_mandate_v1_agents_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1353,7 @@ func (x *RevokeTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeTokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeTokenResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{17}
+	return file_mandate_v1_agents_proto_rawDescGZIP(), []int{22}
 }
 
 var File_mandate_v1_agents_proto protoreflect.FileDescriptor
@@ -991,7 +1361,39 @@ var File_mandate_v1_agents_proto protoreflect.FileDescriptor
 const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\n" +
 	"\x17mandate/v1/agents.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc2\x02\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"1\n" +
+	"\x14ExplainAgentsRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"K\n" +
+	"\x15ExplainAgentsResponse\x122\n" +
+	"\x06agents\x18\x01 \x03(\v2\x1a.mandate.v1.ExplainedAgentR\x06agents\"\x89\x01\n" +
+	"\x0eExplainedAgent\x12'\n" +
+	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x125\n" +
+	"\aactions\x18\x03 \x03(\v2\x1b.mandate.v1.ExplainedActionR\aactions\"\xb4\x02\n" +
+	"\x0fExplainedAction\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x12\n" +
+	"\x04risk\x18\x02 \x01(\tR\x04risk\x12\x1e\n" +
+	"\n" +
+	"autonomous\x18\x03 \x01(\bR\n" +
+	"autonomous\x12 \n" +
+	"\vconditional\x18\x04 \x01(\bR\vconditional\x12\x16\n" +
+	"\x06family\x18\x05 \x01(\tR\x06family\x12\x10\n" +
+	"\x03why\x18\x06 \x01(\tR\x03why\x12\x19\n" +
+	"\bmax_risk\x18\a \x01(\tR\amaxRisk\x12!\n" +
+	"\fbudget_spent\x18\b \x01(\bR\vbudgetSpent\x12\x12\n" +
+	"\x04text\x18\t \x01(\tR\x04text\x127\n" +
+	"\bmandates\x18\n" +
+	" \x03(\v2\x1b.mandate.v1.CoveringMandateR\bmandates\"\xdb\x01\n" +
+	"\x0fCoveringMandate\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"policy_ref\x18\x02 \x01(\tR\tpolicyRef\x12\x19\n" +
+	"\bmax_risk\x18\x03 \x01(\tR\amaxRisk\x12\x1c\n" +
+	"\tcondition\x18\x04 \x01(\tR\tcondition\x12!\n" +
+	"\fbudget_count\x18\x05 \x01(\x03R\vbudgetCount\x12\x1c\n" +
+	"\tremaining\x18\x06 \x01(\x03R\tremaining\x12\x1f\n" +
+	"\vevery_agent\x18\a \x01(\bR\n" +
+	"everyAgent\"\xc2\x02\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
@@ -1060,7 +1462,7 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\x06tokens\x18\x01 \x03(\v2\x11.mandate.v1.TokenR\x06tokens\"$\n" +
 	"\x12RevokeTokenRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x15\n" +
-	"\x13RevokeTokenResponse2\x91\x05\n" +
+	"\x13RevokeTokenResponse2\xe7\x05\n" +
 	"\fAgentService\x12K\n" +
 	"\n" +
 	"ListAgents\x12\x1d.mandate.v1.ListAgentsRequest\x1a\x1e.mandate.v1.ListAgentsResponse\x12N\n" +
@@ -1072,7 +1474,8 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"IssueToken\x12\x1d.mandate.v1.IssueTokenRequest\x1a\x1e.mandate.v1.IssueTokenResponse\x12K\n" +
 	"\n" +
 	"ListTokens\x12\x1d.mandate.v1.ListTokensRequest\x1a\x1e.mandate.v1.ListTokensResponse\x12N\n" +
-	"\vRevokeToken\x12\x1e.mandate.v1.RevokeTokenRequest\x1a\x1f.mandate.v1.RevokeTokenResponseBCZAgithub.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1b\x06proto3"
+	"\vRevokeToken\x12\x1e.mandate.v1.RevokeTokenRequest\x1a\x1f.mandate.v1.RevokeTokenResponse\x12T\n" +
+	"\rExplainAgents\x12 .mandate.v1.ExplainAgentsRequest\x1a!.mandate.v1.ExplainAgentsResponseBCZAgithub.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1b\x06proto3"
 
 var (
 	file_mandate_v1_agents_proto_rawDescOnce sync.Once
@@ -1086,62 +1489,73 @@ func file_mandate_v1_agents_proto_rawDescGZIP() []byte {
 	return file_mandate_v1_agents_proto_rawDescData
 }
 
-var file_mandate_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_mandate_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_mandate_v1_agents_proto_goTypes = []any{
-	(*Agent)(nil),                  // 0: mandate.v1.Agent
-	(*Token)(nil),                  // 1: mandate.v1.Token
-	(*ListAgentsRequest)(nil),      // 2: mandate.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),     // 3: mandate.v1.ListAgentsResponse
-	(*CreateAgentRequest)(nil),     // 4: mandate.v1.CreateAgentRequest
-	(*CreateAgentResponse)(nil),    // 5: mandate.v1.CreateAgentResponse
-	(*RevokeAgentRequest)(nil),     // 6: mandate.v1.RevokeAgentRequest
-	(*RevokeAgentResponse)(nil),    // 7: mandate.v1.RevokeAgentResponse
-	(*SetAgentLimitsRequest)(nil),  // 8: mandate.v1.SetAgentLimitsRequest
-	(*SetAgentLimitsResponse)(nil), // 9: mandate.v1.SetAgentLimitsResponse
-	(*SetAgentModeRequest)(nil),    // 10: mandate.v1.SetAgentModeRequest
-	(*SetAgentModeResponse)(nil),   // 11: mandate.v1.SetAgentModeResponse
-	(*IssueTokenRequest)(nil),      // 12: mandate.v1.IssueTokenRequest
-	(*IssueTokenResponse)(nil),     // 13: mandate.v1.IssueTokenResponse
-	(*ListTokensRequest)(nil),      // 14: mandate.v1.ListTokensRequest
-	(*ListTokensResponse)(nil),     // 15: mandate.v1.ListTokensResponse
-	(*RevokeTokenRequest)(nil),     // 16: mandate.v1.RevokeTokenRequest
-	(*RevokeTokenResponse)(nil),    // 17: mandate.v1.RevokeTokenResponse
-	(*timestamppb.Timestamp)(nil),  // 18: google.protobuf.Timestamp
+	(*ExplainAgentsRequest)(nil),   // 0: mandate.v1.ExplainAgentsRequest
+	(*ExplainAgentsResponse)(nil),  // 1: mandate.v1.ExplainAgentsResponse
+	(*ExplainedAgent)(nil),         // 2: mandate.v1.ExplainedAgent
+	(*ExplainedAction)(nil),        // 3: mandate.v1.ExplainedAction
+	(*CoveringMandate)(nil),        // 4: mandate.v1.CoveringMandate
+	(*Agent)(nil),                  // 5: mandate.v1.Agent
+	(*Token)(nil),                  // 6: mandate.v1.Token
+	(*ListAgentsRequest)(nil),      // 7: mandate.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),     // 8: mandate.v1.ListAgentsResponse
+	(*CreateAgentRequest)(nil),     // 9: mandate.v1.CreateAgentRequest
+	(*CreateAgentResponse)(nil),    // 10: mandate.v1.CreateAgentResponse
+	(*RevokeAgentRequest)(nil),     // 11: mandate.v1.RevokeAgentRequest
+	(*RevokeAgentResponse)(nil),    // 12: mandate.v1.RevokeAgentResponse
+	(*SetAgentLimitsRequest)(nil),  // 13: mandate.v1.SetAgentLimitsRequest
+	(*SetAgentLimitsResponse)(nil), // 14: mandate.v1.SetAgentLimitsResponse
+	(*SetAgentModeRequest)(nil),    // 15: mandate.v1.SetAgentModeRequest
+	(*SetAgentModeResponse)(nil),   // 16: mandate.v1.SetAgentModeResponse
+	(*IssueTokenRequest)(nil),      // 17: mandate.v1.IssueTokenRequest
+	(*IssueTokenResponse)(nil),     // 18: mandate.v1.IssueTokenResponse
+	(*ListTokensRequest)(nil),      // 19: mandate.v1.ListTokensRequest
+	(*ListTokensResponse)(nil),     // 20: mandate.v1.ListTokensResponse
+	(*RevokeTokenRequest)(nil),     // 21: mandate.v1.RevokeTokenRequest
+	(*RevokeTokenResponse)(nil),    // 22: mandate.v1.RevokeTokenResponse
+	(*timestamppb.Timestamp)(nil),  // 23: google.protobuf.Timestamp
 }
 var file_mandate_v1_agents_proto_depIdxs = []int32{
-	18, // 0: mandate.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
-	18, // 1: mandate.v1.Agent.revoked_at:type_name -> google.protobuf.Timestamp
-	18, // 2: mandate.v1.Token.created_at:type_name -> google.protobuf.Timestamp
-	18, // 3: mandate.v1.Token.expires_at:type_name -> google.protobuf.Timestamp
-	18, // 4: mandate.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
-	18, // 5: mandate.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
-	0,  // 6: mandate.v1.ListAgentsResponse.agents:type_name -> mandate.v1.Agent
-	0,  // 7: mandate.v1.CreateAgentResponse.agent:type_name -> mandate.v1.Agent
-	0,  // 8: mandate.v1.SetAgentLimitsResponse.agent:type_name -> mandate.v1.Agent
-	0,  // 9: mandate.v1.SetAgentModeResponse.agent:type_name -> mandate.v1.Agent
-	1,  // 10: mandate.v1.IssueTokenResponse.token:type_name -> mandate.v1.Token
-	1,  // 11: mandate.v1.ListTokensResponse.tokens:type_name -> mandate.v1.Token
-	2,  // 12: mandate.v1.AgentService.ListAgents:input_type -> mandate.v1.ListAgentsRequest
-	4,  // 13: mandate.v1.AgentService.CreateAgent:input_type -> mandate.v1.CreateAgentRequest
-	6,  // 14: mandate.v1.AgentService.RevokeAgent:input_type -> mandate.v1.RevokeAgentRequest
-	8,  // 15: mandate.v1.AgentService.SetAgentLimits:input_type -> mandate.v1.SetAgentLimitsRequest
-	10, // 16: mandate.v1.AgentService.SetAgentMode:input_type -> mandate.v1.SetAgentModeRequest
-	12, // 17: mandate.v1.AgentService.IssueToken:input_type -> mandate.v1.IssueTokenRequest
-	14, // 18: mandate.v1.AgentService.ListTokens:input_type -> mandate.v1.ListTokensRequest
-	16, // 19: mandate.v1.AgentService.RevokeToken:input_type -> mandate.v1.RevokeTokenRequest
-	3,  // 20: mandate.v1.AgentService.ListAgents:output_type -> mandate.v1.ListAgentsResponse
-	5,  // 21: mandate.v1.AgentService.CreateAgent:output_type -> mandate.v1.CreateAgentResponse
-	7,  // 22: mandate.v1.AgentService.RevokeAgent:output_type -> mandate.v1.RevokeAgentResponse
-	9,  // 23: mandate.v1.AgentService.SetAgentLimits:output_type -> mandate.v1.SetAgentLimitsResponse
-	11, // 24: mandate.v1.AgentService.SetAgentMode:output_type -> mandate.v1.SetAgentModeResponse
-	13, // 25: mandate.v1.AgentService.IssueToken:output_type -> mandate.v1.IssueTokenResponse
-	15, // 26: mandate.v1.AgentService.ListTokens:output_type -> mandate.v1.ListTokensResponse
-	17, // 27: mandate.v1.AgentService.RevokeToken:output_type -> mandate.v1.RevokeTokenResponse
-	20, // [20:28] is the sub-list for method output_type
-	12, // [12:20] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	2,  // 0: mandate.v1.ExplainAgentsResponse.agents:type_name -> mandate.v1.ExplainedAgent
+	5,  // 1: mandate.v1.ExplainedAgent.agent:type_name -> mandate.v1.Agent
+	3,  // 2: mandate.v1.ExplainedAgent.actions:type_name -> mandate.v1.ExplainedAction
+	4,  // 3: mandate.v1.ExplainedAction.mandates:type_name -> mandate.v1.CoveringMandate
+	23, // 4: mandate.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
+	23, // 5: mandate.v1.Agent.revoked_at:type_name -> google.protobuf.Timestamp
+	23, // 6: mandate.v1.Token.created_at:type_name -> google.protobuf.Timestamp
+	23, // 7: mandate.v1.Token.expires_at:type_name -> google.protobuf.Timestamp
+	23, // 8: mandate.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
+	23, // 9: mandate.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
+	5,  // 10: mandate.v1.ListAgentsResponse.agents:type_name -> mandate.v1.Agent
+	5,  // 11: mandate.v1.CreateAgentResponse.agent:type_name -> mandate.v1.Agent
+	5,  // 12: mandate.v1.SetAgentLimitsResponse.agent:type_name -> mandate.v1.Agent
+	5,  // 13: mandate.v1.SetAgentModeResponse.agent:type_name -> mandate.v1.Agent
+	6,  // 14: mandate.v1.IssueTokenResponse.token:type_name -> mandate.v1.Token
+	6,  // 15: mandate.v1.ListTokensResponse.tokens:type_name -> mandate.v1.Token
+	7,  // 16: mandate.v1.AgentService.ListAgents:input_type -> mandate.v1.ListAgentsRequest
+	9,  // 17: mandate.v1.AgentService.CreateAgent:input_type -> mandate.v1.CreateAgentRequest
+	11, // 18: mandate.v1.AgentService.RevokeAgent:input_type -> mandate.v1.RevokeAgentRequest
+	13, // 19: mandate.v1.AgentService.SetAgentLimits:input_type -> mandate.v1.SetAgentLimitsRequest
+	15, // 20: mandate.v1.AgentService.SetAgentMode:input_type -> mandate.v1.SetAgentModeRequest
+	17, // 21: mandate.v1.AgentService.IssueToken:input_type -> mandate.v1.IssueTokenRequest
+	19, // 22: mandate.v1.AgentService.ListTokens:input_type -> mandate.v1.ListTokensRequest
+	21, // 23: mandate.v1.AgentService.RevokeToken:input_type -> mandate.v1.RevokeTokenRequest
+	0,  // 24: mandate.v1.AgentService.ExplainAgents:input_type -> mandate.v1.ExplainAgentsRequest
+	8,  // 25: mandate.v1.AgentService.ListAgents:output_type -> mandate.v1.ListAgentsResponse
+	10, // 26: mandate.v1.AgentService.CreateAgent:output_type -> mandate.v1.CreateAgentResponse
+	12, // 27: mandate.v1.AgentService.RevokeAgent:output_type -> mandate.v1.RevokeAgentResponse
+	14, // 28: mandate.v1.AgentService.SetAgentLimits:output_type -> mandate.v1.SetAgentLimitsResponse
+	16, // 29: mandate.v1.AgentService.SetAgentMode:output_type -> mandate.v1.SetAgentModeResponse
+	18, // 30: mandate.v1.AgentService.IssueToken:output_type -> mandate.v1.IssueTokenResponse
+	20, // 31: mandate.v1.AgentService.ListTokens:output_type -> mandate.v1.ListTokensResponse
+	22, // 32: mandate.v1.AgentService.RevokeToken:output_type -> mandate.v1.RevokeTokenResponse
+	1,  // 33: mandate.v1.AgentService.ExplainAgents:output_type -> mandate.v1.ExplainAgentsResponse
+	25, // [25:34] is the sub-list for method output_type
+	16, // [16:25] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_agents_proto_init() }
@@ -1149,14 +1563,14 @@ func file_mandate_v1_agents_proto_init() {
 	if File_mandate_v1_agents_proto != nil {
 		return
 	}
-	file_mandate_v1_agents_proto_msgTypes[10].OneofWrappers = []any{}
+	file_mandate_v1_agents_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_v1_agents_proto_rawDesc), len(file_mandate_v1_agents_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

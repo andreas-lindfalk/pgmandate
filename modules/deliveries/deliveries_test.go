@@ -553,6 +553,26 @@ func (s *DeliveriesSuite) Test_AnAnswerTheDatabaseCannotStoreAsWrittenIsStillFin
 
 // A delivery never sent may be sent again by a person, the same delivery,
 // before its deadline; after the deadline, not.
+// A delivery whose time runs out after its receiver refused it keeps why
+// in its error: a signature the receiver would not take must not read as a
+// receiver never reached.
+func (s *DeliveriesSuite) Test_ADeliveryThatRunsOutKeepsWhatItsLastAttemptMet() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	h := s.defineWebhook(t, false)
+	stale := webhook.NewReceiver(testfix.Keys)
+	stale.Trust(h.audience, t.Id)
+	staleServer := httptest.NewServer(stale)
+	defer staleServer.Close()
+	s.defineAt(t, staleServer.URL)
+	d := s.approved(t, "Printer jams")
+	s.Require().Error(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, d.Id, false), "403: tried again")
+	s.backdate(d.Id, `not_after = now() - interval '1 minute'`)
+	s.Require().NoError(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, d.Id, false))
+	after := s.delivery(t, d.ProposalId)
+	s.Require().Equal(deliveries.StatusUnknown, after.Status, "possibly sent")
+	s.Require().Equal("the deadline came before the delivery could be sent; the last failure recorded: the receiver answered 403 without an outcome", after.LastError)
+}
+
 func (s *DeliveriesSuite) Test_ANeverSentDeliveryIsSentAgainBeforeItsDeadline() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	url := closedUrl()
