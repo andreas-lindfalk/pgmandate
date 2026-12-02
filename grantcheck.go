@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
@@ -29,17 +30,34 @@ type GrantCheck struct {
 // declare, and an agent in dry run. Grant's own checks still hold; this
 // writes nothing.
 func (k *Kernel) CheckGrant(ctx context.Context, input mandates.Input) (GrantCheck, error) {
+	defined, err := k.Actions.List(ctx, true)
+	if err != nil {
+		return GrantCheck{}, err
+	}
+	return k.CheckGrantOver(ctx, input, defined, nil)
+}
+
+// CheckGrantOver is CheckGrant against the definitions given, in place of
+// the tenant's as they are now, and, when agent is not nil, against that
+// agent in place of the one the grant names: what a grant would leave
+// undone once a setup that is only planned is applied
+// (docs/design-apply-file.md). A definition that is not stored yet has an
+// id of its own, so its compiled schema is never taken for another's. It
+// writes nothing.
+func (k *Kernel) CheckGrantOver(ctx context.Context, input mandates.Input, definitions []actions.Action, agent *agents.Agent) (GrantCheck, error) {
 	var check GrantCheck
-	list, err := k.ListActions(ctx)
+	list, err := k.actionsFrom(definitions)
 	if err != nil {
 		return check, err
 	}
 	// The tenant's definitions too: a builtin action of an embedded host
 	// is defined here, though this process, such as the command line, has
 	// no code for it and cannot judge it.
-	defined, err := k.Actions.List(ctx, false)
-	if err != nil {
-		return check, err
+	var defined []actions.Action
+	for _, d := range definitions {
+		if d.RemovedAt == nil {
+			defined = append(defined, d)
+		}
 	}
 	var covered []Action
 	var unjudgedKeys []string
@@ -104,12 +122,17 @@ func (k *Kernel) CheckGrant(ctx context.Context, input mandates.Input) (GrantChe
 		check.Notes = append(check.Notes, "it allows none of "+strings.Join(blocked, ", "))
 	}
 
-	if input.AgentId != nil {
-		agent, err := k.Agents.Get(ctx, *input.AgentId)
-		if err == nil && agent.Mode == agents.ModeDryRun {
+	switch {
+	case agent != nil:
+		if agent.Mode == agents.ModeDryRun {
 			check.Notes = append(check.Notes, "the agent is in dry run: nothing it proposes is carried out until it is live")
 		}
-	} else {
+	case input.AgentId != nil:
+		named, err := k.Agents.Get(ctx, *input.AgentId)
+		if err == nil && named.Mode == agents.ModeDryRun {
+			check.Notes = append(check.Notes, "the agent is in dry run: nothing it proposes is carried out until it is live")
+		}
+	default:
 		check.Notes = append(check.Notes, "it covers every agent of the tenant, and they share its budget")
 	}
 	return check, nil

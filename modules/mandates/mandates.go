@@ -284,6 +284,13 @@ func (s *Service) checkDraftIn(ctx context.Context, q *repo.Queries, d Draft, pl
 	if err != nil {
 		return err
 	}
+	return checkCondition(d, plan, covered)
+}
+
+// checkCondition checks a draft's condition against the actions it covers:
+// it fits their schemas, and reads only what an action held to facts only
+// lets a condition read.
+func checkCondition(d Draft, plan Plan, covered covered) error {
 	if err := plan.CheckAgainstSchemasWithFacts(d.Actions, covered.payload, covered.facts); err != nil {
 		return err
 	}
@@ -299,6 +306,42 @@ func (s *Service) checkDraftIn(ctx context.Context, q *repo.Queries, d Draft, pl
 		}
 	}
 	return nil
+}
+
+// Covered is an action as a grant's condition is checked against it: its
+// schemas, and what it lets a condition read.
+type Covered struct {
+	Key         string
+	Schema      json.RawMessage
+	FactsSchema json.RawMessage
+	FactsOnly   bool
+	ClaimFields []string
+}
+
+// CheckOver checks a grant's own terms, and its condition against the
+// actions given, exactly as Grant checks them against the tenant's: for a
+// plan of a setup whose actions are not defined yet
+// (docs/design-apply-file.md). It reads nothing and writes nothing; the
+// agent, and the caller's role, are Grant's to check.
+func (input Input) CheckOver(actions []Covered) error {
+	_, draft, plan, _, err := input.validate()
+	if err != nil || draft.Condition == "" {
+		return err
+	}
+	over := covered{claimFields: map[string][]string{}}
+	for _, a := range actions {
+		if !Covers(draft.Actions, a.Key) {
+			continue
+		}
+		over.payload = append(over.payload, a.Schema)
+		if len(a.FactsSchema) > 0 {
+			over.facts = append(over.facts, a.FactsSchema)
+		}
+		if a.FactsOnly {
+			over.claimFields[a.Key] = append([]string{}, a.ClaimFields...)
+		}
+	}
+	return checkCondition(draft, plan, over)
 }
 
 // CheckDraft checks a draft as Grant checks a grant, and returns its

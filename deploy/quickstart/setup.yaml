@@ -1,0 +1,67 @@
+# The quickstart's setup, as a file (docs/design-apply-file.md): what can be
+# carried out, who proposes, and what runs without a person.
+#
+#   pgmandate plan  -as you@example.com -f setup.yaml    what applying would change
+#   pgmandate apply -as you@example.com -f setup.yaml    makes the changes, as you
+#
+# It holds no secret. Edit it on your own machine: the quickstart's container
+# reads this folder as /quickstart.
+version: 1
+
+actions:
+  - key: tickets.create
+    description: Open a ticket
+    risk: low
+    without_a_person: true            # a mandate may allow it
+    url: http://127.0.0.1:8586/       # the stand-in receiver, in the same container
+    schema:
+      type: object
+      required: [subject]
+      properties:
+        subject: {type: string}
+
+  # Facts: remove the "# " from the lines below, and put in the public key "pgmandate checker key" prints.
+  # - key: refunds.issue
+  #   description: Refund an order
+  #   risk: low
+  #   without_a_person: true
+  #   url: http://127.0.0.1:8586/
+  #   schema:
+  #     type: object
+  #     required: [order_id, amount_paid]
+  #     properties:
+  #       order_id: {type: string}
+  #       amount_paid: {type: number}
+  #   fields:
+  #     - {path: order_id, label: Order}
+  #     - {path: amount_paid, label: "Paid, as claimed"}
+  #   facts:
+  #     schema:
+  #       type: object
+  #       properties:
+  #         order_id: {type: string}
+  #         customer_id: {type: string}
+  #         amount_paid: {type: number}
+  #     check_url: http://127.0.0.1:8587/   # the stand-in checker
+  #     keys: ["PUT THE PUBLIC KEY HERE"]
+  #     pairs: [{claim: amount_paid, fact: amount_paid}]
+
+agents:
+  - name: helpdesk-bot
+    mode: live
+
+mandates:
+  # Mandate: remove the "# " from the lines below; if the date has passed, set one within a year.
+  # - agent: helpdesk-bot
+  #   actions: [tickets.*]
+  #   budget: 10                      # executions a month
+  #   policy: AI-POLICY-2026-01 §4
+  #   until: 2027-11-30
+
+  # Facts: remove the "# " from the lines below, with the action above.
+  # - agent: helpdesk-bot
+  #   actions: [refunds.issue]
+  #   budget: 10
+  #   condition: facts.amount_paid <= 50
+  #   policy: AI-POLICY-2026-01 §5
+  #   until: 2027-11-30

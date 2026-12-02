@@ -323,6 +323,12 @@ func (k *Kernel) ListActions(ctx context.Context) ([]Action, error) {
 	if err != nil {
 		return nil, err
 	}
+	return k.actionsFrom(defined)
+}
+
+// actionsFrom is ListActions over the definitions given, removed ones
+// included.
+func (k *Kernel) actionsFrom(defined []actions.Action) ([]Action, error) {
 	seen := map[string]bool{}
 	var result []Action
 	for _, d := range defined {

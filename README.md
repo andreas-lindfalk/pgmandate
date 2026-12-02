@@ -54,29 +54,34 @@ git clone https://github.com/andreas-lindfalk/pgmandate && cd pgmandate
 docker compose -f deploy/quickstart/compose.yaml up
 ```
 
-Open the setup link the server prints, name your organisation and yourself, and you are its owner. Then, in the UI:
+Open the setup link the server prints, name your organisation and yourself, and you are its owner.
 
-1. **Define an action.** On *Actions*, choose *Define an action*: key `tickets.create`, risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","properties":{"subject":{"type":"string"}}}`. When it is saved, the page shows the tenant and the audience a receiver needs.
-2. **Start a receiver** that prints what it is sent, inside the container, in another terminal: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate receiver -tenant <tenant> -audience <audience>`. It fetches the server's keys from the public address; if you changed the port in the compose file, add `-keys-url http://localhost:8585/.well-known/pgmandate-keys`.
-3. **Register an agent** and tick **Live from the start**. Its token is shown once: copy it.
+The rest is set up from one file, [deploy/quickstart/setup.yaml](deploy/quickstart/setup.yaml): what can be carried out, who proposes, and what runs without a person. Each command below runs inside the container; `pgm` here stands for `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate`. (From 0.3.0; on a clone ahead of that release, add `--build` to the `up` command above.)
+
+1. **Apply the setup.** `pgm apply -as <your email> -f /quickstart/setup.yaml` prints what it will change, an action `tickets.create` and an agent `helpdesk-bot`, asks once, and makes the changes as you. Under *Next, by hand* it prints the two commands below, filled in. Everything it does can also be done by hand in the UI, on *Actions* and *Agents*.
+2. **Start a receiver** that prints what it is sent, in another terminal: `pgm receiver -tenant <tenant> -audience <audience>`. A receiver accepts only deliveries for its tenant and its audience, which is why apply prints both.
+3. **Give the agent a token:** `pgm agent token -as <your email> -agent helpdesk-bot` prints it once.
 4. **Propose,** as the agent: [connect it over MCP](#connect-an-agent), or send one request:
    ```sh
    curl -s http://localhost:8585/mandate.agent.v1.AgentService/Propose -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
      -d '{"action":"tickets.create","title":"Printer jams","idempotencyKey":"try-1","rationale":"Three reports from floor 3.","payloadJson":"{\"subject\":\"Printer jams\"}"}'
    ```
-   No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
-5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents* says, under *Without a person*, what it may now do on its own, and the *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
+   Or from the command line: `pgm propose -token <token> -action tickets.create -title "Printer jams" -rationale "Three reports from floor 3." -payload '{"subject":"Printer jams"}'`.
 
-6. **Decide on facts,** without writing a checker (from 0.3.0; on a clone ahead of that release, add `--build` to the `up` command above). A stand-in answers from a file of records, [deploy/quickstart/facts/facts.json](deploy/quickstart/facts/facts.json), which you edit on your own machine (on Linux, keep it readable by everyone, `chmod a+r`: the container reads it as another user):
-   - Make its key: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate checker key` prints a public key.
-   - On *Actions*, define `refunds.issue`: risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","required":["order_id","amount_paid"],"properties":{"order_id":{"type":"string"},"amount_paid":{"type":"number"}}}`. Under its facts: the facts schema `{"type":"object","properties":{"order_id":{"type":"string"},"customer_id":{"type":"string"},"amount_paid":{"type":"number"}}}`, the checker URL `http://127.0.0.1:8587/`, the public key, and the claim `amount_paid` paired with the fact `amount_paid`. When it is saved, the page shows its audiences and the stand-in's command.
-   - Start the stand-in, in another terminal: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate checker -tenant <tenant> -audience <check audience> -facts /facts/facts.json`. Stop the receiver and start it again with both actions' audiences, separated by a comma.
-   - Grant the agent `refunds.issue` with the condition `facts.amount_paid <= 50`, and propose four refunds, each with its own `idempotencyKey`:
+   No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
+5. **Add a mandate, and review it before it applies.** In the file, remove the `# ` from the lines under *Mandate*. `pgm plan -as <your email> -f /quickstart/setup.yaml` says what would change, in words, and changes nothing: one mandate, for `tickets.*`, 10 a month. `pgm apply …` makes it. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
+6. **Decide on facts,** without writing a checker. A stand-in answers from a file of records, [deploy/quickstart/facts/facts.json](deploy/quickstart/facts/facts.json):
+   - Make its key: `pgm checker key` prints a public key.
+   - In the setup file, remove the `# ` from the lines under both *Facts* comments, put the public key in, and apply. The plan shows an action `refunds.issue`, checked on facts, and a mandate that allows a refund only when `facts.amount_paid <= 50`.
+   - Start the stand-in, in another terminal: `pgm checker -tenant <tenant> -audience <check audience> -facts /quickstart/facts/facts.json`. Stop the receiver and start it again with both actions' audiences, separated by a comma.
+   - Propose four refunds, each with its own `idempotencyKey`:
      - `{"order_id":"ORD-1002","amount_paid":35}` is carried out: the record agrees, and 35 is within the limit.
      - `{"order_id":"ORD-1003","amount_paid":25}` waits: the record says 30. Both are within the limit, so only the pairing stops it: a claim that differs from the record is never taken on trust.
      - `{"order_id":"ORD-1001","amount_paid":240}` waits: the claim is true, and 240 is over the limit. The condition reads the record, not the claim, so claiming less would not get past it either.
      - `{"order_id":"ORD-9999","amount_paid":20}` waits: the file holds no such order.
    - The stand-in prints each check and what it answered.
+
+Both files are edited on your own machine: the container reads the `deploy/quickstart` folder (on Linux, keep them readable by everyone, `chmod a+r`: the container reads them as another user).
 
 The passwords are fixed in the compose file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real, and how to do all of this from the command line.
 

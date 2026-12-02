@@ -88,6 +88,17 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
                                      -as-of, for a dry run that replays a past case, checks the facts as of then
 
 The commands below act on the database directly, as the person named with -as. Run migrate or serve first.
+Where a command takes -as, -tenant may be left out: it is then the one tenant that person belongs to.
+
+  pgmandate setup -tenant ID         prints the tenant's setup, its actions, agents and mandates, as a file
+  pgmandate plan -tenant ID -f setup.yaml [-prune] [-fail-on-changes]
+                                     what applying the file would change, in words. Nothing is changed.
+                                     -fail-on-changes exits with 2 when the tenant is not as the file says
+  pgmandate apply -tenant ID -as EMAIL -f setup.yaml [-prune] [-yes]
+                                     prints the plan, asks once, and makes the changes as that owner, each
+                                     as it is made by hand. Mandates are exact: one in force that the file
+                                     does not have is revoked. Actions and agents the file does not have
+                                     are left, unless -prune. No token is issued: see agent token.
 
   pgmandate tenant create -name NAME -owner EMAIL -owner-name NAME
   pgmandate people -tenant ID
@@ -101,6 +112,8 @@ The commands below act on the database directly, as the person named with -as. R
                           -only-proposes: in a dry run it is told to do nothing more, as in an evaluation.
   pgmandate agent mode -tenant ID -as EMAIL -agent ID -mode live|dry_run [-only-proposes=true|false]
   pgmandate agent revoke -tenant ID -as EMAIL -agent ID
+  pgmandate agent token -tenant ID -as EMAIL -agent ID|NAME [-days 90]
+                          issues a token for an agent that is registered, and prints it once
   pgmandate action define -tenant ID -as EMAIL -key a.b [-risk low|medium|high] [-may-execute]
                           [-connector webhook|builtin|none] [-url http(s)://...] [-schema '{...}' | -schema-file f.json]
                           (none: defined before it is connected; only dry runs propose it)
@@ -368,7 +381,8 @@ func reportFatal(w io.Writer, asJson bool, err error) {
 	slog.New(jsonLogs(w, slog.LevelInfo)).Error("pgmandate stopped: " + err.Error())
 }
 
-// stdin is where commands read a secret from, so tests can give one.
+// stdin is where commands read a secret from, and apply its one answer,
+// so tests can give one.
 var stdin io.Reader = os.Stdin
 
 func main() {
@@ -377,6 +391,11 @@ func main() {
 		os.Exit(2)
 	}
 	if err := run(context.Background(), os.Args[1], os.Args[2:], os.Stdout); err != nil {
+		// plan -fail-on-changes: the tenant differs from the file. Not an
+		// error of the command, so it has an exit code of its own.
+		if errors.Is(err, errDiffers) {
+			os.Exit(2)
+		}
 		reportFatal(os.Stderr, os.Getenv("MANDATE_LOG_FORMAT") == "json", err)
 		os.Exit(1)
 	}
@@ -458,6 +477,8 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
 	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
 		return admin(ctx, cfg, command, args, out)
+	case "plan", "apply", "setup":
+		return setupCommand(ctx, cfg, command, args, out)
 	case "verify-export":
 		return verifyExport(args, out)
 	}
@@ -1392,8 +1413,14 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	}
 
 	tenantId, err := uuid.Parse(*tenant)
-	if err != nil {
-		return errors.New("-tenant must be a tenant id")
+	switch {
+	case *tenant == "" && *as != "":
+		// The one tenant the person belongs to, as signing in finds it.
+		if tenantId, err = tenantOf(ctx, pool, *as); err != nil {
+			return err
+		}
+	case err != nil:
+		return errors.New("-tenant must be a tenant id; left out, -as finds the one tenant that person belongs to")
 	}
 	scoped := actor.AsSystem(ctx, tenantId)
 	if *as != "" {
@@ -1480,6 +1507,39 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			return err
 		}
 		fmt.Fprintf(out, "agent %s (%s), %s\ntoken %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", a.Id, a.Name, modeText(a), secret, strings.TrimSuffix(cfg.publicUrl, "/"))
+	case "agent token":
+		// By id, or by name among the agents not revoked: a setup file
+		// knows an agent by its name (docs/design-apply-file.md).
+		if *days < 1 || *days > agents.MaxTokenDays {
+			return fmt.Errorf("-days is 1 to %d: how long the agent's token is valid", agents.MaxTokenDays)
+		}
+		id, err := uuid.Parse(*agentId)
+		if err != nil {
+			all, err := kernel.Agents.List(scoped)
+			if err != nil {
+				return err
+			}
+			var named []agents.Agent
+			for _, a := range all {
+				if a.Name == *agentId && a.RevokedAt == nil {
+					named = append(named, a)
+				}
+			}
+			switch {
+			case *agentId == "":
+				return errors.New("agent token needs -agent, the agent's id or its name")
+			case len(named) == 0:
+				return fmt.Errorf("no agent named %q that is not revoked", *agentId)
+			case len(named) > 1:
+				return fmt.Errorf("%d agents are named %q: give the id of one", len(named), *agentId)
+			}
+			id = named[0].Id
+		}
+		_, secret, err := kernel.Agents.IssueToken(scoped, id, *days)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "token %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", secret, strings.TrimSuffix(cfg.publicUrl, "/"))
 	case "agent mode":
 		id, err := uuid.Parse(*agentId)
 		if err != nil {

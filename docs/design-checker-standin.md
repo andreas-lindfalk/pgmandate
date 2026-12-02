@@ -57,7 +57,7 @@ This branch lets a person try rules on facts without writing code. It is the las
 
 **5. The Docker quickstart.** There the stand-in runs inside the server's container, as the receiver does, and the image has no shell or editor and keeps nothing outside its volume. So the quickstart's compose file:
 - sets `MANDATE_CHECKER_KEY_FILE` to `/data/checker.key`, beside the signing key, so a container made again keeps the key the action trusts;
-- mounts `deploy/quickstart/facts/` from the clone, read-only, as `/facts`, with an example `facts.json` in the repository. A person edits it on their own machine, and the next check reads it.
+- mounts `deploy/quickstart/` from the clone, read-only, as `/quickstart` (first only its `facts/` folder, as `/facts`; the whole folder since the setup file is read from it too), with an example `facts.json` in the repository. A person edits it on their own machine, and the next check reads it.
 
 ## What it does not do
 

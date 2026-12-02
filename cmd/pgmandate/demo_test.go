@@ -1099,7 +1099,7 @@ func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
 // with an error.
 func TestEveryCommandAnswersHelp(t *testing.T) {
 	ctx := context.Background()
-	for _, command := range [][]string{{"receiver"}, {"checker"}, {"checker", "key"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
+	for _, command := range [][]string{{"receiver"}, {"checker"}, {"checker", "key"}, {"plan"}, {"apply"}, {"setup"}, {"agent", "token"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
 		var out bytes.Buffer
 		require.NoError(t, run(ctx, command[0], append(command[1:], "-h"), &out), command)
 		require.Contains(t, out.String(), "pgmandate "+strings.Join(command, " "), command)

@@ -57,11 +57,14 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - data:/data
-      # The stand-in checker's records, edited on this machine: the image
-      # has no shell or editor. Read anew on every check. On Linux the file
-      # must be readable by the image's user (uid 65532): chmod a+r it if a
-      # check gets no answer and the stand-in says "permission denied".
-      - ./facts:/facts:ro
+      # This folder, read-only, as /quickstart: the setup file
+      # (setup.yaml) and the stand-in checker's records (facts/facts.json),
+      # edited on this machine, since the image has no shell or editor. A
+      # folder, not single files: an editor that saves by replacing a file
+      # would leave the container with the old one. On Linux the files must
+      # be readable by the image's user (uid 65532): chmod a+r one that is
+      # not.
+      - .:/quickstart:ro
     ports: ["127.0.0.1:8585:8585"]
 
 volumes:

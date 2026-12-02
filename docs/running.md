@@ -131,6 +131,49 @@ The stand-in prints each check and the record it answered, or why it refused. It
 - It is not a checker for production. When a real one takes over, give the action the real checker's key in place of the stand-in's (`-fact-keys` replaces the list); `pgmandate actions` shows whose keys an action trusts.
 
 
+## The setup as a file
+
+A tenant's actions, agents and mandates can be kept in one file, reviewed before it applies, and applied as a person ([design-apply-file.md](design-apply-file.md)). It holds no secret and names no tenant, so one file sets up a test tenant and the real one.
+
+```sh
+./pgmandate setup -tenant $T > setup.yaml                         # the tenant as it is, as a file
+./pgmandate plan  -tenant $T -f setup.yaml                        # what applying would change, in words; nothing is changed
+./pgmandate apply -tenant $T -as alice@acme.example -f setup.yaml # the plan, one question, and the changes, as Alice
+./pgmandate agent token -tenant $T -as alice@acme.example -agent helpdesk-bot   # apply hands out no token
+```
+
+In place of `-tenant`, `-as` finds the one tenant that person belongs to. [deploy/quickstart/setup.yaml](../deploy/quickstart/setup.yaml) is a whole file to start from:
+
+```yaml
+version: 1
+actions:
+  - key: tickets.create
+    risk: low
+    without_a_person: true          # a mandate may allow it
+    url: https://helpdesk.example/hooks/pgmandate
+    schema_file: schemas/ticket.json   # or schema: {…} in place
+agents:
+  - name: helpdesk-bot
+    mode: live                      # or dry_run; always said
+mandates:
+  - agent: helpdesk-bot             # left out: every agent of the tenant
+    actions: [tickets.*]
+    budget: 20                      # executions a month
+    policy: AI policy v1
+    until: 2027-03-01               # the last day it holds
+```
+
+- **Every change is the one a person makes by hand:** the same checks, the same events, recorded as the person who applied. Only an owner applies.
+- **Mandates are exact.** A mandate in force that the file does not have is revoked. A mandate whose terms changed is revoked and granted anew, and the new one's budget counts from zero this month. The plan says both before anything is done.
+- **Actions and agents the file does not have are left,** and listed. `-prune` removes such actions and revokes such agents; a revoked agent is not brought back.
+- **The plan asks the grant's own checks,** over the actions as the file will leave them: a mandate that would allow nothing as written, or a condition its actions' schemas do not fit, stops the apply, unless the mandate says `anyway: true`.
+- **A key the file's version does not know is an error,** never ignored: a misspelt `condition` must not grant a mandate without one.
+- **It is not all or nothing.** Each call is its own transaction, as by hand. They are made in an order that holds if one fails: every mandate that goes or changes is revoked first, an agent leaving live mode leaves and a lowered limit is lowered next, then actions change, then agents go live and limits are raised, and every mandate that comes or changed is granted last. So whatever runs without a person in between is allowed by the tenant as it was or by the file, never by a mix of the two. A changed mandate's actions wait for a person between its revoke and its grant. The plan run again shows what is left, and apply goes on from there.
+- **Inside an entry, a key with nothing after it is an error,** not a key left out: `agent:` with its value commented away would otherwise mean every agent.
+- **What is applied is what was shown.** If the tenant changes while the question stands, apply shows the plan as it is now and does nothing.
+- **For a pipeline:** `apply -yes` skips the question, and `plan -fail-on-changes` exits with 2 when the tenant is not as the file says, such as after a change made by hand.
+- **Not in the file:** people and sign-in, the notification address, and tokens.
+
 ## Running it
 
 One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.2.0`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.2.0 version` prints the release; without arguments it serves.
@@ -285,6 +328,8 @@ make image REF=main TAG=pgmandate:main   # git archive main | docker build -f de
 The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.2.0`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.2.0-3-g1a2b3c4`, so a build is never taken for the release.
 
 ## Releasing
+
+Before the tag, set `until` in [deploy/quickstart/setup.yaml](../deploy/quickstart/setup.yaml) about eleven months ahead: a mandate holds at most 366 days, so the quickstart's example dates pass.
 
 Push a tag, or publish a release on GitHub with a new tag:
 

@@ -17,3 +17,5 @@ AGENTS.local.md
 .vscode/
 /mandate
 .local/
+# The quickstart smoke test's staged setup files
+deploy/quickstart/.smoke/

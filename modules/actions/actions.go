@@ -175,11 +175,28 @@ func (s *Service) SetOnMoved(onMoved OnMoved) {
 // refuses it too.
 const ReservedNone = "none"
 
-// Define creates or updates the action with the input's key, as an owner,
-// which the database enforces. A webhook gets an audience, drawn by the
-// database: a new one when the webhook is new, moves, or is defined again
-// after removal. Defining a removed action again restores it.
-func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
+// AsDefined returns the action as Define would store it, with its defaults
+// filled in, its text trimmed and its fields and keys in their stored form,
+// or why Define would refuse it. It has no id, audience or time: those are
+// the database's. It reads nothing and writes nothing: for a plan of a
+// setup that is not applied yet (docs/design-apply-file.md).
+func (input Input) AsDefined() (Action, error) {
+	input, fields, factKeys, err := input.prepare()
+	if err != nil {
+		return Action{}, err
+	}
+	return Action{
+		Key: input.Key, Description: input.Description, Risk: input.Risk, WaitLimit: input.WaitLimit, DeliverWithin: input.DeliverWithin,
+		MayExecute: input.MayExecute, Schema: input.Schema, ConnectorKind: input.Connector, ConnectorUrl: input.Url, Department: input.Department,
+		Fields: fields, FactsSchema: input.FactsSchema, CheckUrl: input.CheckUrl, FactKeys: factKeys, FactPairs: input.FactPairs,
+		FactsValidFor: input.FactsValidFor, CheckWithin: input.CheckWithin,
+		FactsOnly: input.FactsOnly, ClaimFields: input.ClaimFields, FactsFromRecord: input.FactsFromRecord,
+	}, nil
+}
+
+// prepare is every check and default of a definition that needs no
+// database: Define's first half.
+func (input Input) prepare() (Input, []Field, []FactKey, error) {
 	if input.WaitLimit == 0 {
 		input.WaitLimit = DefaultWaitLimit
 	}
@@ -192,52 +209,71 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	if input.CheckWithin == 0 {
 		input.CheckWithin = min(DefaultCheckWithin, input.FactsValidFor)
 	}
-	tenantId, ok := actor.TenantFrom(ctx)
-	if !ok {
-		return Action{}, fault.New(fault.InvalidArgument, "no tenant in scope")
-	}
 	input.Description = strings.TrimSpace(input.Description)
 	input.Url = strings.TrimSpace(input.Url)
 	input.Department = strings.TrimSpace(input.Department)
 	input.CheckUrl = strings.TrimSpace(input.CheckUrl)
 	switch {
 	case !mandates.ValidKey(input.Key):
-		return Action{}, fault.New(fault.InvalidArgument, "the key is dotted lower case, such as tickets.create")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the key is dotted lower case, such as tickets.create")
 	case input.Key == ReservedNone:
-		return Action{}, fault.New(fault.InvalidArgument, "the key none is reserved: an agent names it when no action fits")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the key none is reserved: an agent names it when no action fits")
 	case utf8.RuneCountInString(input.Description) > 1000:
-		return Action{}, fault.New(fault.InvalidArgument, "the description can be at most 1000 characters")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the description can be at most 1000 characters")
 	case mandates.RiskRank(input.Risk) < 0:
-		return Action{}, fault.New(fault.InvalidArgument, "the risk is low, medium or high")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the risk is low, medium or high")
 	case input.WaitLimit < MinWaitLimit || input.WaitLimit > MaxWaitLimit || input.WaitLimit%time.Second != 0:
-		return Action{}, fault.New(fault.InvalidArgument, "a proposal may wait between 1 minute and 30 days, in whole seconds")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a proposal may wait between 1 minute and 30 days, in whole seconds")
 	case input.DeliverWithin < MinDeliverWithin || input.DeliverWithin > MaxDeliverWithin || input.DeliverWithin%time.Second != 0:
-		return Action{}, fault.New(fault.InvalidArgument, "a decision may be delivered within 2 minutes to 7 days, in whole seconds")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a decision may be delivered within 2 minutes to 7 days, in whole seconds")
 	case input.Connector != ConnectorWebhook && input.Connector != ConnectorBuiltin && input.Connector != ConnectorNone:
-		return Action{}, fault.New(fault.InvalidArgument, "the connector is webhook, builtin or none")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the connector is webhook, builtin or none")
 	case input.Connector == ConnectorWebhook && !validUrl(input.Url):
-		return Action{}, fault.New(fault.InvalidArgument, "a webhook needs an http(s) URL of at most 2000 characters")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a webhook needs an http(s) URL of at most 2000 characters")
 	case input.Connector != ConnectorBuiltin && input.MayExecute && input.Risk == mandates.RiskHigh:
 		// A mandate never allows high risk, and the proposals of an action
 		// defined as data are never below its risk: the flag could not take
 		// effect, and would read as if it did.
-		return Action{}, fault.New(fault.InvalidArgument, "a high risk action is always decided by a person, so it cannot be one a mandate may allow")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a high risk action is always decided by a person, so it cannot be one a mandate may allow")
 	case input.Connector == ConnectorWebhook && len(input.Schema) == 0:
 		// What reaches another system is held to a shape someone wrote
 		// down. Accepting anything is possible, and then it is stated.
-		return Action{}, fault.New(fault.InvalidArgument, "a webhook action needs a payload schema")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a webhook action needs a payload schema")
 	case input.Connector == ConnectorBuiltin && input.Url != "":
-		return Action{}, fault.New(fault.InvalidArgument, "a builtin action has no URL")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "a builtin action has no URL")
 	case input.Connector == ConnectorNone && input.Url != "":
-		return Action{}, fault.New(fault.InvalidArgument, "an action that is not connected has no URL; define it as a webhook to connect it")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "an action that is not connected has no URL; define it as a webhook to connect it")
 	case utf8.RuneCountInString(input.Department) > 100:
-		return Action{}, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
+		return input, nil, nil, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
 	}
 	fields, err := checkFields(input.Fields)
 	if err != nil {
-		return Action{}, err
+		return input, nil, nil, err
 	}
 	factKeys, err := checkFacts(input)
+	if err != nil {
+		return input, nil, nil, err
+	}
+	if len(input.Schema) > 0 {
+		if _, err := Compile(input.Schema); errors.Is(err, ErrExternalRef) {
+			return input, nil, nil, fault.New(fault.InvalidArgument, "the schema is not valid: "+ErrExternalRef.Error())
+		} else if err != nil {
+			return input, nil, nil, fault.Wrap(fault.InvalidArgument, "the schema is not valid: "+err.Error(), err)
+		}
+	}
+	return input, fields, factKeys, nil
+}
+
+// Define creates or updates the action with the input's key, as an owner,
+// which the database enforces. A webhook gets an audience, drawn by the
+// database: a new one when the webhook is new, moves, or is defined again
+// after removal. Defining a removed action again restores it.
+func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
+	tenantId, ok := actor.TenantFrom(ctx)
+	if !ok {
+		return Action{}, fault.New(fault.InvalidArgument, "no tenant in scope")
+	}
+	input, fields, factKeys, err := input.prepare()
 	if err != nil {
 		return Action{}, err
 	}
@@ -264,13 +300,6 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 	fieldsJson, err := json.Marshal(fields)
 	if err != nil {
 		return Action{}, err
-	}
-	if len(input.Schema) > 0 {
-		if _, err := Compile(input.Schema); errors.Is(err, ErrExternalRef) {
-			return Action{}, fault.New(fault.InvalidArgument, "the schema is not valid: "+ErrExternalRef.Error())
-		} else if err != nil {
-			return Action{}, fault.Wrap(fault.InvalidArgument, "the schema is not valid: "+err.Error(), err)
-		}
 	}
 	var result Action
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
