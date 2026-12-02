@@ -237,3 +237,13 @@ func TestTheLastFailureRecordedIsSaidOnce(t *testing.T) {
 		"sent again and ended again with no attempt between: the failure the earlier round recorded is carried on, once")
 	require.Equal(t, "; the last failure recorded: blocked: x", lastAttempt(Delivery{LastError: "blocked: x; the last failure recorded: older"}, ended), "never nested")
 }
+
+// A failed attempt is counted under a few kinds, and one whose body could
+// not be built is the server's fault, never the receiver's.
+func TestAFailedAttemptIsCountedByKind(t *testing.T) {
+	require.Equal(t, "internal", failureKind(attemptResult{err: errors.New("x"), message: "the delivery's body could not be built"}))
+	require.Equal(t, "blocked", failureKind(attemptResult{err: errBlocked}))
+	require.Equal(t, "no_outcome", failureKind(attemptResult{status: 401}))
+	require.Equal(t, "timeout", failureKind(attemptResult{err: context.DeadlineExceeded}))
+	require.Equal(t, "unreachable", failureKind(attemptResult{err: errors.New("connection refused")}))
+}

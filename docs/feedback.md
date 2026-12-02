@@ -25,10 +25,11 @@ The pre-pilot's session graded a stranger's first hour C+ and overview and monit
 | A delivery that ran out after its receiver refused it said "could not be sent" | Built: the last attempt's failure stays in the error |
 | An object sent over HTTP as `payload` read as no payload | Built: the answer says the field is `payloadJson` |
 | `actions` printed no audiences and no machine-readable form; `-h` was an error | Built: audiences and description shown, `-json`, and `-h` on every command |
-| No overview of what happened, no counts per action or agent, no list of failed or stuck deliveries | Next branch: an overview page and a new inbox |
-| Backup and restore undocumented (a restore brings back what was revoked after the backup), failures logged at INFO without the tenant, no metrics | Next branch: a restore runbook, failures at WARN with tenant and action, the counters the alerts need |
+| No overview of what happened, no counts per action or agent, no list of failed or stuck deliveries | Built: the overview, the first page, and an inbox of two views with filters ([design-overview.md](design-overview.md)) |
+| Backup and restore undocumented (a restore brings back what was revoked after the backup), failures logged at INFO without the tenant, no metrics | Built: a backup and restore runbook ([running.md](running.md#backup-and-restore)), failures at WARN with tenant and action, and metrics for the alerts on an address of their own ([running.md](running.md#watching-it)) |
 | Setup kept in a file, reviewed before it applies | Roadmap: `apply -f` with `plan`, after the overview |
 | A budget is per calendar month only; a total cap and a cap per key are asked for | Roadmap item 7, limits per key |
+| Watching, measured again on the overview's branch with the same seed | Built: both walkers answered from the overview, counts per action and the budgets on one screen and the failed deliveries and checks in one list; one of two still read past the facts mismatch in that list |
 | A checker needs code: there is no stand-in checker on the command line, as there is a receiver, nor a generated checker configuration; a checker's key id was defined only for pgmandate's keys | Built: the key id is defined in the checker's section ([receivers.md](receivers.md#writing-a-checker)). Open: a stand-in checker or a generated configuration, not yet placed |
 | The "changed, failed or flagged" family mixes harmless changes with failures | Decided: families are for reading; alerts, in the next branch, read the codes |
 

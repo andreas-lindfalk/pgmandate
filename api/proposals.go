@@ -182,11 +182,19 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 }
 
 func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.ListProposalsRequest) (*mandatev1.ListProposalsResponse, error) {
-	list, err := h.kernel.Proposals.List(ctx, proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(), Limit: int(req.GetLimit())})
+	filter := proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(), Limit: int(req.GetLimit()), Action: req.GetAction()}
+	if req.GetAgentId() != "" {
+		id, err := parseId(req.GetAgentId(), "agent id")
+		if err != nil {
+			return nil, err
+		}
+		filter.AgentId = &id
+	}
+	list, err := h.kernel.Proposals.List(ctx, filter)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	total, err := h.kernel.Proposals.Count(ctx, req.GetStatus(), req.DryRun, req.GetNoActions())
+	total, err := h.kernel.Proposals.CountBy(ctx, filter)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
@@ -368,4 +376,63 @@ func (h *proposalHandler) RecordVerdict(ctx context.Context, req *mandatev1.Reco
 		return nil, fault.ToConnect(err)
 	}
 	return &mandatev1.RecordVerdictResponse{Proposal: out[0]}, nil
+}
+
+// overviewWindow is the window an overview covers when none is asked for.
+const overviewWindow = 7 * 24 * time.Hour
+
+func (h *proposalHandler) GetOverview(ctx context.Context, req *mandatev1.GetOverviewRequest) (*mandatev1.GetOverviewResponse, error) {
+	until := time.Now()
+	if req.GetUntil() != nil {
+		until = req.GetUntil().AsTime()
+	}
+	since := until.Add(-overviewWindow)
+	switch {
+	case req.GetSince() != nil:
+		since = req.GetSince().AsTime()
+	case req.GetDays() < 0:
+		// Since the tenant began: before any tenant could have.
+		since = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	case req.GetDays() > 0:
+		since = until.AddDate(0, 0, -int(req.GetDays()))
+	}
+	if !since.Before(until) {
+		return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "since must be before until"))
+	}
+	o, err := h.kernel.Overview(ctx, since, until)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	row := func(r pgmandate.OverviewRow) *mandatev1.OverviewRow {
+		out := &mandatev1.OverviewRow{
+			Key: r.Key, Name: r.Name, Proposed: r.Proposed, Automatic: r.Automatic, Approved: r.Approved, Rejected: r.Rejected,
+			Waiting: r.Waiting, Ended: r.Ended, DryRuns: r.DryRuns, FailedDeliveries: r.FailedDeliveries,
+		}
+		if !r.LastSeen.IsZero() {
+			out.LastSeen = ts(r.LastSeen)
+		}
+		return out
+	}
+	resp := &mandatev1.GetOverviewResponse{Since: ts(o.Since), Until: ts(o.Until), WaitingTotal: o.WaitingTotal, AttentionTotal: o.AttentionTotal}
+	for _, r := range o.Actions {
+		resp.Actions = append(resp.Actions, row(r))
+	}
+	for _, r := range o.Agents {
+		resp.Agents = append(resp.Agents, row(r))
+	}
+	for _, w := range o.Waiting {
+		resp.Waiting = append(resp.Waiting, &mandatev1.WaitingFamily{Family: w.Family, Label: w.Label, Count: w.Count})
+	}
+	for _, a := range o.Attention {
+		resp.Attention = append(resp.Attention, &mandatev1.Attention{
+			ProposalId: a.ProposalId.String(), Agent: a.Agent, Action: a.Action, Title: a.Title, Kind: a.Kind, Text: a.Text, Stuck: a.Stuck, At: ts(a.At),
+		})
+	}
+	for _, b := range o.Budgets {
+		resp.Budgets = append(resp.Budgets, &mandatev1.BudgetUse{
+			MandateId: b.Mandate.Id.String(), PolicyRef: b.Mandate.PolicyRef, AgentId: idText(b.Mandate.AgentId), Actions: b.Mandate.Actions,
+			Used: b.Used, BudgetCount: b.Mandate.BudgetCount,
+		})
+	}
+	return resp, nil
 }

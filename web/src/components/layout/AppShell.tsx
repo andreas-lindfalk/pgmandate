@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronsUpDown, FileCheck, Inbox, LogOut, Menu, ScrollText, ShieldAlert, ShieldCheck, ShieldQuestion, Users, X } from "lucide-react";
+import { Bot, ChevronsUpDown, FileCheck, Gauge, Inbox, LogOut, Menu, ScrollText, ShieldAlert, ShieldCheck, ShieldQuestion, Users, X } from "lucide-react";
 import * as React from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { api } from "@/lib/api";
@@ -168,6 +168,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <TenantSwitcher onSelect={onNavigate} />
       </div>
       <nav className="mt-6 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" aria-label="Main">
+        <NavItem to="/overview" icon={<Gauge />} label="Overview" onNavigate={onNavigate} />
         <NavItem to="/inbox" icon={<Inbox />} label="Inbox" count={pending.data ? Number(pending.data.total) : undefined} onNavigate={onNavigate} />
         <NavItem to="/agents" icon={<Bot />} label="Agents & actions" onNavigate={onNavigate} />
         <NavItem to="/mandates" icon={<ScrollText />} label="Mandates" onNavigate={onNavigate} />

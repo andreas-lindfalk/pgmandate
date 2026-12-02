@@ -31,9 +31,9 @@ func TestTheNoActionReasonsAreTheServers(t *testing.T) {
 		"a record of no action has nothing to edit")
 }
 
-// Records of no action have a tab of their own and are in no other: the
-// dry runs' tab and its count leave them out, as the server does unless
-// asked. A person judges one approve or reject, never edit, and names the
+// Records of no action have a filter of their own in the history and are in
+// no other view: the dry runs and the counts leave them out, as the server
+// does unless asked. A person judges one approve or reject, never edit, and names the
 // action it should have proposed only with a rejection.
 func TestTheInboxKeepsRecordsOfNoActionApart(t *testing.T) {
 	inbox := source(t, "src/pages/InboxPage.tsx")
@@ -43,11 +43,12 @@ func TestTheInboxKeepsRecordsOfNoActionApart(t *testing.T) {
 	require.Contains(t, inbox, `{ key: "no_action", label: "No action", status: "pending", noActions: true },`)
 	require.Contains(t, inbox, `{ key: "no_action_judged", label: "No action judged", status: "dismissed", noActions: true },`)
 	require.Contains(t, inbox, `const oldestFirst = current.status === "pending";`)
-	require.Contains(t, inbox, `(t.key === "pending" || t.key === "no_action") && tab === t.key && total`)
+	require.Contains(t, inbox, `{v === "needs" && view === "needs" && total ? `+"` (${total})`"+` : ""}`, "the queue says how long it is")
 	require.Contains(t, inbox, `p.status === "pending" ? "Waiting" : p.verdict ? (noActionVerdictLabel[p.verdict.verdict] ?? p.verdict.verdict) : "Set aside";`,
 		"a record set aside without a verdict is told apart from a judged one")
 	require.Contains(t, inbox, `.filter((a) => a.proposable)`, "only what the server takes as an expected action is offered")
-	require.Contains(t, inbox, `listProposals({ status: current.status, dryRun: current.dryRun, noActions: current.noActions, limit: 200, oldestFirst })`)
+	require.Contains(t, inbox, `noActions: "noActions" in current ? current.noActions : undefined,`)
+	require.Contains(t, inbox, `dryRun: "dryRun" in current ? current.dryRun : undefined,`)
 	require.Equal(t, 2, strings.Count(inbox, "noActions: true"), "only those tabs ask for them")
 	require.Contains(t, inbox, `const choices = noAction ? noActionVerdictLabel : verdictLabel;`)
 	require.Contains(t, inbox, `{Object.entries(choices).map(([value, label]) => (`)

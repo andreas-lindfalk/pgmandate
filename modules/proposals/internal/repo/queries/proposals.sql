@@ -20,6 +20,7 @@ SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- Proposals, unless records of no action are asked for.
     AND kind = coalesce(sqlc.narg('kind')::text, 'action')
@@ -29,6 +30,8 @@ LIMIT @max_rows;
 -- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+    AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
+    AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     AND kind = coalesce(sqlc.narg('kind')::text, 'action');
 

@@ -108,6 +108,8 @@ From there the owner works in the UI. Locally the same command is `go run ./cmd/
 | `MANDATE_HTTP_ADDR` | where to listen, default `127.0.0.1:8585`. On Cloud Run, which sets `K_SERVICE` and `PORT`, it listens on that port on every interface when this is unset. A `PORT` anywhere else changes nothing |
 | `MANDATE_LOG_FORMAT` | `text` (default) or `json`: one object a line with `severity` and `message`, the keys Cloud Logging reads. An error also carries the type Error Reporting picks up, which has not yet been checked against a live project |
 | `MANDATE_PUBLIC_URL` | how the server is reached, for cookies and the sign-in redirect |
+| `MANDATE_METRICS_ADDR` | serve the metrics page, for alerts, on this address of its own, such as `127.0.0.1:9585`. Off by default, and never on the address people and agents reach ([Watching it](#watching-it)) |
+| `MANDATE_METRICS_TENANTS` | default `true`: the counts are labelled by tenant id, so tenant ids reach the metrics system and its series grow with the tenants. `false` sums them across tenants |
 | `MANDATE_OIDC_ISSUER`, `MANDATE_OIDC_CLIENT_ID`, `MANDATE_OIDC_CLIENT_SECRET` | the sign-in provider. A person added by email is bound at their first sign-in to a tenant to the provider's identity for them, and from then on that identity, and no other with the same address, is them there |
 | `MANDATE_OIDC_REDIRECT_URL` | default `<public url>/auth/oidc/callback` |
 | `MANDATE_DEV_LOGIN` | `true` lets anyone sign in with an email. Refused unless the server listens on loopback, and then it answers only to requests for localhost |
@@ -131,7 +133,7 @@ RDS, Aurora, Cloud SQL, AlloyDB, Azure, Supabase and Neon give you an admin role
 
 What holds today, and what does not yet:
 - **The port** is read from `PORT`. `MANDATE_PUBLIC_URL` is required there, and must be the `https` address people reach the server at; the server refuses to start without it.
-- **Logs** as JSON with `MANDATE_LOG_FORMAT=json`, which Cloud Logging reads by severity, the reason a server stopped at start and the setup link included. Errors carry the type Error Reporting picks up; that has not yet been checked against a live project, and while the database is unreachable the job queue logs an error about every half second, which Error Reporting would group. There are no metrics yet.
+- **Logs** as JSON with `MANDATE_LOG_FORMAT=json`, which Cloud Logging reads by severity, the reason a server stopped at start and the setup link included. Errors carry the type Error Reporting picks up; that has not yet been checked against a live project, and while the database is unreachable the job queue logs an error about every half second, which Error Reporting would group. The metrics are on an address of their own ([Watching it](#watching-it)), which Cloud Run does not expose; scrape them with a sidecar, or alert on the WARN logs.
 - **Health** at `/health` (and `/healthz`, which Cloud Run may reserve): it answers when the database does. The default startup probe, on the port, is enough: the server listens only once its database and role checks pass.
 - **Behind a load balancer,** set `MANDATE_CLIENT_IP_HEADER=X-Forwarded-For` and `MANDATE_CLIENT_IP_HOPS=2` (the two entries the balancer appends; not yet checked on a live deployment), and set the service's ingress to *internal and Cloud Load Balancing*. That closes its own `run.app` address to the internet, though not to callers inside the project, such as Cloud Scheduler or the same VPC, which must go through the balancer too. A request that goes around it carries one entry fewer, and its client picks the address it is counted by. Without the header and the hops, every client shares the balancer's address and one limit on failed tokens.
 - **One instance at least, with CPU always allocated.** The job queue sweeps every minute and sends deliveries, so the server cannot scale to zero.
@@ -147,7 +149,7 @@ What holds today, and what does not yet:
 
 **Migrate first, then deploy the new version.** `pgmandate migrate` says what it did in one line, such as `schema level 13 → 14` or `schema already at level 14`. A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
 
-Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low.
+Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low. Migration `0017` does the same for deliveries and checks of facts: while its two indexes are built, deliveries and checks wait.
 
 ### Keeping the log's head
 
@@ -162,6 +164,45 @@ The Evidence page in the web app shows the same head, with a button to copy it. 
     $ pgmandate verify-export -tenant ID -file chain.jsonl -head 1234:9f3a…
 
 The chain must still have that hash at that sequence number, however far it has grown since. A chain changed before that point and rebuilt, or cut short before it, fails. `-head` can be repeated. A head checked against another tenant's chain fails the same way, so keep each head with its tenant. It shows that the log up to a kept head was not rebuilt; it says nothing of events after the last head kept.
+
+### Watching it
+
+**In the web app,** the *Overview* page says what happened in a window: per action and agent, what waits now and why, the deliveries and checks that need a person, and the budgets nearly spent.
+
+**In the logs,** what a person may be paged on is logged at WARN, with the tenant and the action: a delivery attempt that failed, a receiver's refusal, a delivery that ended *not sent* or *unknown*, and a check of facts that did not attest them.
+
+**On the metrics page,** with `MANDATE_METRICS_ADDR` set, in Prometheus' text form. Each metric feeds one alert, and there are no others:
+
+| Metric | Kind | Alert, for example |
+|---|---|---|
+| `pgmandate_jobs_oldest_seconds{queue,state}` | gauge | over 300: jobs are due and not done, waiting to run (`available`), to be tried again (`retryable`), or running that long (`running`): the queue is stuck |
+| `pgmandate_jobs_failed_last_hour{queue,kind}` | gauge | above 0: jobs failed for good, as a tenant's sweep that keeps failing, which is tried again for a moment and then given up |
+| `pgmandate_sweep_last_seconds` | gauge | over 300: the sweep has stopped, so nothing expires or is finished. Never absent: with no sweep completed in the last day, it is the time since the server started, so a server that restarts more often than the threshold keeps it low; alert on the server being down, or restarting, for that |
+| `pgmandate_deliveries_stuck{tenant,status}` | gauge | above 0: deliveries a person must settle (`unknown`) or send again (`not_sent`, in the last day) |
+| `pgmandate_waiting_oldest_seconds{tenant}` | gauge | over a working day: proposals wait for a person too long |
+| `pgmandate_budgets_nearly_spent{tenant}` | gauge | above 0: mandates at 80% of the month's budget, about to stop allowing |
+| `pgmandate_db_connections{state}` | gauge | `acquired` at `max` for minutes: the pool is exhausted |
+| `pgmandate_delivery_attempt_failures_total{reason}` | counter | a rate above a few a minute: receivers are failing (`no_outcome`, `unreachable`, `timeout`, `blocked`, or `internal`, a fault of the server's) |
+| `pgmandate_delivery_ends_total{status}` | counter | any increase: deliveries ended without being done (`refused`, `not_sent`, `unknown`). A delivery whose last attempt failed is counted once in each counter |
+| `pgmandate_check_failures_total{failure}` | counter | a rate above a few a minute: checkers are failing |
+
+The counts across tenants come from one database function, `mandate.health_counts()`, which returns counts and tenant ids, never rows. The counters count since the process started, per instance. The main address answers `/metrics` with 404.
+
+### Backup and restore
+
+**What to back up:**
+- **The database,** with point-in-time recovery: both schemas, `mandate` and `mandate_river` (the job queue), and the migrations table `public.schema_migrations_mandate`. A dump of the two schemas alone leaves out the migrations table, and the next `migrate` fails.
+- **The signing key,** apart from the database and its backups: in your secret store, or the quickstart's `data` volume. Keep the previous public keys too, while receivers may still meet them.
+- **The other secrets:** the sign-in provider's client secret and both database passwords.
+- **Treat backups as secrets.** They hold payloads, and notifiers' addresses in clear.
+
+**Restoring to a new cluster:** create the `mandate_app` role first, with the same name, then restore, then run `pgmandate migrate`, which checks the role.
+
+**A restore takes everything back to the backup's moment, the rules included.** Before the server serves again:
+1. **Revoke again what was revoked since the backup:** agents, their tokens, mandates and people. A revoked token works again after a restore. If you cannot tell what was revoked, rotate every agent's token, and rotate the signing key when it may have leaked since.
+2. **Budgets go back too:** a mandate may allow again this month what it already allowed after the backup. Revoke the mandates in force, or grant them again with lower budgets, until you have reconciled with the systems the receivers write to.
+3. **Deliveries done after the backup come back as pending,** and the server's job queue sends them again as soon as it starts. That is safe because a receiver keeps the delivery ids it answered and answers a repeat the same way, as [receivers.md](receivers.md) requires. A receiver that lost its records too, or keys on something else, would act twice, and pgmandate cannot start without sending them: keep the server down, and people without the inbox, until the receivers' records are back.
+4. **Record the restore point and the new head.** A head kept elsewhere from after the backup no longer matches, so `verify -head` fails for it, as it should: keep the restore's time and the head `verify` prints after it beside the old heads, so an auditor can tell a restore from a rebuilt log.
 
 ## Building the image yourself
 

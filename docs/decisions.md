@@ -2,6 +2,16 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-02: an overview, and the operational minimum
+
+Built as [design-overview.md](design-overview.md) sets out (migration `0017`).
+
+- **The overview is the first page.** What happened in a window, per action and agent, what waits now by family, what needs a person, and the budgets nearly spent, from one call that counts in the database. It answers the walkthrough's watching questions in one place.
+- **The inbox has two views,** *Needs you* and *History*, with filters by status, agent and action in the address. A decision with nothing left waiting keeps the decided proposal open.
+- **Metrics only for alerts,** on an address of their own, off by default: seven gauges and three counters, each naming the alert it feeds. Counts across tenants come from one owner's function that returns counts and tenant ids; the application role may call it, within the threat model's first limit. A dashboard product and further counters wait for a user who asks.
+- **What a person may be paged on is logged at WARN** with the tenant and the action.
+- **A restore is a step for the operator, not a bug:** it takes the rules back with the data, so the runbook says to revoke again, hold the mandates back, keep the server down while a receiver that lost its records too could act twice on deliveries sent again, and record the restore point against the kept heads.
+
 ## 2026-12-02: a plain setup
 
 From the first hour from five sides ([feedback.md](feedback.md#1-december-2026-the-first-hour-from-five-sides), [design-plain-setup.md](design-plain-setup.md)). pgmandate has enough features to bring value; taking it into use is the work now.

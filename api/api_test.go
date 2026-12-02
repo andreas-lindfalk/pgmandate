@@ -552,6 +552,64 @@ func (s *ApiSuite) Test_AGrantSaysWhatItWouldNotDo() {
 	s.Require().Equal([]string{"it covers every agent of the tenant, and they share its budget"}, shared.GetNotes())
 }
 
+// The overview: what happened in a window, by action and agent, what waits
+// now and why.
+func (s *ApiSuite) Test_TheOverview() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	_, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: "test.manual", Title: "Wait", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+	s.Require().NoError(err)
+
+	got, err := s.props.GetOverview(reviewer, &mandatev1.GetOverviewRequest{})
+	s.Require().NoError(err)
+	s.Require().InDelta(7*24*time.Hour, got.GetUntil().AsTime().Sub(got.GetSince().AsTime()), float64(time.Second), "the last 7 days by default")
+	s.Require().Len(got.GetActions(), 1)
+	s.Require().Equal("test.manual", got.GetActions()[0].GetKey())
+	s.Require().EqualValues(1, got.GetActions()[0].GetProposed())
+	s.Require().EqualValues(1, got.GetActions()[0].GetWaiting())
+	s.Require().NotNil(got.GetActions()[0].GetLastSeen())
+	s.Require().Len(got.GetAgents(), 1)
+	s.Require().Equal("bot", got.GetAgents()[0].GetName())
+	s.Require().EqualValues(1, got.GetWaitingTotal())
+	s.Require().Len(got.GetWaiting(), 1)
+
+	month, err := s.props.GetOverview(reviewer, &mandatev1.GetOverviewRequest{Days: 30})
+	s.Require().NoError(err)
+	s.Require().InDelta(30*24*time.Hour, month.GetUntil().AsTime().Sub(month.GetSince().AsTime()), float64(time.Second), "the last 30 days, by the server's clock")
+	always, err := s.props.GetOverview(reviewer, &mandatev1.GetOverviewRequest{Days: -1})
+	s.Require().NoError(err)
+	s.Require().Less(always.GetSince().AsTime().Year(), 2020, "since the tenant began")
+	s.Require().EqualValues(1, always.GetActions()[0].GetProposed())
+
+	now := time.Now()
+	_, err = s.props.GetOverview(reviewer, &mandatev1.GetOverviewRequest{Since: timestamppb.New(now), Until: timestamppb.New(now.Add(-time.Hour))})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
+// The inbox filters by agent and by action, its total included.
+func (s *ApiSuite) Test_TheInboxFiltersByAgentAndAction() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	for _, action := range []string{"test.manual", "test.manual", "test.high"} {
+		_, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Action: action, Title: "x", Payload: json.RawMessage(`{}`), IdempotencyKey: uuid.NewString(), Rationale: "Why."})
+		s.Require().NoError(err)
+	}
+	manual, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Action: "test.manual"})
+	s.Require().NoError(err)
+	s.Require().Len(manual.GetProposals(), 2)
+	s.Require().EqualValues(2, manual.GetTotal())
+	mine, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{AgentId: t.AgentId.String(), Action: "test.high"})
+	s.Require().NoError(err)
+	s.Require().Len(mine.GetProposals(), 1)
+	s.Require().EqualValues(1, mine.GetTotal())
+	none, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{AgentId: uuid.NewString()})
+	s.Require().NoError(err)
+	s.Require().Empty(none.GetProposals())
+	s.Require().Zero(none.GetTotal())
+	_, err = s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{AgentId: "nope"})
+	s.code(err, connect.CodeInvalidArgument)
+}
+
 func (s *ApiSuite) Test_AnUnknownStatusIsRefusedNotAnEmptyQueue() {
 	t := s.W.NewTenant(s.T(), "Acme")
 	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())

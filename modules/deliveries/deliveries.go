@@ -44,6 +44,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/pkg/egress"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
 	"github.com/andreas-lindfalk/pgmandate/pkg/fault"
+	"github.com/andreas-lindfalk/pgmandate/pkg/health"
 	"github.com/andreas-lindfalk/pgmandate/pkg/jobs"
 	"github.com/andreas-lindfalk/pgmandate/sign"
 )
@@ -328,8 +329,10 @@ func (s *Service) Deliver(ctx context.Context, tenantId, deliveryId uuid.UUID, l
 		delivery Delivery
 		opened   time.Time
 		skip     bool
+		ends     []ended
 	)
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		ends = nil
 		q := repo.New(tx)
 		row, err := q.GetDeliveryForUpdate(ctx, deliveryId)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -362,12 +365,12 @@ func (s *Service) Deliver(ctx context.Context, tenantId, deliveryId uuid.UUID, l
 		}
 		if !now.Before(delivery.SendAgainBefore()) {
 			skip = true
-			return s.finish(ctx, tx, delivery, "the deadline came before the delivery could be sent")
+			return s.finish(ctx, tx, delivery, "the deadline came before the delivery could be sent", &ends)
 		}
 		connector, err := q.ConnectorOf(ctx, delivery.ActionKey)
 		if errors.Is(err, pgx.ErrNoRows) {
 			skip = true
-			return s.finish(ctx, tx, delivery, "the action no longer has a webhook connector")
+			return s.finish(ctx, tx, delivery, "the action no longer has a webhook connector", &ends)
 		}
 		if err != nil {
 			return err
@@ -392,6 +395,7 @@ func (s *Service) Deliver(ctx context.Context, tenantId, deliveryId uuid.UUID, l
 	if err != nil {
 		return fault.FromDb(err)
 	}
+	report(ctx, ends)
 	if skip {
 		return nil
 	}
@@ -457,8 +461,10 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 	if message == "" {
 		message = describe(r.err, r.status)
 	}
-	finished, conflict := false, false
+	finished, conflict, recorded := false, false, false
+	var ends []ended
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		ends, recorded = nil, false
 		q := repo.New(tx)
 		if r.outcome != "" {
 			rows, err := q.RecordAnswer(ctx, repo.RecordAnswerParams{Id: delivery.Id, Status: r.outcome, Result: r.kept, LastStatus: int32(r.status)}) //nolint:gosec // an HTTP status
@@ -471,7 +477,7 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 				conflict = true
 				return appendConflict(ctx, tx, delivery, r, body)
 			}
-			finished = true
+			finished, recorded = true, true
 			return appendOutcome(ctx, tx, delivery, r.outcome, outcomeFields(delivery, r, body))
 		}
 		var rows int64
@@ -484,13 +490,14 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 		if err != nil || rows == 0 {
 			return err
 		}
+		recorded = true
 		if lastAttempt || permanent {
 			after, err := q.GetDelivery(ctx, delivery.Id)
 			if err != nil {
 				return err
 			}
 			finished = true
-			return s.finish(ctx, tx, toDelivery(after), message)
+			return s.finish(ctx, tx, toDelivery(after), message, &ends)
 		}
 		return nil
 	})
@@ -500,6 +507,22 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 		}
 		return errors.Join(fmt.Errorf("deliver %s: %s", delivery.Id, message), fault.FromDb(err))
 	}
+	// What a person may be paged on, once it is recorded: an attempt that
+	// did not deliver, or a receiver's refusal, with the tenant and the
+	// action. An attempt the sweep closed meanwhile is not counted again.
+	if recorded {
+		tenantId, _ := actor.TenantFrom(ctx)
+		switch r.outcome {
+		case StatusRefused:
+			health.Count(health.DeliveryEnds, "refused")
+			slog.WarnContext(ctx, "a receiver refused a delivery", "tenant", tenantId, "action", delivery.ActionKey, "delivery", delivery.Id, "proposal", delivery.ProposalId)
+		case "":
+			health.Count(health.DeliveryAttemptFailures, failureKind(r))
+			slog.WarnContext(ctx, "a delivery attempt failed", "tenant", tenantId, "action", delivery.ActionKey, "delivery", delivery.Id, "proposal", delivery.ProposalId,
+				"attempt", delivery.AttemptsStarted+1, "status", r.status, "error", message, "last", lastAttempt || permanent)
+		}
+	}
+	report(ctx, ends)
 	if finished {
 		// Done with: the job completes, and nothing is retried.
 		return nil
@@ -513,7 +536,7 @@ func (s *Service) closed(ctx context.Context, delivery Delivery, r attemptResult
 // finish ends a waiting delivery with no attempt open, in the caller's
 // transaction: unknown if an attempt was possibly sent, not sent if none
 // was. The database decides which from the counters.
-func (s *Service) finish(ctx context.Context, tx pgx.Tx, delivery Delivery, reason string) error {
+func (s *Service) finish(ctx context.Context, tx pgx.Tx, delivery Delivery, reason string, ends *[]ended) error {
 	// What the last attempt met stays in the error: a receiver that refused
 	// every signature until the deadline must not read as one never reached.
 	reason += lastAttempt(delivery, reason)
@@ -524,13 +547,36 @@ func (s *Service) finish(ctx context.Context, tx pgx.Tx, delivery Delivery, reas
 	if err != nil {
 		return err
 	}
-	if status == StatusUnknown {
-		slog.WarnContext(ctx, "a delivery ended unknown: a person must settle it", "delivery", delivery.Id, "proposal", delivery.ProposalId, "reason", reason)
-	}
-	return appendOutcome(ctx, tx, delivery, status, map[string]any{
+	if err := appendOutcome(ctx, tx, delivery, status, map[string]any{
 		"deliveryId": delivery.Id, "action": delivery.ActionKey, "attempts": delivery.AttemptsStarted, "unsent": delivery.AttemptsUnsent, "reason": reason,
 		"connectorUrlSha256": events.UrlDigest(delivery.Url), "audience": delivery.Audience,
-	})
+	}); err != nil {
+		return err
+	}
+	// Reported once the transaction commits (report).
+	*ends = append(*ends, ended{delivery: delivery, status: status, reason: reason})
+	return nil
+}
+
+// ended is a delivery that ended without an answer, to report once its
+// transaction has committed.
+type ended struct {
+	delivery       Delivery
+	status, reason string
+}
+
+// report says, after the transaction that ended them committed, which
+// deliveries ended without an answer: a person acts on each.
+func report(ctx context.Context, ends []ended) {
+	tenantId, _ := actor.TenantFrom(ctx)
+	for _, e := range ends {
+		health.Count(health.DeliveryEnds, e.status)
+		message := "a delivery ended never sent: a person sends it again or does it by hand"
+		if e.status == StatusUnknown {
+			message = "a delivery ended unknown: a person must settle it"
+		}
+		slog.WarnContext(ctx, message, "tenant", tenantId, "action", e.delivery.ActionKey, "delivery", e.delivery.Id, "proposal", e.delivery.ProposalId, "reason", e.reason)
+	}
 }
 
 // endReasons are why a delivery ends without an answer. An error that is
@@ -613,6 +659,24 @@ func appendConflict(ctx context.Context, tx pgx.Tx, delivery Delivery, r attempt
 	addDigests(fields, r, body)
 	_, err := events.Append(ctx, tx, events.Event{Type: "delivery.conflict", SubjectId: delivery.ProposalId, Payload: fields})
 	return err
+}
+
+// failureKind is an attempt's failure as a counter's label: a few kinds,
+// never an address or a body.
+func failureKind(r attemptResult) string {
+	var netErr net.Error
+	switch {
+	case r.message != "":
+		// Nothing was sent, and the cause is ours, not the receiver's.
+		return "internal"
+	case errors.Is(r.err, errBlocked) || errors.Is(r.err, errPlain):
+		return "blocked"
+	case r.status != 0:
+		return "no_outcome"
+	case errors.Is(r.err, context.DeadlineExceeded) || (errors.As(r.err, &netErr) && netErr.Timeout()):
+		return "timeout"
+	}
+	return "unreachable"
 }
 
 // describe says what went wrong in words that are safe to keep and show:
@@ -939,7 +1003,9 @@ func (s *Service) FinishDue(ctx context.Context) (int, error) {
 	finished := 0
 	for {
 		done := false
+		var ends []ended
 		err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+			ends = nil
 			q := repo.New(tx)
 			ids, err := q.ListDueToFinish(ctx, 1)
 			if err != nil || len(ids) == 0 {
@@ -950,11 +1016,12 @@ func (s *Service) FinishDue(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			return s.finish(ctx, tx, toDelivery(row), "the deadline came")
+			return s.finish(ctx, tx, toDelivery(row), "the deadline came", &ends)
 		})
 		if err != nil {
 			return finished, fault.FromDb(err)
 		}
+		report(ctx, ends)
 		if done {
 			return finished, nil
 		}

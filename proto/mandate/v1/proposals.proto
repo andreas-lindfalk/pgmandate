@@ -31,6 +31,89 @@ service ProposalService {
   // SettleDelivery records whether a delivery whose outcome is unknown was
   // done, once the work can no longer happen.
   rpc SettleDelivery(SettleDeliveryRequest) returns (SettleDeliveryResponse);
+  // GetOverview is what happened in a window, in one place
+  // (docs/design-overview.md): per action and per agent, what waits now
+  // and why, what needs a person's attention, and which budgets are nearly
+  // spent.
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+}
+
+message GetOverviewRequest {
+  // The window [since, until); without until, now by the server's clock.
+  // Without since, the last days days before until, 7 when 0, or since
+  // the tenant began when negative.
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  int32 days = 3;
+}
+
+message GetOverviewResponse {
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  repeated OverviewRow actions = 3;
+  repeated OverviewRow agents = 4;
+  // Live proposals waiting for a person now, whatever the window: all of
+  // them in waiting_total, the newest 500 by family in waiting.
+  repeated WaitingFamily waiting = 5;
+  int64 waiting_total = 6;
+  repeated Attention attention = 7;
+  repeated BudgetUse budgets = 8;
+  // How much needs attention in all; attention lists at most the newest
+  // 200 deliveries and 200 checks of it.
+  int64 attention_total = 9;
+}
+
+// What one action, or one agent, did in the window: live proposals by what
+// became of them, dry runs apart.
+message OverviewRow {
+  // The action's key, or the agent's id; name is the agent's name.
+  string key = 1;
+  string name = 2;
+  int64 proposed = 3;
+  // Run without a person, under a mandate.
+  int64 automatic = 4;
+  int64 approved = 5;
+  int64 rejected = 6;
+  int64 waiting = 7;
+  // Expired, or withdrawn by the agent.
+  int64 ended = 8;
+  int64 dry_runs = 9;
+  int64 failed_deliveries = 10;
+  google.protobuf.Timestamp last_seen = 11;
+}
+
+message WaitingFamily {
+  // A family of reasons (docs/model.md), or empty for proposals no
+  // execution has looked at yet.
+  string family = 1;
+  string label = 2;
+  int64 count = 3;
+}
+
+// A delivery or a check of facts that went wrong, or needs a person.
+message Attention {
+  string proposal_id = 1;
+  string agent = 2;
+  string action = 3;
+  string title = 4;
+  // delivery_refused, delivery_not_sent, delivery_unknown, check_refused,
+  // check_failed or facts. Kinds may be added.
+  string kind = 5;
+  string text = 6;
+  // A person must act for it to end.
+  bool stuck = 7;
+  google.protobuf.Timestamp at = 8;
+}
+
+// A mandate in force that has used 80% or more of its month's budget.
+message BudgetUse {
+  string mandate_id = 1;
+  string policy_ref = 2;
+  // Empty for a mandate every agent shares.
+  string agent_id = 3;
+  repeated string actions = 4;
+  int64 used = 5;
+  int64 budget_count = 6;
 }
 
 message ExecutionBasis {
@@ -287,6 +370,9 @@ message ListProposalsRequest {
   // Records of no action instead of proposals. They are left out
   // otherwise, total included.
   bool no_actions = 5;
+  // Only the proposals of one agent, or of one action; total included.
+  string agent_id = 6;
+  string action = 7;
 }
 
 message ListProposalsResponse {

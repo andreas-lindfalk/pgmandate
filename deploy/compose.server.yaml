@@ -40,6 +40,8 @@ services:
 
   pgmandate:
     image: ghcr.io/andreas-lindfalk/pgmandate:${MANDATE_VERSION:-latest}
+    # A server that stops, as when its database is away at start, comes back.
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: deploy/Dockerfile
