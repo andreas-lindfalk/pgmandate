@@ -386,6 +386,9 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.Contains(t, out.String(), "pairs the claim amount with the fact amount_paid")
 	require.Contains(t, out.String(), "pairs the claim order with the fact order_id")
 	require.Regexp(t, `check audience pgm:`+tenantId+`:orders\.refund:[0-9a-f]{16}`, out.String(), "the check audience is printed for the checker")
+	require.Regexp(t, `pgmandate checker -tenant `+tenantId+` -audience pgm:`+tenantId+`:orders\.refund:[0-9a-f]{16} -facts facts\.json`, out.String(), "with the stand-in's line, filled in")
+	require.Contains(t, out.String(), "which must be the key this action was given", "the stand-in's key is not claimed to be the action's")
+	require.Regexp(t, `pgmandate receiver -tenant `+tenantId+` -audience pgm:`+tenantId+`:orders\.refund:[0-9a-f]{16}\n`, out.String(), "and the stand-in receiver's")
 	out.Reset()
 	require.NoError(t, run(ctx, "action", []string{"define", "-tenant", tenantId, "-as", "cli@test.example", "-key", "orders.refund", "-risk", "medium", "-url", "https://shop.example/hooks", "-schema", `{"type":"object"}`,
 		"-facts-valid-for", "2m"}, &out))
@@ -1096,7 +1099,7 @@ func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
 // with an error.
 func TestEveryCommandAnswersHelp(t *testing.T) {
 	ctx := context.Background()
-	for _, command := range [][]string{{"receiver"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
+	for _, command := range [][]string{{"receiver"}, {"checker"}, {"checker", "key"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
 		var out bytes.Buffer
 		require.NoError(t, run(ctx, command[0], append(command[1:], "-h"), &out), command)
 		require.Contains(t, out.String(), "pgmandate "+strings.Join(command, " "), command)

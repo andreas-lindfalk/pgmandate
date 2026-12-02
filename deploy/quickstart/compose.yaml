@@ -49,11 +49,19 @@ services:
       # The signing key is made once, in the volume, and kept.
       MANDATE_SIGNING_KEY_FILE: /data/signing-key
       MANDATE_SIGNING_KEY_CREATE: "true"
+      # The stand-in checker's key (pgmandate checker) is kept in the volume
+      # too: a container made again still signs with the key an action trusts.
+      MANDATE_CHECKER_KEY_FILE: /data/checker.key
       # A receiver on this machine is host.docker.internal: a private address.
       MANDATE_ALLOW_PRIVATE_CONNECTORS: "true"
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - data:/data
+      # The stand-in checker's records, edited on this machine: the image
+      # has no shell or editor. Read anew on every check. On Linux the file
+      # must be readable by the image's user (uid 65532): chmod a+r it if a
+      # check gets no answer and the stand-in says "permission denied".
+      - ./facts:/facts:ro
     ports: ["127.0.0.1:8585:8585"]
 
 volumes:

@@ -653,6 +653,19 @@ function TenantActionsPage() {
                 {receiverFor.audience ? <Snippet title="Receiver audience" text={receiverFor.audience} /> : null}
                 {receiverFor.checkAudience ? <Snippet title="Check audience" text={receiverFor.checkAudience} /> : null}
                 <Snippet title="Keys" text={`${window.location.origin}/.well-known/pgmandate-keys`} />
+                {/* A checker can be tried before one exists (docs/design-checker-standin.md). */}
+                {receiverFor.checkAudience && session.tenant ? (
+                  <div>
+                    <Snippet
+                      title="To try it before a checker exists"
+                      text={`pgmandate checker -tenant ${session.tenant.tenantId} -audience ${receiverFor.checkAudience} -facts facts.json`}
+                    />
+                    <p className="mt-1.5 text-[12.5px] text-muted">
+                      A stand-in that answers from a file of records you write. It signs with the key <code className="font-mono text-[12px]">pgmandate checker key</code>{" "}
+                      made, which is the key to give this action. Not for production.
+                    </p>
+                  </div>
+                ) : null}
               </div>
               <div className="mt-4 flex justify-end">
                 <Button size="sm" onClick={() => setReceiverFor(null)}>

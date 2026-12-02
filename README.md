@@ -67,6 +67,17 @@ Open the setup link the server prints, name your organisation and yourself, and 
    No mandate covers it yet, so it waits in the *Inbox*, which says why. Approve it, and the receiver prints the signed delivery.
 5. **Grant a mandate.** On *Mandates*, grant the agent `tickets.*`, up to *Low* risk, a budget of 10 a month and a policy reference, and tick that you are accountable. Propose again with `"idempotencyKey":"try-2"`: it is carried out at once, and the decision names the mandate. The agent's card on *Agents* says, under *Without a person*, what it may now do on its own, and the *Overview* says what happened: what ran without a person, what waits and why, and what needs you.
 
+6. **Decide on facts,** without writing a checker (from 0.3.0; on a clone ahead of that release, add `--build` to the `up` command above). A stand-in answers from a file of records, [deploy/quickstart/facts/facts.json](deploy/quickstart/facts/facts.json), which you edit on your own machine (on Linux, keep it readable by everyone, `chmod a+r`: the container reads it as another user):
+   - Make its key: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate checker key` prints a public key.
+   - On *Actions*, define `refunds.issue`: risk *Low*, *Without a person?* **Yes, under a mandate**, webhook URL `http://127.0.0.1:8586/`, and the schema `{"type":"object","required":["order_id","amount_paid"],"properties":{"order_id":{"type":"string"},"amount_paid":{"type":"number"}}}`. Under its facts: the facts schema `{"type":"object","properties":{"order_id":{"type":"string"},"customer_id":{"type":"string"},"amount_paid":{"type":"number"}}}`, the checker URL `http://127.0.0.1:8587/`, the public key, and the claim `amount_paid` paired with the fact `amount_paid`. When it is saved, the page shows its audiences and the stand-in's command.
+   - Start the stand-in, in another terminal: `docker compose -f deploy/quickstart/compose.yaml exec pgmandate /pgmandate checker -tenant <tenant> -audience <check audience> -facts /facts/facts.json`. Stop the receiver and start it again with both actions' audiences, separated by a comma.
+   - Grant the agent `refunds.issue` with the condition `facts.amount_paid <= 50`, and propose four refunds, each with its own `idempotencyKey`:
+     - `{"order_id":"ORD-1002","amount_paid":35}` is carried out: the record agrees, and 35 is within the limit.
+     - `{"order_id":"ORD-1003","amount_paid":25}` waits: the record says 30. Both are within the limit, so only the pairing stops it: a claim that differs from the record is never taken on trust.
+     - `{"order_id":"ORD-1001","amount_paid":240}` waits: the claim is true, and 240 is over the limit. The condition reads the record, not the claim, so claiming less would not get past it either.
+     - `{"order_id":"ORD-9999","amount_paid":20}` waits: the file holds no such order.
+   - The stand-in prints each check and what it answered.
+
 The passwords are fixed in the compose file: it is for trying pgmandate out, and CI walks the same path. [docs/running.md](docs/running.md) is how to run it for real, and how to do all of this from the command line.
 
 ### Watch the demo
@@ -192,7 +203,11 @@ Any language works: the contract is plain HTTPS, JSON and Ed25519, with a JSON S
 
 ## Add a checker
 
-A checker lets a mandate decide on what your system holds. Give the action a facts schema, the checker's address and its public key, and pair the claims that must match (`pgmandate action define … -facts-schema '{…}' -check-url https://… -fact-keys <key> -fact-pairs amount=amount_paid`, or the action form in the UI). In Go, [examples/checker](examples/checker) verifies each check and signs the answer; what you write is the read:
+A checker lets a mandate decide on what your system holds. Give the action a facts schema, the checker's address and its public key, and pair the claims that must match (`pgmandate action define … -facts-schema '{…}' -check-url https://… -fact-keys <key> -fact-pairs amount=amount_paid`, or the action form in the UI).
+
+**Try it before you write one.** `pgmandate checker` is a stand-in: it verifies each check as a checker must, and answers from a file of records you write, looked up by one field of the payload. `pgmandate checker key` makes its key and prints the public half for `-fact-keys`; defining the action then prints the command that starts it. It is for trying rules on facts, not for production: its facts are a file's, always answered as a replica's, and it has no history. When a real checker takes over, replace the stand-in's key on the action; do not add the new key beside it.
+
+**Then write the real one.** In Go, [examples/checker](examples/checker) verifies each check and signs the answer; what you write is the read:
 
 ```go
 c, err := checker.New(checker.Config{
