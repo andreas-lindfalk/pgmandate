@@ -38,9 +38,11 @@ func (a AtMost) Check() error {
 	switch {
 	case a.Count < 1 || a.Count > maxAtMostSum:
 		return errors.New("the count is 1 to 1,000,000,000")
-	case a.Window() < MinWindow || a.Window() > MaxWindow:
+	// Compared as seconds: a number of seconds too large for a duration
+	// would wrap around into one that looks in range.
+	case a.WindowSeconds < int64(MinWindow/time.Second) || a.WindowSeconds > int64(MaxWindow/time.Second):
 		return errors.New("the window is from 1 minute to 366 days")
-	case a.Window()%time.Minute != 0:
+	case a.WindowSeconds%60 != 0:
 		// The database takes any number of seconds; the service keeps to
 		// what a person writes and reads back: minutes, hours and days.
 		return errors.New("the window is in whole minutes")
@@ -98,8 +100,13 @@ func ParseWindow(text string) (time.Duration, error) {
 	if strings.Trim(digits, "0123456789") != "" {
 		return 0, bad
 	}
+	// Bounded in its own unit, so that a large number of days cannot wrap
+	// around into a window that looks in range.
 	n, err := strconv.ParseInt(digits, 10, 64)
-	if err != nil || n < 1 || n > int64(MaxWindow/time.Minute) {
+	if err != nil || n < 1 || n > int64(MaxWindow/unit) {
+		if strings.TrimLeft(digits, "0") != "" {
+			return 0, fmt.Errorf("%q is not a window: a window is from 1 minute to 366 days", text)
+		}
 		return 0, bad
 	}
 	return time.Duration(n) * unit, nil

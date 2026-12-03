@@ -266,6 +266,15 @@ func undeclared(path string, value, schema map[string]any) []string {
 		if object, ok := inner.(map[string]any); ok && declared["properties"] != nil {
 			missing = append(missing, undeclared(path+key+".", object, declared)...)
 		}
+		// A list of objects is held to the schema of its items.
+		items, _ := declared["items"].(map[string]any)
+		if list, ok := inner.([]any); ok && items != nil {
+			for _, element := range list {
+				if object, ok := element.(map[string]any); ok {
+					missing = append(missing, undeclared(path+key+"[].", object, items)...)
+				}
+			}
+		}
 	}
 	return missing
 }

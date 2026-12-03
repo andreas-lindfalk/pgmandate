@@ -601,6 +601,8 @@ func (s *PerKeySuite) Test_AMandateAllowsAtMostSoManyWithinAWindow() {
 		// A whole number written with a fraction or an exponent would pass a
 		// check of its value and then fail every reader that casts its text.
 		`[{"count":20,"windowSeconds":3600.0}]`, `[{"count":20.0,"windowSeconds":3600}]`,
+		// Two keys, one of them misnamed: neither plainly right nor wrong.
+		`[{"count":5,"window":3600}]`, `[{"count":5,"Count":"x"}]`, `[{"windowSeconds":3600,"window":1}]`,
 		`[{"count":1,"windowSeconds":60},{"count":1,"windowSeconds":60},{"count":1,"windowSeconds":60},{"count":1,"windowSeconds":60}]`} {
 		s.invalid(t.Owner, `INSERT INTO mandate.mandates (id, tenant_id, actions, max_risk, budget_count, policy_ref, valid_until, at_most)
 			VALUES ($1, $2, '{test.low}', 'low', 1, 'P', now() + interval '1 day', $3::jsonb)`, uuid.New(), t.Id, atMost)
@@ -667,6 +669,22 @@ func (s *PerKeySuite) Test_AKeysLastPlaceIsTakenOnce() {
 	s.Require().LessOrEqual(executed, 3)
 	s.Require().LessOrEqual(carried, 4, "at most the cap, and the person's one more")
 	s.verifyChain(t.Owner)
+}
+
+// A mandate written past the service to hold from a time still ahead is
+// not in force, and is not one granted while an execution ran: the proposal
+// is left to a person with its reason, not run again and again.
+func (s *PerKeySuite) Test_AMandateThatHoldsFromLaterLeavesTheProposalWithItsReason() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	s.Require().NoError(s.exec(t.Owner, `INSERT INTO mandate.mandates (id, tenant_id, actions, max_risk, budget_count, policy_ref, valid_from, valid_until)
+		VALUES ($1, $2, '{test.low}', 'low', 10, 'P-LATER', now() + interval '1 hour', now() + interval '2 days')`, uuid.New(), t.Id))
+	p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{
+		Rationale: "Test rationale.", IdempotencyKey: uuid.NewString(), Action: "test.low", Title: "x", Payload: json.RawMessage(`{}`),
+	})
+	s.Require().NoError(err)
+	waiting, reason := s.run(t, p.Id)
+	s.Require().Equal(proposals.StatusPending, waiting.Status)
+	s.Require().Equal(mandates.SkipNoMandate, reason)
 }
 
 func (s *PerKeySuite) Test_ReplacingAMandateUnderExecutionsDoesNotDeadlock() {

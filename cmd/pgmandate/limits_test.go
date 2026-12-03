@@ -388,3 +388,21 @@ func TestNamesAreListedAsASentenceDoes(t *testing.T) {
 	require.Equal(t, "reject and verdict", listed([]string{"reject", "verdict"}))
 	require.Equal(t, "a, b and c", listed([]string{"a", "b", "c"}))
 }
+
+// A dry run is never approved, so the line about its key does not say that
+// a person may approve it; a proposal without a cap or a key gets no line.
+func TestTheKeyLineOfAWaitingProposal(t *testing.T) {
+	room := time.Date(2027, 3, 3, 1, 8, 0, 0, time.UTC)
+	use := &proposals.KeyUse{Field: "customer_id", Key: json.RawMessage(`"C-1"`), Cap: mandates.AtMost{Count: 1, WindowSeconds: 90 * 86400}, CarriedOut: 1, RoomAt: &room}
+	var live, dry, none bytes.Buffer
+	printKeyUse(&live, use, false)
+	printKeyUse(&dry, use, true)
+	printKeyUse(&none, nil, false)
+	require.Equal(t, "  for customer_id \"C-1\": 1 carried out within 90d, of at most 1 without a person; the window has room again 2027-03-03 01:08 UTC. A person may approve it all the same.\n", live.String())
+	require.Equal(t, "  for customer_id \"C-1\": 1 carried out within 90d, of at most 1 without a person; the window has room again 2027-03-03 01:08 UTC.\n", dry.String())
+	require.Empty(t, none.String())
+	use.RoomAt, use.CarriedOut = nil, 0
+	var withRoom bytes.Buffer
+	printKeyUse(&withRoom, use, false)
+	require.Equal(t, "  for customer_id \"C-1\": 0 carried out within 90d, of at most 1 without a person. A person may approve it all the same.\n", withRoom.String())
+}

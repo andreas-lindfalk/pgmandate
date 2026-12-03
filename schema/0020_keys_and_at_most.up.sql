@@ -112,11 +112,13 @@ LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN jsonb_typeof(p_at_most) = 'array' THEN
         coalesce(jsonb_array_length(p_at_most) <= 3
         AND (SELECT bool_and(CASE WHEN jsonb_typeof(l) = 'object' THEN
-                (SELECT count(*) FROM jsonb_object_keys(l)) = 2
+                -- Anything not plainly right is wrong: an entry with a key
+                -- misnamed would otherwise answer neither yes nor no.
+                coalesce((SELECT count(*) FROM jsonb_object_keys(l)) = 2
                 AND jsonb_typeof(l->'count') = 'number' AND jsonb_typeof(l->'windowSeconds') = 'number'
                 AND l->>'count' ~ '^[0-9]{1,10}$' AND l->>'windowSeconds' ~ '^[0-9]{1,8}$'
                 AND (l->>'count')::numeric BETWEEN 1 AND 1000000000
-                AND (l->>'windowSeconds')::numeric BETWEEN 60 AND 31622400
+                AND (l->>'windowSeconds')::numeric BETWEEN 60 AND 31622400, false)
             ELSE false END)
             FROM jsonb_array_elements(p_at_most) AS l) IS NOT FALSE,
         false) ELSE false END

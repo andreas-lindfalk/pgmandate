@@ -270,18 +270,27 @@ func (s *LimitsSuite) Test_APlanSaysWhatAKeyFieldACapAndAtMostCannotBe() {
 	}
 	keyed := "    schema: {type: object, required: [customer_id], properties: {customer_id: {type: string}}}\n"
 	for text, want := range map[string]string{
-		"version: 1\nactions:\n  - {key: tickets.note, risk: low, key_field: customer_id}\n":                                                             "action tickets.note: a key field needs a payload schema that requires it, so that no proposal is made without its key",
-		action("    schema: {type: object, properties: {customer_id: {type: string}}}\n", "    key_field: customer_id\n"):                                "action refunds.issue: the payload schema must require the key field customer_id, as a string or an integer",
-		action(keyed, "    key_field: customer id\n"):                                                                                                    "action refunds.issue: the key field is a payload path of dotted names",
-		action(keyed, "    key_field: customer_id\n    per_key: {at_most: 1, window: 367d}\n"):                                                           "action refunds.issue: the cap per key: the window is from 1 minute to 366 days",
-		action(keyed, "    key_field: customer_id\n    per_key: {at_most: 1000000001, window: 1d}\n"):                                                    "action refunds.issue: the cap per key: the count is 1 to 1,000,000,000",
-		action(keyed, "mandates:\n  - {actions: [refunds.issue], budget: 5, policy: P, until: "+s.until(30)+", at_most: [{count: 20, window: 367d}]}\n"): "mandate P: at most 20/367d: the window is from 1 minute to 366 days",
+		"version: 1\nactions:\n  - {key: tickets.note, risk: low, key_field: customer_id}\n":                              "action tickets.note: a key field needs a payload schema that requires it, so that no proposal is made without its key",
+		action("    schema: {type: object, properties: {customer_id: {type: string}}}\n", "    key_field: customer_id\n"): "action refunds.issue: the payload schema must require the key field customer_id, as a string or an integer",
+		action(keyed, "    key_field: customer id\n"):                                                                     "action refunds.issue: the key field is a payload path of dotted names",
+		action(keyed, "    key_field: customer_id\n    per_key: {at_most: 1000000001, window: 1d}\n"):                     "action refunds.issue: the cap per key: the count is 1 to 1,000,000,000",
 	} {
 		plan := s.plan(t, s.parse(text), setup.Options{})
 		s.Require().Len(plan.Problems, 1, "%s: %v", text, plan.Problems)
 		s.Require().Contains(plan.Problems[0], want)
 		_, err := setup.Apply(t.Owner, s.W.Kernel, plan, "owner@test.example")
 		s.Require().ErrorIs(err, setup.ErrProblems)
+	}
+	// A window past 366 days is not a window: the file is refused when it
+	// is read, with its line, before any plan.
+	for _, text := range []string{
+		action(keyed, "    key_field: customer_id\n    per_key: {at_most: 1, window: 367d}\n"),
+		action(keyed, "mandates:\n  - {actions: [refunds.issue], budget: 5, policy: P, until: "+s.until(30)+", at_most: [{count: 20, window: 367d}]}\n"),
+		action(keyed, "    key_field: customer_id\n    per_key: {at_most: 1, window: 213504d}\n"),
+	} {
+		_, err := setup.Parse([]byte(text))
+		s.Require().ErrorContains(err, "is not a window: a window is from 1 minute to 366 days", text)
+		s.Require().ErrorContains(err, "line ", text)
 	}
 	defined, err := s.W.Kernel.Actions.List(t.Owner, false)
 	s.Require().NoError(err)

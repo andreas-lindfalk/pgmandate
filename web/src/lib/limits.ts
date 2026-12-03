@@ -51,7 +51,8 @@ export function windowParts(seconds: number | bigint): { amount: string; unit: W
   for (const unit of ["days", "hours", "minutes"] as const) {
     if (s >= unitSeconds[unit] && s % unitSeconds[unit] === 0) return { amount: String(s / unitSeconds[unit]), unit };
   }
-  // Not a whole minute: kept as a fraction of one, so a save sends it back as it was.
+  // Not a whole minute, which only a write past the server makes: shown as a
+  // fraction of one, and not a window the form sends until it is corrected.
   return { amount: String(s / 60), unit: "minutes" };
 }
 

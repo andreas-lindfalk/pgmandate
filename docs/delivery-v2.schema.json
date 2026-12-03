@@ -222,6 +222,43 @@
                 }
               }
             },
+            "facts": {
+              "description": "The facts the decision rested on, for an action whose facts a checker attests: the check that attested them (attestationId), the digest of the facts as signed (sha256), the id of the checker's key that signed them (keyId), when the checker read them (checkedAt), where it read them (source), and, for a replay, the time they are as of (asOf). The facts themselves are not sent: read your own records when you write.",
+              "type": "object",
+              "required": [
+                "attestationId",
+                "sha256",
+                "keyId",
+                "checkedAt",
+                "source"
+              ],
+              "properties": {
+                "attestationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "keyId": {
+                  "type": "string"
+                },
+                "checkedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "source": {
+                  "enum": [
+                    "system_of_record",
+                    "replica"
+                  ]
+                },
+                "asOf": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
             "condition": {
               "description": "The mandate's condition on the payload, which held for it, for the record. Left out when the mandate has none. Do not evaluate it again: check the facts in the payload against your own records.",
               "type": "string",

@@ -1929,20 +1929,32 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		// Each action looked up once, for its cap per key; nil for one
+		// that is no longer defined.
+		capped := map[string]*proposals.Action{}
 		for _, p := range list {
 			printProposal(out, p)
 			if reason, ok := waiting[p.Id]; ok && reason != "" {
 				printWaitReason(out, reason, p.ShownRisk())
 				// Under an action's cap per key: the key, and what was
 				// carried out for it, which is what a person decides on.
-				if action, found, err := kernel.Lookup(scoped, p.Action); err != nil {
-					return err
-				} else if found {
-					use, err := kernel.Proposals.KeyUse(scoped, action, p)
+				action, seen := capped[p.Action]
+				if !seen {
+					found, ok, err := kernel.Lookup(scoped, p.Action)
 					if err != nil {
 						return err
 					}
-					printKeyUse(out, use)
+					if ok {
+						action = &found
+					}
+					capped[p.Action] = action
+				}
+				if action != nil {
+					use, err := kernel.Proposals.KeyUse(scoped, *action, p)
+					if err != nil {
+						return err
+					}
+					printKeyUse(out, use, p.DryRun)
 				}
 			}
 			if d, ok := delivered[p.Id]; ok {
@@ -2554,8 +2566,9 @@ func printWaitReason(out io.Writer, code, risk string) {
 // printKeyUse says, for a waiting proposal whose action has a cap per key,
 // which key it is for and how many of the action were carried out for it
 // within the cap's window, with when the window next has room. Nothing for
-// a proposal without a cap or a key.
-func printKeyUse(out io.Writer, use *proposals.KeyUse) {
+// a proposal without a cap or a key. A dry run is never approved, so it is
+// not told that a person may.
+func printKeyUse(out io.Writer, use *proposals.KeyUse, dryRun bool) {
 	if use == nil {
 		return
 	}
@@ -2564,7 +2577,10 @@ func printKeyUse(out io.Writer, use *proposals.KeyUse) {
 	if use.RoomAt != nil {
 		line += "; the window has room again " + use.RoomAt.UTC().Format("2006-01-02 15:04 MST")
 	}
-	fmt.Fprintln(out, line+". A person may approve it all the same.")
+	if !dryRun {
+		line += ". A person may approve it all the same"
+	}
+	fmt.Fprintln(out, line+".")
 }
 
 func printEvent(out io.Writer, e events.Stored) {

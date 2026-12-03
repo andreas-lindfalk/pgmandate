@@ -37,13 +37,15 @@ FOR UPDATE;
 -- name: GrantedSince :one
 -- Whether a mandate that covers the action for the agent was granted after
 -- this transaction began: not revoked, and in force from a time later than
--- now(), which is the transaction's start. Such a mandate is not in force
--- for this transaction, and is for one that begins now.
+-- now(), which is the transaction's start, and no later than the clock
+-- says it is. Such a mandate is not in force for this transaction, and is
+-- for one that begins now. One written past the service to hold from a
+-- time still ahead is not: running the execution again would not find it.
 SELECT EXISTS (
     SELECT 1 FROM mandate.mandates
     WHERE (agent_id IS NULL OR agent_id = @agent_id::uuid)
         AND mandate.covers(actions, @action::text)
-        AND revoked_at IS NULL AND valid_from > now() AND valid_until > now()
+        AND revoked_at IS NULL AND valid_from > now() AND valid_from <= clock_timestamp() AND valid_until > now()
 )::boolean;
 
 -- name: SpentCount :one
