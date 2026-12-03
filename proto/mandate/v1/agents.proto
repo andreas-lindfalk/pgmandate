@@ -3,6 +3,7 @@ syntax = "proto3";
 package mandate.v1;
 
 import "google/protobuf/timestamp.proto";
+import "mandate/v1/actions.proto";
 
 option go_package = "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1";
 
@@ -65,6 +66,15 @@ message ExplainedAction {
   // The answer in a sentence.
   string text = 9;
   repeated CoveringMandate mandates = 10;
+  // With budget_spent: a mandate that allows it has room in its month,
+  // and none within a rolling window it says "at most" for. Room comes
+  // back as the window moves on.
+  bool window_full = 11;
+  // The action's key field and its cap per key, when it has them: past
+  // the cap a proposal for the same key waits for a person, whatever the
+  // mandates say.
+  string key_field = 12;
+  AtMost per_key = 13;
 }
 
 // A mandate in force that covers the action, with its budget left this
@@ -78,6 +88,10 @@ message CoveringMandate {
   int64 remaining = 6;
   // Granted for every agent of the tenant, so its budget is shared.
   bool every_agent = 7;
+  // Its bounds within rolling windows, and how many it has allowed
+  // within each now.
+  repeated AtMost at_most = 8;
+  repeated int64 spent_within = 9;
 }
 
 message Agent {

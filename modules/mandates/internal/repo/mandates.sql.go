@@ -69,7 +69,7 @@ func (q *Queries) CoveredActions(ctx context.Context, patterns []string) ([]Cove
 }
 
 const getMandate = `-- name: GetMandate :one
-SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates WHERE id = $1
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at, at_most FROM mandate.mandates WHERE id = $1
 `
 
 func (q *Queries) GetMandate(ctx context.Context, id uuid.UUID) (MandateMandate, error) {
@@ -92,14 +92,40 @@ func (q *Queries) GetMandate(ctx context.Context, id uuid.UUID) (MandateMandate,
 		&i.Condition,
 		&i.ConditionPlan,
 		&i.CreatedAt,
+		&i.AtMost,
 	)
 	return i, err
 }
 
+const grantedSince = `-- name: GrantedSince :one
+SELECT EXISTS (
+    SELECT 1 FROM mandate.mandates
+    WHERE (agent_id IS NULL OR agent_id = $1::uuid)
+        AND mandate.covers(actions, $2::text)
+        AND revoked_at IS NULL AND valid_from > now() AND valid_until > now()
+)::boolean
+`
+
+type GrantedSinceParams struct {
+	AgentId uuid.UUID
+	Action  string
+}
+
+// Whether a mandate that covers the action for the agent was granted after
+// this transaction began: not revoked, and in force from a time later than
+// now(), which is the transaction's start. Such a mandate is not in force
+// for this transaction, and is for one that begins now.
+func (q *Queries) GrantedSince(ctx context.Context, arg GrantedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, grantedSince, arg.AgentId, arg.Action)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertMandate = `-- name: InsertMandate :exec
-INSERT INTO mandate.mandates (id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, valid_from, valid_until, condition, condition_plan)
+INSERT INTO mandate.mandates (id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, valid_from, valid_until, condition, condition_plan, at_most)
 VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8,
-    now(), now() + $9::interval, $10, $11)
+    now(), now() + $9::interval, $10, $11, $12::jsonb)
 `
 
 type InsertMandateParams struct {
@@ -114,6 +140,7 @@ type InsertMandateParams struct {
 	Lasts         pgtype.Interval
 	Condition     *string
 	ConditionPlan []byte
+	AtMost        []byte
 }
 
 // A grant holds at once, by the clock of the database, which every check of
@@ -132,12 +159,13 @@ func (q *Queries) InsertMandate(ctx context.Context, arg InsertMandateParams) er
 		arg.Lasts,
 		arg.Condition,
 		arg.ConditionPlan,
+		arg.AtMost,
 	)
 	return err
 }
 
 const listLiveForAgent = `-- name: ListLiveForAgent :many
-SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at, at_most FROM mandate.mandates
 WHERE (agent_id IS NULL OR agent_id = $1::uuid)
     AND mandate.covers(actions, $2::text)
     AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
@@ -180,6 +208,7 @@ func (q *Queries) ListLiveForAgent(ctx context.Context, arg ListLiveForAgentPara
 			&i.Condition,
 			&i.ConditionPlan,
 			&i.CreatedAt,
+			&i.AtMost,
 		); err != nil {
 			return nil, err
 		}
@@ -192,7 +221,7 @@ func (q *Queries) ListLiveForAgent(ctx context.Context, arg ListLiveForAgentPara
 }
 
 const listLiveForAgentToRead = `-- name: ListLiveForAgentToRead :many
-SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at, at_most FROM mandate.mandates
 WHERE (agent_id IS NULL OR agent_id = $1::uuid)
     AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
 ORDER BY max_risk DESC, created_at, id
@@ -225,6 +254,7 @@ func (q *Queries) ListLiveForAgentToRead(ctx context.Context, agentID uuid.UUID)
 			&i.Condition,
 			&i.ConditionPlan,
 			&i.CreatedAt,
+			&i.AtMost,
 		); err != nil {
 			return nil, err
 		}
@@ -237,7 +267,7 @@ func (q *Queries) ListLiveForAgentToRead(ctx context.Context, agentID uuid.UUID)
 }
 
 const listLiveForAgentsToRead = `-- name: ListLiveForAgentsToRead :many
-SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at, at_most FROM mandate.mandates
 WHERE (agent_id IS NULL OR agent_id = ANY($1::uuid[]))
     AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
 ORDER BY max_risk DESC, created_at, id
@@ -271,6 +301,7 @@ func (q *Queries) ListLiveForAgentsToRead(ctx context.Context, agentIds []uuid.U
 			&i.Condition,
 			&i.ConditionPlan,
 			&i.CreatedAt,
+			&i.AtMost,
 		); err != nil {
 			return nil, err
 		}
@@ -283,7 +314,7 @@ func (q *Queries) ListLiveForAgentsToRead(ctx context.Context, agentIds []uuid.U
 }
 
 const listMandates = `-- name: ListMandates :many
-SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at FROM mandate.mandates
+SELECT id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, granted_by, valid_from, valid_until, revoked_at, revoked_by, condition, condition_plan, created_at, at_most FROM mandate.mandates
 WHERE $1::boolean OR (revoked_at IS NULL AND valid_until > now())
 ORDER BY created_at DESC, id
 `
@@ -314,6 +345,7 @@ func (q *Queries) ListMandates(ctx context.Context, includeEnded bool) ([]Mandat
 			&i.Condition,
 			&i.ConditionPlan,
 			&i.CreatedAt,
+			&i.AtMost,
 		); err != nil {
 			return nil, err
 		}
@@ -323,6 +355,19 @@ func (q *Queries) ListMandates(ctx context.Context, includeEnded bool) ([]Mandat
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockMandate = `-- name: LockMandate :one
+SELECT id FROM mandate.mandates WHERE id = $1 FOR UPDATE
+`
+
+// Takes the mandate's row lock, which an execution under it takes before
+// the tenant's log: a grant that replaces it takes them in that order too.
+func (q *Queries) LockMandate(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockMandate, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const revokeMandate = `-- name: RevokeMandate :execrows
@@ -369,6 +414,59 @@ func (q *Queries) SpentCountFor(ctx context.Context, ids []uuid.UUID) ([]SpentCo
 	for rows.Next() {
 		var i SpentCountForRow
 		if err := rows.Scan(&i.Id, &i.Spent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const spentWithin = `-- name: SpentWithin :one
+SELECT mandate.spent_within($1::uuid, $2::bigint)::bigint
+`
+
+type SpentWithinParams struct {
+	MandateId     uuid.UUID
+	WindowSeconds int64
+}
+
+// How many executions a mandate has allowed within the window that ends
+// now, as the database counts it for an "at most".
+func (q *Queries) SpentWithin(ctx context.Context, arg SpentWithinParams) (int64, error) {
+	row := q.db.QueryRow(ctx, spentWithin, arg.MandateId, arg.WindowSeconds)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const spentWithinFor = `-- name: SpentWithinFor :many
+SELECT m.id, t.i::int AS position, mandate.spent_within(m.id, (t.l->>'windowSeconds')::bigint)::bigint AS spent
+FROM mandate.mandates m, jsonb_array_elements(m.at_most) WITH ORDINALITY AS t(l, i)
+WHERE m.id = ANY($1::uuid[])
+ORDER BY m.id, t.i
+`
+
+type SpentWithinForRow struct {
+	Id       uuid.UUID
+	Position int32
+	Spent    int64
+}
+
+// For each "at most" of each mandate, in the mandate's order, how many
+// executions it has allowed within that window now.
+func (q *Queries) SpentWithinFor(ctx context.Context, ids []uuid.UUID) ([]SpentWithinForRow, error) {
+	rows, err := q.db.Query(ctx, spentWithinFor, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpentWithinForRow
+	for rows.Next() {
+		var i SpentWithinForRow
+		if err := rows.Scan(&i.Id, &i.Position, &i.Spent); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -67,7 +67,7 @@ func AppendMany(ctx context.Context, tx pgx.Tx, events []Event) ([]int64, error)
 		return nil, nil
 	}
 
-	if _, err := tx.Exec(ctx, `SELECT mandate.lock_tenant($1, 'log')`, tenantId); err != nil {
+	if err := lock(ctx, tx, tenantId); err != nil {
 		return nil, err
 	}
 	// The time is the database's, read under the lock, so events from
@@ -505,4 +505,21 @@ func plainDecimal(number string) string {
 		return plain
 	}
 	return sign + plain
+}
+
+// Lock takes the lock on the log of the tenant in ctx until the
+// transaction ends, as appending to it does. A decision whose rule counts
+// what other decisions did takes it before it counts, so that the count is
+// of everything decided before it (docs/design-limits-per-key.md).
+func Lock(ctx context.Context, tx pgx.Tx) error {
+	tenantId, ok := actor.TenantFrom(ctx)
+	if !ok {
+		return errors.New("events: no tenant in context")
+	}
+	return lock(ctx, tx, tenantId)
+}
+
+func lock(ctx context.Context, tx pgx.Tx, tenantId uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT mandate.lock_tenant($1, 'log')`, tenantId)
+	return err
 }

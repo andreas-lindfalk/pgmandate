@@ -314,3 +314,138 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 	}
 	return true
 }
+
+const limitedSchema = `{"type":"object","required":["customer","amount"],"properties":{"customer":{"type":"string","enum":["C-1","C-2","C-3"]},"amount":{"type":"integer"}}}`
+
+// The try against real executions under limits
+// (docs/design-limits-per-key.md): an action with a cap per key, and a
+// mandate with a budget and sometimes an "at most", each small enough to
+// fill. Each proposal is executed as it is made, as a server does; some of
+// those left to a person are approved, some of them with an edit that
+// moves them to another key. The same terms tried over that record must
+// allow exactly what was executed and leave the rest for the reason the
+// execution recorded.
+func (s *TryRandomSuite) Test_TheTryAgreesWithExecutionsUnderLimits() {
+	cases, seed := testkit.RandomRun(s.T(), defaultTryCases)
+	reached := map[string]int{}
+	for i := range cases {
+		g := tryGenerator{rand.New(rand.NewPCG(seed^0x11317ed, uint64(i)))} //nolint:gosec // reproducible cases, not secrets
+		for !s.limitedCase(g, i, seed, reached) {
+			g = tryGenerator{rand.New(rand.NewPCG(seed^0x11317ed, uint64(i)))} //nolint:gosec // the same case again
+		}
+	}
+	s.T().Logf("seed %d, %d cases reached: %v", seed, cases, reached)
+	if seed == 1 && cases >= defaultTryCases {
+		for _, reason := range []string{"allowed", mandates.SkipBudgetSpent, mandates.SkipLimitReached, proposals.SkipKeyLimitReached, mandates.SkipConditionUnmet, "approved", "approved under another key"} {
+			s.Require().Positive(reached[reason], "the cases never reach %s", reason)
+		}
+	}
+}
+
+func (s *TryRandomSuite) limitedCase(g tryGenerator, i int, seed uint64, reached map[string]int) bool {
+	ctx := context.Background()
+	month, _ := mandates.Period(time.Now().UTC())
+	t := s.W.NewTenant(s.T(), fmt.Sprintf("Limited %d", i))
+	perKey := mandates.AtMost{Count: int64(1 + g.r.IntN(3)), WindowSeconds: 3600}
+	_, err := s.W.Kernel.Actions.Define(t.Owner, actions.Input{
+		Key: "orders.credit", Risk: g.pick(mandates.RiskLow, mandates.RiskMedium), MayExecute: true, Schema: json.RawMessage(limitedSchema),
+		Connector: actions.ConnectorWebhook, Url: s.url, KeyField: "customer", PerKey: &perKey,
+	})
+	s.Require().NoError(err)
+	n := 10 + g.r.IntN(9)
+	draft := mandates.Draft{
+		AgentId: &t.AgentId, Actions: []string{"orders.credit"}, MaxRisk: mandates.RiskMedium, BudgetCount: int64(3 + g.r.IntN(n)),
+	}
+	if g.r.IntN(2) == 0 {
+		draft.AtMost = []mandates.AtMost{{Count: int64(2 + g.r.IntN(6)), WindowSeconds: 3600}}
+	}
+	if g.r.IntN(2) == 0 {
+		draft.Condition = fmt.Sprintf("payload.amount <= %d", 5+g.r.IntN(15))
+	}
+	_, err = s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{
+		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, Condition: draft.Condition,
+		AtMost: draft.AtMost, PolicyRef: "P-1", Days: 30,
+	})
+	s.Require().NoError(err)
+
+	type made struct {
+		id       uuid.UUID
+		status   string
+		reason   string
+		approved bool
+	}
+	var history []string
+	var all []made
+	for range n {
+		customer := g.pick("C-1", "C-2", "C-3")
+		payload := fmt.Sprintf(`{"customer":%q,"amount":%d}`, customer, g.r.IntN(20))
+		p, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{
+			Rationale: "The order shows it.", IdempotencyKey: uuid.NewString(), Action: "orders.credit", Title: "Credit", Payload: json.RawMessage(payload),
+		})
+		s.Require().NoError(err)
+		s.Require().NoError(s.W.Kernel.ExecuteProposal(ctx, t.Id, p.Id))
+		after, err := s.W.Kernel.Proposals.Get(t.Owner, p.Id)
+		s.Require().NoError(err)
+		m := made{id: p.Id, status: after.Status}
+		line := fmt.Sprintf("%s %s %s", p.Id.String()[:8], payload, after.Status)
+		if after.Status == proposals.StatusPending {
+			m.reason, _, err = s.W.Kernel.Proposals.SkipReason(t.Owner, p.Id)
+			s.Require().NoError(err)
+			line += " " + m.reason
+			// A person approves some of what was left, at times for
+			// another customer than the agent named.
+			if g.r.IntN(3) == 0 {
+				decision := proposals.Decision{}
+				if g.r.IntN(2) == 0 {
+					other := g.pick("C-1", "C-2", "C-3")
+					decision = proposals.Decision{Title: "Credit", Payload: json.RawMessage(fmt.Sprintf(`{"customer":%q,"amount":99}`, other)), Reason: "wrong_facts"}
+					line += ", approved for " + other
+					if other != customer {
+						reached["approved under another key"]++
+					}
+				} else {
+					line += ", approved"
+				}
+				_, err := s.W.Kernel.Proposals.Approve(t.Reviewer, p.Id, decision)
+				s.Require().NoError(err)
+				m.approved = true
+				reached["approved"]++
+			}
+		}
+		all = append(all, m)
+		history = append(history, line)
+	}
+	if now, _ := mandates.Period(time.Now().UTC()); !now.Equal(month) {
+		s.T().Logf("case %d crossed a month's end, and is run again", i)
+		return false
+	}
+
+	about := fmt.Sprintf("seed %d case %d: cap %s per customer, draft %+v\n%s", seed, i, perKey, draft, strings.Join(history, "\n"))
+	plan, err := s.W.Kernel.Mandates.CheckDraft(t.Owner, draft)
+	s.Require().NoError(err, about)
+	judged := map[uuid.UUID]proposals.TriedProposal{}
+	_, err = s.W.Kernel.Proposals.TryEach(t.Owner, proposals.TryInput{
+		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, AtMost: draft.AtMost, Plan: plan,
+	}, func(p proposals.TriedProposal) error {
+		judged[p.Id] = p
+		return nil
+	})
+	s.Require().NoError(err, about)
+	for _, m := range all {
+		tried, ok := judged[m.id]
+		s.Require().True(ok, "the try did not judge %s\n%s", m.id.String()[:8], about)
+		// Judged against a window when it came as far as one: allowed, or
+		// left by the mandate's "at most" or the action's cap.
+		reachedAWindow := tried.Allowed || tried.Reason == mandates.SkipLimitReached || tried.Reason == proposals.SkipKeyLimitReached
+		s.Require().Equal(reachedAWindow, tried.Windowed, about)
+		if m.status == proposals.StatusExecuted {
+			reached["allowed"]++
+			s.Require().True(tried.Allowed, "the execution carried out %s and the try left it for %s\n%s", m.id.String()[:8], tried.Reason, about)
+			continue
+		}
+		reached[m.reason]++
+		s.Require().False(tried.Allowed, "the try allowed %s and the execution left it for %s\n%s", m.id.String()[:8], m.reason, about)
+		s.Require().Equal(m.reason, tried.Reason, "the try and the execution give %s different reasons\n%s", m.id.String()[:8], about)
+	}
+	return true
+}

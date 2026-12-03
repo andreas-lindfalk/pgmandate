@@ -1,6 +1,7 @@
 // Package schema holds pgmandate's migrations. From 0.1.0 on, a migration
 // that has reached main is never changed; a change is a new file with the
-// next number. Before 0.1.0 nothing is kept compatible.
+// next number. Before 0.1.0 nothing is kept compatible. docs/schema.md says
+// how to change the schema without stopping a running tenant.
 package schema
 
 import (

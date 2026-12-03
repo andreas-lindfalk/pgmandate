@@ -253,9 +253,17 @@ type Action struct {
 	// Whether a mandate can carry it out without a person, in words.
 	Autonomy string `protobuf:"bytes,6,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
 	// The agent's mandates that cover it.
-	Mandates      []*Mandate `protobuf:"bytes,7,rep,name=mandates,proto3" json:"mandates,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Mandates []*Mandate `protobuf:"bytes,7,rep,name=mandates,proto3" json:"mandates,omitempty"`
+	// The payload field that says whom or what a proposal is for, as a
+	// dotted path; empty for none. And, when the action caps what is carried
+	// out for one key without a person: how many, within how many seconds.
+	// Past it a proposal for the same key waits for a person, whoever
+	// allowed the earlier ones.
+	KeyField            string `protobuf:"bytes,8,opt,name=key_field,json=keyField,proto3" json:"key_field,omitempty"`
+	PerKeyCount         int32  `protobuf:"varint,9,opt,name=per_key_count,json=perKeyCount,proto3" json:"per_key_count,omitempty"`
+	PerKeyWindowSeconds int32  `protobuf:"varint,10,opt,name=per_key_window_seconds,json=perKeyWindowSeconds,proto3" json:"per_key_window_seconds,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Action) Reset() {
@@ -337,6 +345,27 @@ func (x *Action) GetMandates() []*Mandate {
 	return nil
 }
 
+func (x *Action) GetKeyField() string {
+	if x != nil {
+		return x.KeyField
+	}
+	return ""
+}
+
+func (x *Action) GetPerKeyCount() int32 {
+	if x != nil {
+		return x.PerKeyCount
+	}
+	return 0
+}
+
+func (x *Action) GetPerKeyWindowSeconds() int32 {
+	if x != nil {
+		return x.PerKeyWindowSeconds
+	}
+	return 0
+}
+
 type Mandate struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -351,8 +380,11 @@ type Mandate struct {
 	Condition string `protobuf:"bytes,7,opt,name=condition,proto3" json:"condition,omitempty"`
 	// It covers every agent of the tenant, so others spend its budget too.
 	SharedWithOtherAgents bool `protobuf:"varint,8,opt,name=shared_with_other_agents,json=sharedWithOtherAgents,proto3" json:"shared_with_other_agents,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Its bounds within rolling windows, beside the month: at most so many
+	// executions within so many seconds, in words, such as "20 in 1h".
+	AtMost        []string `protobuf:"bytes,9,rep,name=at_most,json=atMost,proto3" json:"at_most,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Mandate) Reset() {
@@ -439,6 +471,13 @@ func (x *Mandate) GetSharedWithOtherAgents() bool {
 		return x.SharedWithOtherAgents
 	}
 	return false
+}
+
+func (x *Mandate) GetAtMost() []string {
+	if x != nil {
+		return x.AtMost
+	}
+	return nil
 }
 
 type ProposeRequest struct {
@@ -995,8 +1034,9 @@ func (x *RecordNoActionResponse) GetNext() string {
 type GetProposalRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ProposalId string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
-	// Wait up to this many seconds, at most 50, for a decision and its
-	// delivery; 0 answers at once.
+	// Wait up to this many seconds, at most 50: for the reason the proposal
+	// waits, when that is not known yet, and otherwise for a decision and
+	// its delivery; 0 answers at once.
 	WaitSeconds   int32 `protobuf:"varint,2,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1337,7 +1377,8 @@ type Proposal struct {
 	// flagged, action_not_executable, action_not_connected, action_changed,
 	// payload_invalid, agent_revoked, action_failed, execution_failed,
 	// action_removed, facts_missing, facts_stale, facts_key_removed,
-	// facts_mismatch, facts_not_from_record or condition_reads_claims, or
+	// facts_mismatch, facts_not_from_record, condition_reads_claims,
+	// limit_reached, key_limit_reached or key_missing, or
 	// refused_ followed by the database's error code, as
 	// in refused_permission_denied. Codes may be added: handle one you do not
 	// know as "waits for a person".
@@ -1691,12 +1732,15 @@ func (x *ExecutionBasis) GetCondition() string {
 
 type Budget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// count, today the only kind.
+	// count: executions per UTC calendar month. window: executions within a
+	// rolling window of window_seconds.
 	Kind  string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Limit int32  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// On an execution's basis: how many executions the mandate had allowed
-	// this month before this one, so the last one allowed reads limit - 1.
+	// this month, or within the window, before this one, so the last one
+	// allowed reads limit - 1.
 	Spent         *int32 `protobuf:"varint,3,opt,name=spent,proto3,oneof" json:"spent,omitempty"`
+	WindowSeconds int32  `protobuf:"varint,4,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1748,6 +1792,13 @@ func (x *Budget) GetLimit() int32 {
 func (x *Budget) GetSpent() int32 {
 	if x != nil && x.Spent != nil {
 		return *x.Spent
+	}
+	return 0
+}
+
+func (x *Budget) GetWindowSeconds() int32 {
+	if x != nil {
+		return x.WindowSeconds
 	}
 	return 0
 }
@@ -1928,7 +1979,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x0e_only_proposes\"h\n" +
 	"\x06Limits\x120\n" +
 	"\x14proposals_per_minute\x18\x01 \x01(\x05R\x12proposalsPerMinute\x12,\n" +
-	"\x12proposals_per_hour\x18\x02 \x01(\x05R\x10proposalsPerHour\"\xe7\x01\n" +
+	"\x12proposals_per_hour\x18\x02 \x01(\x05R\x10proposalsPerHour\"\xdd\x02\n" +
 	"\x06Action\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
@@ -1937,7 +1988,11 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\vschema_json\x18\x05 \x01(\tR\n" +
 	"schemaJson\x12\x1a\n" +
 	"\bautonomy\x18\x06 \x01(\tR\bautonomy\x125\n" +
-	"\bmandates\x18\a \x03(\v2\x19.mandate.agent.v1.MandateR\bmandates\"\xbb\x02\n" +
+	"\bmandates\x18\a \x03(\v2\x19.mandate.agent.v1.MandateR\bmandates\x12\x1b\n" +
+	"\tkey_field\x18\b \x01(\tR\bkeyField\x12\"\n" +
+	"\rper_key_count\x18\t \x01(\x05R\vperKeyCount\x123\n" +
+	"\x16per_key_window_seconds\x18\n" +
+	" \x01(\x05R\x13perKeyWindowSeconds\"\xd4\x02\n" +
 	"\aMandate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bmax_risk\x18\x02 \x01(\tR\amaxRisk\x12!\n" +
@@ -1948,7 +2003,8 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\vvalid_until\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"validUntil\x12\x1c\n" +
 	"\tcondition\x18\a \x01(\tR\tcondition\x127\n" +
-	"\x18shared_with_other_agents\x18\b \x01(\bR\x15sharedWithOtherAgentsB\f\n" +
+	"\x18shared_with_other_agents\x18\b \x01(\bR\x15sharedWithOtherAgents\x12\x17\n" +
+	"\aat_most\x18\t \x03(\tR\x06atMostB\f\n" +
 	"\n" +
 	"_remaining\"\xe6\x02\n" +
 	"\x0eProposeRequest\x12\x16\n" +
@@ -2064,11 +2120,12 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"policy_ref\x18\x02 \x01(\tR\tpolicyRef\x12\x19\n" +
 	"\bmax_risk\x18\x03 \x01(\tR\amaxRisk\x122\n" +
 	"\abudgets\x18\x04 \x03(\v2\x18.mandate.agent.v1.BudgetR\abudgets\x12\x1c\n" +
-	"\tcondition\x18\x05 \x01(\tR\tcondition\"W\n" +
+	"\tcondition\x18\x05 \x01(\tR\tcondition\"~\n" +
 	"\x06Budget\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x19\n" +
-	"\x05spent\x18\x03 \x01(\x05H\x00R\x05spent\x88\x01\x01B\b\n" +
+	"\x05spent\x18\x03 \x01(\x05H\x00R\x05spent\x88\x01\x01\x12%\n" +
+	"\x0ewindow_seconds\x18\x04 \x01(\x05R\rwindowSecondsB\b\n" +
 	"\x06_spent\"\x9f\x01\n" +
 	"\bDelivery\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1f\n" +

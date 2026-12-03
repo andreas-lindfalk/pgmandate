@@ -162,21 +162,8 @@ export function hostOf(url: string) {
   }
 }
 
-/** A length of time in whole seconds, in the largest unit that divides it: "7 days", "90 minutes". */
-export function durationLabel(seconds: number | bigint) {
-  const s = Number(seconds);
-  for (const [size, name] of [
-    [86400, "day"],
-    [3600, "hour"],
-    [60, "minute"],
-  ] as const) {
-    if (s >= size && s % size === 0) {
-      const n = s / size;
-      return `${n} ${name}${n === 1 ? "" : "s"}`;
-    }
-  }
-  return `${s} second${s === 1 ? "" : "s"}`;
-}
+/** A length of time in whole seconds, in the largest unit that divides it: "7 days", "90 minutes". Worded once, with a window's. */
+export { windowLabel as durationLabel } from "@/lib/limits";
 
 /** A count with its noun: "1 reference", "2 references". */
 export function countOf(n: number | bigint, one: string, many: string) {

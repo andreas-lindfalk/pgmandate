@@ -34,9 +34,15 @@ type ExplainedAction struct {
 	// Mandates are the agent's mandates in force that cover the action,
 	// newest first, with the budget each has left this month.
 	Mandates []CoveringMandate
-	// BudgetSpent: it would run without a person, and every mandate that
-	// allows it has spent its budget for the month.
+	// BudgetSpent: it would run without a person, and no mandate that
+	// allows it has room now: its month's budget is spent, or a window it
+	// says "at most" for is full. WindowFull: one of them has room in its
+	// month, so room comes back as its window moves on.
 	BudgetSpent bool
+	WindowFull  bool
+	// KeyField and PerKey are the action's key field and its cap per key.
+	KeyField string
+	PerKey   *mandates.AtMost
 	// Text says it in a sentence for the people who decide.
 	Text string
 }
@@ -45,6 +51,9 @@ type ExplainedAction struct {
 type CoveringMandate struct {
 	Mandate   mandates.Mandate
 	Remaining int64
+	// Within is how many it has allowed within the window of each of its
+	// "at most" now, in their order.
+	Within []int64
 }
 
 // Explain says, for each agent not revoked (or only the one named) and
@@ -88,6 +97,10 @@ func (k *Kernel) Explain(ctx context.Context, agentId *uuid.UUID) ([]Explained, 
 	if err != nil {
 		return nil, err
 	}
+	within, err := k.Mandates.WithinFor(ctx, mandateIds)
+	if err != nil {
+		return nil, err
+	}
 	actionList, err := k.ListActions(ctx)
 	if err != nil {
 		return nil, err
@@ -109,16 +122,27 @@ func (k *Kernel) Explain(ctx context.Context, agentId *uuid.UUID) ([]Explained, 
 		slices.SortStableFunc(live[a.Id], func(x, y mandates.Mandate) int { return y.CreatedAt.Compare(x.CreatedAt) })
 		e := Explained{Agent: a, DryRun: a.Mode == agents.ModeDryRun, NotJudged: notJudged}
 		for _, action := range actionList {
-			remaining := map[uuid.UUID]int64{}
-			x := ExplainedAction{Action: action.Key, Risk: action.Risk}
+			// room is what a mandate can allow now: what is left of its
+			// month, and nothing while one of its windows is full.
+			remaining, room := map[uuid.UUID]int64{}, map[uuid.UUID]int64{}
+			x := ExplainedAction{Action: action.Key, Risk: action.Risk, KeyField: action.KeyField, PerKey: action.PerKey}
 			for _, m := range live[a.Id] {
 				remaining[m.Id] = max(m.BudgetCount-spent[m.Id], 0)
+				room[m.Id] = remaining[m.Id]
+				for i, atMost := range m.AtMost {
+					if i < len(within[m.Id]) && within[m.Id][i] >= atMost.Count {
+						room[m.Id] = 0
+					}
+				}
 				if m.Covers(action.Key) {
-					x.Mandates = append(x.Mandates, CoveringMandate{Mandate: m, Remaining: remaining[m.Id]})
+					x.Mandates = append(x.Mandates, CoveringMandate{Mandate: m, Remaining: remaining[m.Id], Within: within[m.Id]})
 				}
 			}
-			x.Autonomy = proposals.AutonomyOf(action, live[a.Id], remaining, k.Executes())
+			x.Autonomy = proposals.AutonomyOf(action, live[a.Id], room, k.Executes())
 			x.BudgetSpent = x.Autonomy.BudgetSpent
+			// Spent by a window alone when the same mandates, judged on
+			// their months, would still allow it.
+			x.WindowFull = x.BudgetSpent && !proposals.AutonomyOf(action, live[a.Id], remaining, k.Executes()).BudgetSpent
 			x.Text = explainText(x)
 			e.Actions = append(e.Actions, x)
 		}
@@ -158,7 +182,13 @@ func explainText(x ExplainedAction) string {
 	if a.FactsRequired {
 		text += " Only when the checker confirms the facts."
 	}
-	if x.BudgetSpent {
+	if x.PerKey != nil {
+		text += fmt.Sprintf(" At most %d for one %s within %s; past that, the next for it waits for a person.", x.PerKey.Count, x.KeyField, mandates.FormatWindow(x.PerKey.Window()))
+	}
+	switch {
+	case x.WindowFull:
+		text += " A mandate has allowed as many as it may within its window, so a person decides until the window has room again."
+	case x.BudgetSpent:
 		text += " The budget is spent this month, so a person decides until it starts again."
 	}
 	return text

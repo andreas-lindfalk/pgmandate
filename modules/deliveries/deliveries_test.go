@@ -312,6 +312,37 @@ func (s *DeliveriesSuite) Test_TheBodyIsThePublishedContract() {
 		_, err := sign.CheckEnvelope(body, headers[i].Get(sign.HeaderDeliveryId), defined.ConnectorAudience, t.Id.String())
 		s.Require().NoError(err)
 	}
+	// An execution under a mandate that says "at most", of an action with
+	// a cap per key, carries both in its basis, and still fits the
+	// contract: every field declared, every value one the schema takes.
+	_, err = s.W.Kernel.Actions.Define(t.Owner, actions.Input{
+		Key: "escalations.open", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorWebhook, Url: server.URL,
+		Schema:   json.RawMessage(`{"type":"object","required":["subject"],"properties":{"subject":{"type":"string","pattern":"^[A-Z]"}}}`),
+		KeyField: "subject", PerKey: &mandates.AtMost{Count: 2, WindowSeconds: 3600},
+	})
+	s.Require().NoError(err)
+	_, err = s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{Actions: []string{"escalations.open"}, MaxRisk: mandates.RiskLow, BudgetCount: 5, PolicyRef: "P-2", Days: 30,
+		AtMost: []mandates.AtMost{{Count: 3, WindowSeconds: 600}}})
+	s.Require().NoError(err)
+	limited, _, err := s.W.Kernel.Proposals.Propose(t.Agent, proposals.Input{Rationale: "Test rationale.", IdempotencyKey: uuid.NewString(), Action: "escalations.open", Title: "Toner", Payload: json.RawMessage(`{"subject":"Toner"}`)})
+	s.Require().NoError(err)
+	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, limited.Id))
+	s.Require().NoError(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, s.delivery(t, limited.Id).Id, false))
+	bodies, _ := recorded.all()
+	s.Require().Len(bodies, 3)
+	var withLimits map[string]any
+	s.Require().NoError(json.Unmarshal(bodies[2], &withLimits))
+	s.Require().NoError(contract.Validate(withLimits), string(bodies[2]))
+	s.Require().Empty(undeclared("", withLimits, contractDoc), "the limits in a basis are in the published schema")
+	basis := withLimits["decision"].(map[string]any)["executionBasis"].(map[string]any)
+	s.Require().Equal([]any{
+		map[string]any{"kind": "count", "limit": float64(5), "spent": float64(0)},
+		map[string]any{"kind": "window", "limit": float64(3), "spent": float64(0), "windowSeconds": float64(600)},
+	}, basis["budgets"])
+	s.Require().Equal(map[string]any{"field": "subject", "limit": float64(2), "windowSeconds": float64(3600), "spent": float64(0)}, basis["perKey"])
+	var forReceiver webhook.Payload
+	s.Require().NoError(json.Unmarshal(bodies[2], &forReceiver), "the reference receiver reads it")
+
 	first, second := payloads[0], payloads[1]
 	s.Require().Equal(2, first.Version)
 	s.Require().Equal("delivery", first.Kind)
@@ -339,8 +370,8 @@ func (s *DeliveriesSuite) Test_TheBodyIsThePublishedContract() {
 	s.Require().Error(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, again.Id, false))
 	s.Require().NoError(s.W.Kernel.Deliveries.Deliver(context.Background(), t.Id, again.Id, false))
 	got, _ = recorded.all()
-	s.Require().Len(got, 4)
-	s.Require().Equal(string(got[2]), string(got[3]))
+	s.Require().Len(got, 5)
+	s.Require().Equal(string(got[3]), string(got[4]))
 }
 
 // A delivery for another audience does nothing at the receiver, which says

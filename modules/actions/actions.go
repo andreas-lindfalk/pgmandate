@@ -111,10 +111,16 @@ type Action struct {
 	FactsOnly       bool
 	ClaimFields     []string
 	FactsFromRecord bool
-	CreatedBy       *uuid.UUID
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	RemovedAt       *time.Time
+	// KeyField is the payload field that says whom or what a proposal is
+	// for, and PerKey how many may be carried out for one key within a
+	// window before the next waits for a person
+	// (docs/design-limits-per-key.md). No key field, no cap.
+	KeyField  string
+	PerKey    *mandates.AtMost
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	RemovedAt *time.Time
 }
 
 type Input struct {
@@ -150,6 +156,12 @@ type Input struct {
 	FactsOnly       bool
 	ClaimFields     []string
 	FactsFromRecord bool
+	// KeyField names the payload field that says whom or what a proposal
+	// is for: the schema must require it, as a string or an integer.
+	// PerKey caps what is carried out per key without a person, and needs
+	// a key field.
+	KeyField string
+	PerKey   *mandates.AtMost
 }
 
 type Service struct {
@@ -191,6 +203,7 @@ func (input Input) AsDefined() (Action, error) {
 		Fields: fields, FactsSchema: input.FactsSchema, CheckUrl: input.CheckUrl, FactKeys: factKeys, FactPairs: input.FactPairs,
 		FactsValidFor: input.FactsValidFor, CheckWithin: input.CheckWithin,
 		FactsOnly: input.FactsOnly, ClaimFields: input.ClaimFields, FactsFromRecord: input.FactsFromRecord,
+		KeyField: input.KeyField, PerKey: input.PerKey,
 	}, nil
 }
 
@@ -261,6 +274,9 @@ func (input Input) prepare() (Input, []Field, []FactKey, error) {
 			return input, nil, nil, fault.Wrap(fault.InvalidArgument, "the schema is not valid: "+err.Error(), err)
 		}
 	}
+	if err := checkKey(input); err != nil {
+		return input, nil, nil, err
+	}
 	return input, fields, factKeys, nil
 }
 
@@ -328,6 +344,14 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 			checkUrl = &input.CheckUrl
 		}
 		factsValid, checkWithin := int64(input.FactsValidFor/time.Second), int64(input.CheckWithin/time.Second)
+		var keyField *string
+		if input.KeyField != "" {
+			keyField = &input.KeyField
+		}
+		var perKeyCount, perKeyWindow *int64
+		if input.PerKey != nil {
+			perKeyCount, perKeyWindow = &input.PerKey.Count, &input.PerKey.WindowSeconds
+		}
 		id := uuid.New()
 		eventType := "action.defined"
 		if created {
@@ -338,6 +362,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				Fields: fieldsJson, FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
 				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
 				FactsOnly: input.FactsOnly, ClaimFields: claimFieldsJson, FactsFromRecord: input.FactsFromRecord,
+				KeyField: keyField, PerKeyCount: perKeyCount, PerKeyWindowSeconds: perKeyWindow,
 			}); err != nil {
 				return err
 			}
@@ -351,6 +376,7 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 				FactsSchema: factsSchema, CheckUrl: checkUrl, FactKeys: factKeysJson, FactPairs: factPairsJson,
 				FactsValidSeconds: factsValid, CheckWithinSeconds: checkWithin,
 				FactsOnly: input.FactsOnly, ClaimFields: claimFieldsJson, FactsFromRecord: input.FactsFromRecord,
+				KeyField: keyField, PerKeyCount: perKeyCount, PerKeyWindowSeconds: perKeyWindow,
 			}); err != nil {
 				return err
 			}
@@ -402,6 +428,14 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 					return err
 				}
 			}
+		}
+		// Whom a proposal is for, and how many per key run without a
+		// person: a cap loosened is as much a change as a risk lowered.
+		if input.KeyField != "" {
+			payload["keyField"] = input.KeyField
+		}
+		if input.PerKey != nil {
+			payload["perKeyCount"], payload["perKeyWindowSeconds"] = input.PerKey.Count, input.PerKey.WindowSeconds
 		}
 		if input.CheckUrl != "" {
 			payload["checkUrlSha256"] = events.UrlDigest(input.CheckUrl)
@@ -575,6 +609,12 @@ func toAction(row repo.GetActionByKeyRow) Action {
 	e.FactsOnly, e.FactsFromRecord = row.FactsOnly, row.FactsFromRecord
 	e.ClaimFields = []string{}
 	_ = json.Unmarshal(row.ClaimFields, &e.ClaimFields)
+	if row.KeyField != nil {
+		e.KeyField = *row.KeyField
+	}
+	if row.PerKeyCount != nil && row.PerKeyWindowSeconds != nil {
+		e.PerKey = &mandates.AtMost{Count: *row.PerKeyCount, WindowSeconds: *row.PerKeyWindowSeconds}
+	}
 	return e
 }
 

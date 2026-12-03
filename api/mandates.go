@@ -19,11 +19,14 @@ type mandateHandler struct{ *Handler }
 
 var _ mandatev1connect.MandateServiceHandler = (*mandateHandler)(nil)
 
-func toMandate(m mandates.Mandate, spent int64) *mandatev1.Mandate {
+// toMandate is a mandate with what it has allowed: spent this month, and
+// within each of its "at most" windows now, in their order.
+func toMandate(m mandates.Mandate, spent int64, within []int64) *mandatev1.Mandate {
 	return &mandatev1.Mandate{
 		Id: m.Id.String(), AgentId: idText(m.AgentId), Actions: m.Actions, MaxRisk: m.MaxRisk, BudgetCount: m.BudgetCount, SpentCount: spent,
 		PolicyRef: m.PolicyRef, Department: m.Department, GrantedBy: idText(m.GrantedBy), ValidFrom: ts(m.ValidFrom), ValidUntil: ts(m.ValidUntil),
 		RevokedAt: tsPtr(m.RevokedAt), RevokedBy: idText(m.RevokedBy), Condition: m.Condition,
+		AtMost: toAtMosts(m.AtMost), SpentWithin: within,
 	}
 }
 
@@ -40,9 +43,13 @@ func (h *mandateHandler) ListMandates(ctx context.Context, req *mandatev1.ListMa
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
+	within, err := h.kernel.Mandates.WithinFor(ctx, ids)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
 	resp := &mandatev1.ListMandatesResponse{}
 	for _, m := range list {
-		resp.Mandates = append(resp.Mandates, toMandate(m, spent[m.Id]))
+		resp.Mandates = append(resp.Mandates, toMandate(m, spent[m.Id], within[m.Id]))
 	}
 	return resp, nil
 }
@@ -51,6 +58,7 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 	input := mandates.Input{
 		Actions: req.GetActions(), MaxRisk: req.GetMaxRisk(), BudgetCount: req.GetBudgetCount(), PolicyRef: req.GetPolicyRef(),
 		Days: int(req.GetDays()), Department: req.GetDepartment(), Condition: req.GetCondition(),
+		AtMost: fromAtMosts(req.GetAtMost()),
 	}
 	if req.GetAgentId() != "" {
 		id, err := parseId(req.GetAgentId(), "agent id")
@@ -70,7 +78,9 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0), Notes: notes}, nil
+	// A mandate just granted has allowed nothing: none this month, and none
+	// within any of its windows.
+	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0, make([]int64, len(m.AtMost))), Notes: notes}, nil
 }
 
 func (h *mandateHandler) RevokeMandate(ctx context.Context, req *mandatev1.RevokeMandateRequest) (*mandatev1.RevokeMandateResponse, error) {
@@ -87,6 +97,7 @@ func (h *mandateHandler) RevokeMandate(ctx context.Context, req *mandatev1.Revok
 func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryMandateRequest) (*mandatev1.TryMandateResponse, error) {
 	draft := mandates.Draft{
 		Actions: req.GetActions(), MaxRisk: req.GetMaxRisk(), BudgetCount: req.GetBudgetCount(), Condition: req.GetCondition(),
+		AtMost: fromAtMosts(req.GetAtMost()),
 	}
 	if req.GetAgentId() != "" {
 		id, err := parseId(req.GetAgentId(), "agent id")
@@ -123,6 +134,7 @@ func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryManda
 		PassedCount: result.Passed.Total, PassedByReason: toTryReasons(result.PassedByReason), Passed: toTried(result.Passed.Proposals),
 		Missed: result.Missed, WithoutFacts: result.WithoutFacts, FactsKeyRemoved: result.FactsKeyRemoved,
 		AsOfJudged: result.AsOfJudged, AsOfAllowed: result.AsOfAllowed, ReplicaJudged: result.ReplicaJudged, ReplicaAllowed: result.ReplicaAllowed,
+		Windowed: result.Windowed,
 	}, nil
 }
 

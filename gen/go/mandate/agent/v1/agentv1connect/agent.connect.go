@@ -68,7 +68,11 @@ type AgentServiceClient interface {
 	// The same idempotency key again returns the first record.
 	RecordNoAction(context.Context, *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error)
 	// GetProposal reads one of the agent's own proposals, waiting up to
-	// wait_seconds (at most 50) for it to be decided and delivered.
+	// wait_seconds (at most 50). A call that starts while it is not yet
+	// known why the proposal waits (its facts are still being checked, or
+	// its mandates have not answered) ends when that is known; a call that
+	// starts after waits for the decision and its delivery. A dry run's read
+	// waits for its answer, and returns at once when it has it.
 	GetProposal(context.Context, *v1.GetProposalRequest) (*v1.GetProposalResponse, error)
 	// ListProposals lists the agent's own proposals, newest first.
 	ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error)
@@ -206,7 +210,11 @@ type AgentServiceHandler interface {
 	// The same idempotency key again returns the first record.
 	RecordNoAction(context.Context, *v1.RecordNoActionRequest) (*v1.RecordNoActionResponse, error)
 	// GetProposal reads one of the agent's own proposals, waiting up to
-	// wait_seconds (at most 50) for it to be decided and delivered.
+	// wait_seconds (at most 50). A call that starts while it is not yet
+	// known why the proposal waits (its facts are still being checked, or
+	// its mandates have not answered) ends when that is known; a call that
+	// starts after waits for the decision and its delivery. A dry run's read
+	// waits for its answer, and returns at once when it has it.
 	GetProposal(context.Context, *v1.GetProposalRequest) (*v1.GetProposalResponse, error)
 	// ListProposals lists the agent's own proposals, newest first.
 	ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error)

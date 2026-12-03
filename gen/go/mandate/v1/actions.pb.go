@@ -80,8 +80,20 @@ type Action struct {
 	FactsOnly       bool     `protobuf:"varint,26,opt,name=facts_only,json=factsOnly,proto3" json:"facts_only,omitempty"`
 	ClaimFields     []string `protobuf:"bytes,27,rep,name=claim_fields,json=claimFields,proto3" json:"claim_fields,omitempty"`
 	FactsFromRecord bool     `protobuf:"varint,28,opt,name=facts_from_record,json=factsFromRecord,proto3" json:"facts_from_record,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The payload field that says whom or what a proposal is for, as a
+	// dotted path, such as customer_id; empty for none
+	// (docs/design-limits-per-key.md).
+	KeyField string `protobuf:"bytes,29,opt,name=key_field,json=keyField,proto3" json:"key_field,omitempty"`
+	// The cap per key: how many of the action may be carried out for one key
+	// within a window before the next waits for a person. It binds every
+	// mandate, and counts what people approved too. Unset for none.
+	PerKey *AtMost `protobuf:"bytes,30,opt,name=per_key,json=perKey,proto3" json:"per_key,omitempty"`
+	// What an owner should know about the key field as it is defined, none
+	// of it a refusal: a text key with no pattern, or one that is neither
+	// paired with a fact nor what the receiver acts on.
+	KeyNotes      []string `protobuf:"bytes,31,rep,name=key_notes,json=keyNotes,proto3" json:"key_notes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Action) Reset() {
@@ -310,6 +322,83 @@ func (x *Action) GetFactsFromRecord() bool {
 	return false
 }
 
+func (x *Action) GetKeyField() string {
+	if x != nil {
+		return x.KeyField
+	}
+	return ""
+}
+
+func (x *Action) GetPerKey() *AtMost {
+	if x != nil {
+		return x.PerKey
+	}
+	return nil
+}
+
+func (x *Action) GetKeyNotes() []string {
+	if x != nil {
+		return x.KeyNotes
+	}
+	return nil
+}
+
+// A count within a rolling window: an action's cap per key, or a
+// mandate's bound over another time than the month.
+type AtMost struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 1 to 1000000000.
+	Count int64 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	// The window's length in seconds: 60 to 31622400, 366 days of 24 hours.
+	WindowSeconds int64 `protobuf:"varint,2,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AtMost) Reset() {
+	*x = AtMost{}
+	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AtMost) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AtMost) ProtoMessage() {}
+
+func (x *AtMost) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AtMost.ProtoReflect.Descriptor instead.
+func (*AtMost) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AtMost) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *AtMost) GetWindowSeconds() int64 {
+	if x != nil {
+		return x.WindowSeconds
+	}
+	return 0
+}
+
 // A key whose signature on facts an action accepts.
 type FactKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -323,7 +412,7 @@ type FactKey struct {
 
 func (x *FactKey) Reset() {
 	*x = FactKey{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	mi := &file_mandate_v1_actions_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -335,7 +424,7 @@ func (x *FactKey) String() string {
 func (*FactKey) ProtoMessage() {}
 
 func (x *FactKey) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[1]
+	mi := &file_mandate_v1_actions_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -348,7 +437,7 @@ func (x *FactKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactKey.ProtoReflect.Descriptor instead.
 func (*FactKey) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{1}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *FactKey) GetKid() string {
@@ -379,7 +468,7 @@ type FactPair struct {
 
 func (x *FactPair) Reset() {
 	*x = FactPair{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[2]
+	mi := &file_mandate_v1_actions_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +480,7 @@ func (x *FactPair) String() string {
 func (*FactPair) ProtoMessage() {}
 
 func (x *FactPair) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[2]
+	mi := &file_mandate_v1_actions_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +493,7 @@ func (x *FactPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FactPair.ProtoReflect.Descriptor instead.
 func (*FactPair) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{2}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FactPair) GetClaim() string {
@@ -439,7 +528,7 @@ type Field struct {
 
 func (x *Field) Reset() {
 	*x = Field{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[3]
+	mi := &file_mandate_v1_actions_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -451,7 +540,7 @@ func (x *Field) String() string {
 func (*Field) ProtoMessage() {}
 
 func (x *Field) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[3]
+	mi := &file_mandate_v1_actions_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -464,7 +553,7 @@ func (x *Field) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Field.ProtoReflect.Descriptor instead.
 func (*Field) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{3}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Field) GetPath() string {
@@ -497,7 +586,7 @@ type ListActionsRequest struct {
 
 func (x *ListActionsRequest) Reset() {
 	*x = ListActionsRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[4]
+	mi := &file_mandate_v1_actions_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -509,7 +598,7 @@ func (x *ListActionsRequest) String() string {
 func (*ListActionsRequest) ProtoMessage() {}
 
 func (x *ListActionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[4]
+	mi := &file_mandate_v1_actions_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -522,7 +611,7 @@ func (x *ListActionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActionsRequest.ProtoReflect.Descriptor instead.
 func (*ListActionsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{4}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListActionsRequest) GetIncludeRemoved() bool {
@@ -541,7 +630,7 @@ type ListActionsResponse struct {
 
 func (x *ListActionsResponse) Reset() {
 	*x = ListActionsResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[5]
+	mi := &file_mandate_v1_actions_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -553,7 +642,7 @@ func (x *ListActionsResponse) String() string {
 func (*ListActionsResponse) ProtoMessage() {}
 
 func (x *ListActionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[5]
+	mi := &file_mandate_v1_actions_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -566,7 +655,7 @@ func (x *ListActionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActionsResponse.ProtoReflect.Descriptor instead.
 func (*ListActionsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{5}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListActionsResponse) GetActions() []*Action {
@@ -615,13 +704,19 @@ type DefineActionRequest struct {
 	FactsOnly       bool     `protobuf:"varint,19,opt,name=facts_only,json=factsOnly,proto3" json:"facts_only,omitempty"`
 	ClaimFields     []string `protobuf:"bytes,20,rep,name=claim_fields,json=claimFields,proto3" json:"claim_fields,omitempty"`
 	FactsFromRecord bool     `protobuf:"varint,21,opt,name=facts_from_record,json=factsFromRecord,proto3" json:"facts_from_record,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The key field: a payload path the schema requires, as a string or an
+	// integer, on every object on its way; empty for none. And the cap per
+	// key, only with a key field; unset for none. As every other setting,
+	// both are replaced: left out, the action has neither.
+	KeyField      string  `protobuf:"bytes,22,opt,name=key_field,json=keyField,proto3" json:"key_field,omitempty"`
+	PerKey        *AtMost `protobuf:"bytes,23,opt,name=per_key,json=perKey,proto3" json:"per_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DefineActionRequest) Reset() {
 	*x = DefineActionRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[6]
+	mi := &file_mandate_v1_actions_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +728,7 @@ func (x *DefineActionRequest) String() string {
 func (*DefineActionRequest) ProtoMessage() {}
 
 func (x *DefineActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[6]
+	mi := &file_mandate_v1_actions_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +741,7 @@ func (x *DefineActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefineActionRequest.ProtoReflect.Descriptor instead.
 func (*DefineActionRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{6}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DefineActionRequest) GetKey() string {
@@ -789,16 +884,34 @@ func (x *DefineActionRequest) GetFactsFromRecord() bool {
 	return false
 }
 
+func (x *DefineActionRequest) GetKeyField() string {
+	if x != nil {
+		return x.KeyField
+	}
+	return ""
+}
+
+func (x *DefineActionRequest) GetPerKey() *AtMost {
+	if x != nil {
+		return x.PerKey
+	}
+	return nil
+}
+
 type DefineActionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Action        *Action                `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Action *Action                `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	// What to know about the change that did not stop it: a key field that
+	// changed starts the counts per key again, since what was carried out
+	// before is named by the old field.
+	Notes         []string `protobuf:"bytes,2,rep,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DefineActionResponse) Reset() {
 	*x = DefineActionResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[7]
+	mi := &file_mandate_v1_actions_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -810,7 +923,7 @@ func (x *DefineActionResponse) String() string {
 func (*DefineActionResponse) ProtoMessage() {}
 
 func (x *DefineActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[7]
+	mi := &file_mandate_v1_actions_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -823,12 +936,19 @@ func (x *DefineActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefineActionResponse.ProtoReflect.Descriptor instead.
 func (*DefineActionResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{7}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DefineActionResponse) GetAction() *Action {
 	if x != nil {
 		return x.Action
+	}
+	return nil
+}
+
+func (x *DefineActionResponse) GetNotes() []string {
+	if x != nil {
+		return x.Notes
 	}
 	return nil
 }
@@ -842,7 +962,7 @@ type RemoveActionRequest struct {
 
 func (x *RemoveActionRequest) Reset() {
 	*x = RemoveActionRequest{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[8]
+	mi := &file_mandate_v1_actions_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -854,7 +974,7 @@ func (x *RemoveActionRequest) String() string {
 func (*RemoveActionRequest) ProtoMessage() {}
 
 func (x *RemoveActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[8]
+	mi := &file_mandate_v1_actions_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -867,7 +987,7 @@ func (x *RemoveActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveActionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveActionRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{8}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RemoveActionRequest) GetKey() string {
@@ -885,7 +1005,7 @@ type RemoveActionResponse struct {
 
 func (x *RemoveActionResponse) Reset() {
 	*x = RemoveActionResponse{}
-	mi := &file_mandate_v1_actions_proto_msgTypes[9]
+	mi := &file_mandate_v1_actions_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -897,7 +1017,7 @@ func (x *RemoveActionResponse) String() string {
 func (*RemoveActionResponse) ProtoMessage() {}
 
 func (x *RemoveActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_actions_proto_msgTypes[9]
+	mi := &file_mandate_v1_actions_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -910,7 +1030,7 @@ func (x *RemoveActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveActionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveActionResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{9}
+	return file_mandate_v1_actions_proto_rawDescGZIP(), []int{10}
 }
 
 var File_mandate_v1_actions_proto protoreflect.FileDescriptor
@@ -918,7 +1038,7 @@ var File_mandate_v1_actions_proto protoreflect.FileDescriptor
 const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"\x18mandate/v1/actions.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb3\b\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\t\n" +
 	"\x06Action\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12 \n" +
@@ -959,7 +1079,13 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"facts_only\x18\x1a \x01(\bR\tfactsOnly\x12!\n" +
 	"\fclaim_fields\x18\x1b \x03(\tR\vclaimFields\x12*\n" +
-	"\x11facts_from_record\x18\x1c \x01(\bR\x0ffactsFromRecord\"3\n" +
+	"\x11facts_from_record\x18\x1c \x01(\bR\x0ffactsFromRecord\x12\x1b\n" +
+	"\tkey_field\x18\x1d \x01(\tR\bkeyField\x12+\n" +
+	"\aper_key\x18\x1e \x01(\v2\x12.mandate.v1.AtMostR\x06perKey\x12\x1b\n" +
+	"\tkey_notes\x18\x1f \x03(\tR\bkeyNotes\"E\n" +
+	"\x06AtMost\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x03R\x05count\x12%\n" +
+	"\x0ewindow_seconds\x18\x02 \x01(\x03R\rwindowSeconds\"3\n" +
 	"\aFactKey\x12\x10\n" +
 	"\x03kid\x18\x01 \x01(\tR\x03kid\x12\x16\n" +
 	"\x06public\x18\x02 \x01(\tR\x06public\"4\n" +
@@ -973,7 +1099,7 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\x12ListActionsRequest\x12'\n" +
 	"\x0finclude_removed\x18\x01 \x01(\bR\x0eincludeRemoved\"C\n" +
 	"\x13ListActionsResponse\x12,\n" +
-	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xe4\x05\n" +
+	"\aactions\x18\x01 \x03(\v2\x12.mandate.v1.ActionR\aactions\"\xae\x06\n" +
 	"\x13DefineActionRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
@@ -1001,9 +1127,12 @@ const file_mandate_v1_actions_proto_rawDesc = "" +
 	"\n" +
 	"facts_only\x18\x13 \x01(\bR\tfactsOnly\x12!\n" +
 	"\fclaim_fields\x18\x14 \x03(\tR\vclaimFields\x12*\n" +
-	"\x11facts_from_record\x18\x15 \x01(\bR\x0ffactsFromRecord\"B\n" +
+	"\x11facts_from_record\x18\x15 \x01(\bR\x0ffactsFromRecord\x12\x1b\n" +
+	"\tkey_field\x18\x16 \x01(\tR\bkeyField\x12+\n" +
+	"\aper_key\x18\x17 \x01(\v2\x12.mandate.v1.AtMostR\x06perKey\"X\n" +
 	"\x14DefineActionResponse\x12*\n" +
-	"\x06action\x18\x01 \x01(\v2\x12.mandate.v1.ActionR\x06action\"'\n" +
+	"\x06action\x18\x01 \x01(\v2\x12.mandate.v1.ActionR\x06action\x12\x14\n" +
+	"\x05notes\x18\x02 \x03(\tR\x05notes\"'\n" +
 	"\x13RemoveActionRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\"\x16\n" +
 	"\x14RemoveActionResponse2\x85\x02\n" +
@@ -1024,42 +1153,45 @@ func file_mandate_v1_actions_proto_rawDescGZIP() []byte {
 	return file_mandate_v1_actions_proto_rawDescData
 }
 
-var file_mandate_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_mandate_v1_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_mandate_v1_actions_proto_goTypes = []any{
 	(*Action)(nil),                // 0: mandate.v1.Action
-	(*FactKey)(nil),               // 1: mandate.v1.FactKey
-	(*FactPair)(nil),              // 2: mandate.v1.FactPair
-	(*Field)(nil),                 // 3: mandate.v1.Field
-	(*ListActionsRequest)(nil),    // 4: mandate.v1.ListActionsRequest
-	(*ListActionsResponse)(nil),   // 5: mandate.v1.ListActionsResponse
-	(*DefineActionRequest)(nil),   // 6: mandate.v1.DefineActionRequest
-	(*DefineActionResponse)(nil),  // 7: mandate.v1.DefineActionResponse
-	(*RemoveActionRequest)(nil),   // 8: mandate.v1.RemoveActionRequest
-	(*RemoveActionResponse)(nil),  // 9: mandate.v1.RemoveActionResponse
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*AtMost)(nil),                // 1: mandate.v1.AtMost
+	(*FactKey)(nil),               // 2: mandate.v1.FactKey
+	(*FactPair)(nil),              // 3: mandate.v1.FactPair
+	(*Field)(nil),                 // 4: mandate.v1.Field
+	(*ListActionsRequest)(nil),    // 5: mandate.v1.ListActionsRequest
+	(*ListActionsResponse)(nil),   // 6: mandate.v1.ListActionsResponse
+	(*DefineActionRequest)(nil),   // 7: mandate.v1.DefineActionRequest
+	(*DefineActionResponse)(nil),  // 8: mandate.v1.DefineActionResponse
+	(*RemoveActionRequest)(nil),   // 9: mandate.v1.RemoveActionRequest
+	(*RemoveActionResponse)(nil),  // 10: mandate.v1.RemoveActionResponse
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_mandate_v1_actions_proto_depIdxs = []int32{
-	10, // 0: mandate.v1.Action.created_at:type_name -> google.protobuf.Timestamp
-	10, // 1: mandate.v1.Action.updated_at:type_name -> google.protobuf.Timestamp
-	10, // 2: mandate.v1.Action.removed_at:type_name -> google.protobuf.Timestamp
-	3,  // 3: mandate.v1.Action.fields:type_name -> mandate.v1.Field
-	1,  // 4: mandate.v1.Action.fact_keys:type_name -> mandate.v1.FactKey
-	2,  // 5: mandate.v1.Action.fact_pairs:type_name -> mandate.v1.FactPair
-	0,  // 6: mandate.v1.ListActionsResponse.actions:type_name -> mandate.v1.Action
-	3,  // 7: mandate.v1.DefineActionRequest.fields:type_name -> mandate.v1.Field
-	2,  // 8: mandate.v1.DefineActionRequest.fact_pairs:type_name -> mandate.v1.FactPair
-	0,  // 9: mandate.v1.DefineActionResponse.action:type_name -> mandate.v1.Action
-	4,  // 10: mandate.v1.ActionService.ListActions:input_type -> mandate.v1.ListActionsRequest
-	6,  // 11: mandate.v1.ActionService.DefineAction:input_type -> mandate.v1.DefineActionRequest
-	8,  // 12: mandate.v1.ActionService.RemoveAction:input_type -> mandate.v1.RemoveActionRequest
-	5,  // 13: mandate.v1.ActionService.ListActions:output_type -> mandate.v1.ListActionsResponse
-	7,  // 14: mandate.v1.ActionService.DefineAction:output_type -> mandate.v1.DefineActionResponse
-	9,  // 15: mandate.v1.ActionService.RemoveAction:output_type -> mandate.v1.RemoveActionResponse
-	13, // [13:16] is the sub-list for method output_type
-	10, // [10:13] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	11, // 0: mandate.v1.Action.created_at:type_name -> google.protobuf.Timestamp
+	11, // 1: mandate.v1.Action.updated_at:type_name -> google.protobuf.Timestamp
+	11, // 2: mandate.v1.Action.removed_at:type_name -> google.protobuf.Timestamp
+	4,  // 3: mandate.v1.Action.fields:type_name -> mandate.v1.Field
+	2,  // 4: mandate.v1.Action.fact_keys:type_name -> mandate.v1.FactKey
+	3,  // 5: mandate.v1.Action.fact_pairs:type_name -> mandate.v1.FactPair
+	1,  // 6: mandate.v1.Action.per_key:type_name -> mandate.v1.AtMost
+	0,  // 7: mandate.v1.ListActionsResponse.actions:type_name -> mandate.v1.Action
+	4,  // 8: mandate.v1.DefineActionRequest.fields:type_name -> mandate.v1.Field
+	3,  // 9: mandate.v1.DefineActionRequest.fact_pairs:type_name -> mandate.v1.FactPair
+	1,  // 10: mandate.v1.DefineActionRequest.per_key:type_name -> mandate.v1.AtMost
+	0,  // 11: mandate.v1.DefineActionResponse.action:type_name -> mandate.v1.Action
+	5,  // 12: mandate.v1.ActionService.ListActions:input_type -> mandate.v1.ListActionsRequest
+	7,  // 13: mandate.v1.ActionService.DefineAction:input_type -> mandate.v1.DefineActionRequest
+	9,  // 14: mandate.v1.ActionService.RemoveAction:input_type -> mandate.v1.RemoveActionRequest
+	6,  // 15: mandate.v1.ActionService.ListActions:output_type -> mandate.v1.ListActionsResponse
+	8,  // 16: mandate.v1.ActionService.DefineAction:output_type -> mandate.v1.DefineActionResponse
+	10, // 17: mandate.v1.ActionService.RemoveAction:output_type -> mandate.v1.RemoveActionResponse
+	15, // [15:18] is the sub-list for method output_type
+	12, // [12:15] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_actions_proto_init() }
@@ -1073,7 +1205,7 @@ func file_mandate_v1_actions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_v1_actions_proto_rawDesc), len(file_mandate_v1_actions_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ func TestExplainCoversEveryReason(t *testing.T) {
 		proposals.SkipFlagged, proposals.SkipNotExecutable, proposals.SkipActionFailed, proposals.SkipExecutionFailed,
 		proposals.SkipAgentRevoked, proposals.SkipActionChanged, proposals.SkipPayloadInvalid, proposals.SkipActionRemoved,
 		proposals.SkipNotConnected,
+		mandates.SkipLimitReached, proposals.SkipKeyLimitReached, proposals.SkipKeyMissing,
 	}
 	seen := map[string]string{}
 	for _, reason := range all {
@@ -119,4 +121,126 @@ func TestASharedBudgetIsSaidToBeShared(t *testing.T) {
 	view = proposalView(waiting, mandates.SkipNoMandate, nil, nil)
 	noteShared(view, waiting, mandates.SkipNoMandate, []mandates.Mandate{shared})
 	require.NotContains(t, view.Outcome, "shares", "only for a spent budget")
+}
+
+// A mandate's "at most" counts the mandate's own executions, as its budget
+// does, so a shared mandate that has one says so when it is reached. The
+// action's cap per key is no mandate's count, and says nothing of who
+// carried out the earlier ones.
+func TestASharedAtMostIsSaidToBeSharedAndACapPerKeyIsNot(t *testing.T) {
+	waiting := proposals.Proposal{Action: "tickets.create", Risk: mandates.RiskLow, Status: proposals.StatusPending}
+	agent := uuid.New()
+	hourly := []mandates.AtMost{{Count: 20, WindowSeconds: 3600}}
+	own := mandates.Mandate{AgentId: &agent, Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, AtMost: hourly}
+	shared := mandates.Mandate{Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, AtMost: hourly}
+	sharedWithout := mandates.Mandate{Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow}
+	const reached = "waits for a person: your mandate has allowed as many as it may within a window of time, so a person must decide this one"
+	const said = "; it is a mandate every agent of the tenant shares, so their executions count too"
+
+	view := proposalView(waiting, mandates.SkipLimitReached, nil, nil)
+	noteShared(view, waiting, mandates.SkipLimitReached, []mandates.Mandate{own, sharedWithout})
+	require.Equal(t, reached, view.Outcome, "its own mandate's, and a shared mandate with no at most to reach: nothing about sharing")
+
+	view = proposalView(waiting, mandates.SkipLimitReached, nil, nil)
+	noteShared(view, waiting, mandates.SkipLimitReached, []mandates.Mandate{own, shared})
+	require.Equal(t, reached+said, view.Outcome)
+
+	decided := waiting
+	decided.Status = proposals.StatusRejected
+	view = proposalView(decided, "", nil, nil)
+	noteShared(view, decided, mandates.SkipLimitReached, []mandates.Mandate{shared})
+	require.NotContains(t, view.Outcome, "shares", "only while it waits")
+
+	for _, reason := range []string{proposals.SkipKeyLimitReached, proposals.SkipKeyMissing} {
+		view = proposalView(waiting, reason, nil, nil)
+		before := view.Outcome
+		noteShared(view, waiting, reason, []mandates.Mandate{own, shared})
+		require.Equal(t, before, view.Outcome, reason)
+		require.False(t, spentOwnCount(reason), reason)
+	}
+	require.True(t, spentOwnCount(mandates.SkipBudgetSpent))
+	require.True(t, spentOwnCount(mandates.SkipLimitReached))
+}
+
+// The three reasons of limits reach the agent as the others do: the code,
+// a sentence, and what to do, which is never to propose it again. Nothing
+// says when a limit has room again.
+func TestTheLimitsReasonsTellTheAgentNotToProposeAgain(t *testing.T) {
+	want := map[string]string{
+		mandates.SkipLimitReached:     "your mandate has allowed as many as it may within a window of time, so a person must decide this one",
+		proposals.SkipKeyLimitReached: "as many as this action allows without a person were already carried out for this proposal's key, the one its key field names, so a person must decide this one. Do not propose it again",
+		proposals.SkipKeyMissing:      "this action counts what is carried out per key, and this proposal has no key it can count by, so a person must decide it",
+	}
+	for reason, sentence := range want {
+		live := proposalView(proposals.Proposal{Status: proposals.StatusPending, Risk: mandates.RiskLow}, reason, nil, nil)
+		require.Equal(t, reason, live.GetSkipped())
+		require.Equal(t, "waits for a person: "+sentence, live.GetOutcome())
+		require.Equal(t, pendingNext, live.GetNext())
+		require.Contains(t, live.GetNext(), "Do not propose it again")
+
+		dry := proposalView(proposals.Proposal{Status: proposals.StatusPending, Risk: mandates.RiskLow, DryRun: true}, reason, nil, nil)
+		require.Equal(t, reason, dry.GetSkipped())
+		require.Equal(t, "dry run: a person would have decided it: "+sentence, dry.GetOutcome())
+		require.Equal(t, dryRunReadNext, dry.GetNext())
+	}
+}
+
+// An action's cap per key is said in its autonomy, where a mandate can
+// carry the action out at all: the rule, in the words a count and a window
+// are written in.
+func TestTheCapPerKeyIsSaidInAnActionsAutonomy(t *testing.T) {
+	autonomous := proposals.Autonomy{Autonomous: true, MaxRisk: mandates.RiskLow}
+	plain := proposals.Action{Key: "refunds.issue", Risk: mandates.RiskLow}
+	one := proposals.Action{Key: "refunds.issue", Risk: mandates.RiskLow, KeyField: "customer_id", PerKey: &mandates.AtMost{Count: 1, WindowSeconds: 90 * 24 * 3600}}
+	three := proposals.Action{Key: "pods.restart", Risk: mandates.RiskLow, KeyField: "pod", PerKey: &mandates.AtMost{Count: 3, WindowSeconds: 600}}
+	keyOnly := proposals.Action{Key: "refunds.issue", Risk: mandates.RiskLow, KeyField: "customer_id"}
+	const base = "carried out without a person, within the mandate's budget (risk up to low)"
+
+	require.Equal(t, base, autonomyText(autonomous, plain, false))
+	require.Equal(t, base, autonomyText(autonomous, keyOnly, false), "a key field alone caps nothing")
+	require.Equal(t, base+"; at most 1 per customer_id is carried out without a person within 90d, whoever allowed the earlier ones: the next for the same customer_id waits for a person",
+		autonomyText(autonomous, one, false))
+	require.Equal(t, base+"; at most 3 per pod are carried out without a person within 10m, whoever allowed the earlier ones: the next for the same pod waits for a person",
+		autonomyText(autonomous, three, false))
+
+	// A mandate's full window is told apart from a spent month.
+	spent := proposals.Autonomy{Autonomous: true, MaxRisk: mandates.RiskLow, BudgetSpent: true}
+	require.Equal(t, base+"; the budget of every mandate that would allow it is spent this month, so a person decides until it starts again",
+		autonomyText(spent, plain, false))
+	require.Equal(t, base+"; a mandate that would allow it has allowed as many as it may within a window of time, so a person decides until the window has room again",
+		autonomyText(spent, plain, true))
+
+	// After the facts, before the spent budget, which says what holds now.
+	full := autonomyText(proposals.Autonomy{Autonomous: true, MaxRisk: mandates.RiskLow, FactsRequired: true, BudgetSpent: true}, one, false)
+	require.Less(t, strings.Index(full, "confirms the facts"), strings.Index(full, "at most 1 per customer_id"))
+	require.Less(t, strings.Index(full, "at most 1 per customer_id"), strings.Index(full, "is spent this month"))
+
+	// Where a person decides anyway, the cap changes nothing for the agent.
+	require.Equal(t, "a person decides: no mandate covers it", autonomyText(proposals.Autonomy{Why: mandates.SkipNoMandate}, one, false))
+	require.Equal(t, "never without a person", autonomyText(proposals.Autonomy{Why: proposals.SkipNotExecutable}, one, false))
+}
+
+// A mandate's "at most" in words, in the mandate's order.
+func TestAtMostInWords(t *testing.T) {
+	require.Nil(t, atMostWords(nil))
+	require.Equal(t, []string{"20 in 1h", "100 in 1d", "5 in 30m"}, atMostWords([]mandates.AtMost{
+		{Count: 20, WindowSeconds: 3600}, {Count: 100, WindowSeconds: 86400}, {Count: 5, WindowSeconds: 1800},
+	}))
+}
+
+// An agent's view of the log leaves out how many were carried out for its
+// proposal's key, which is what every agent and person did for that key;
+// the rest of the event is as it was.
+func TestAnAgentsViewOfTheLogLeavesOutTheCountPerKey(t *testing.T) {
+	with := json.RawMessage(`{"action":"refunds.issue","basis":{"mandateId":"m","budgets":[{"kind":"count","limit":5,"spent":1}],"perKey":{"field":"customer_id","limit":3,"windowSeconds":60,"spent":2}},"risk":"low"}`)
+	require.JSONEq(t, `{"action":"refunds.issue","basis":{"mandateId":"m","budgets":[{"kind":"count","limit":5,"spent":1}]},"risk":"low"}`, withoutPerKey(with))
+	for _, same := range []string{
+		`{"action":"refunds.issue","basis":{"mandateId":"m"},"risk":"low"}`,
+		`{"reason":"key_limit_reached"}`,
+		`{"basis":"not an object"}`,
+		`not json`,
+		``,
+	} {
+		require.Equal(t, same, withoutPerKey(json.RawMessage(same)), "what holds no count per key is given as written")
+	}
 }

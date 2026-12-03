@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Plus, ShieldCheck, Webhook } from "lucide-react";
+import { ChevronRight, Info, KeyRound, Plus, ShieldCheck, Webhook } from "lucide-react";
 import * as React from "react";
 import { Link, useLocation } from "react-router";
 import { toast } from "sonner";
@@ -15,14 +15,21 @@ import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { cn, singleClick, useFocusBack } from "@/lib/utils";
 import { durationLabel, hostOf, prettyJson } from "@/lib/format";
+import { type AtMostRow, atMostOf, atMostRow, keyFieldCandidates, perKeyText, wholeCount, windowLabel, windowSecondsOf, windowUnits } from "@/lib/limits";
 import { useSession } from "@/lib/session";
 
 /** A field of an action as the form holds it. */
 type FieldRow = { path: string; label: string; link: string };
 
+/** A path in a payload: dotted keys, such as order.id. */
+const dottedPath = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+/** The cap a new one starts from: the design's own example, one in 90 days. */
+const startCap: AtMostRow = { count: "1", amount: "90", unit: "days" };
+
 /** What is wrong with a field before it is sent, and which of its inputs it is about; the server holds the full rules. */
 function fieldProblem(f: FieldRow, all: FieldRow[]): { text: string; input: keyof FieldRow } | null {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(f.path.trim())) return { text: "A path is dotted keys, such as order.id.", input: "path" };
+  if (!dottedPath.test(f.path.trim())) return { text: "A path is dotted keys, such as order.id.", input: "path" };
   if (all.filter((o) => o.path.trim() === f.path.trim()).length > 1) return { text: "This path is shown twice.", input: "path" };
   if (!f.label.trim()) return { text: "Give it a label.", input: "label" };
   if (f.link.trim() && !/^https?:\/\/[^/{}]+\/.*\{value\}/.test(f.link.trim())) return { text: "A link is an http(s) URL with {value} after the host.", input: "link" };
@@ -108,7 +115,7 @@ function FieldsEditor({ fields, onChange }: { fields: FieldRow[]; onChange: (fie
   );
 }
 
-function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Action; allowBuiltin: boolean; onDone: (defined?: Action, before?: Action) => void }) {
+function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Action; allowBuiltin: boolean; onDone: (defined?: Action, before?: Action, notes?: string[]) => void }) {
   const [open, setOpen] = React.useState(false);
   const [key, setKey] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -131,6 +138,11 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   const [factsOnly, setFactsOnly] = React.useState(false);
   const [claimFields, setClaimFields] = React.useState("");
   const [factsFromRecord, setFactsFromRecord] = React.useState(false);
+  // Whom or what a proposal is for, and the cap per key
+  // (docs/design-limits-per-key.md).
+  const [keyField, setKeyField] = React.useState("");
+  const [capOn, setCapOn] = React.useState(false);
+  const [cap, setCap] = React.useState<AtMostRow>(startCap);
   // The schema's error shows once the field has been left or a save tried,
   // not on a dialog that has only just opened.
   const [schemaTouched, setSchemaTouched] = React.useState(false);
@@ -157,6 +169,10 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
     setFactsOnly(existing?.factsOnly ?? false);
     setClaimFields((existing?.claimFields ?? []).join("\n"));
     setFactsFromRecord(existing?.factsFromRecord ?? false);
+    // The key field and the cap it has: a save sends them back, or they are lost.
+    setKeyField(existing?.keyField ?? "");
+    setCapOn(!!existing?.perKey);
+    setCap(existing?.perKey ? atMostRow(existing.perKey) : startCap);
     setSchemaTouched(false);
   };
   const onOpenChange = (next: boolean) => {
@@ -209,6 +225,23 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
     if (checkWithinSeconds > factsValidSeconds) return "A check may not take longer than its facts hold.";
     return "";
   })();
+  const keyPath = keyField.trim();
+  // What the schema would let a key field be, to pick from.
+  const keyCandidates = keyFieldCandidates(schema);
+  // The cap as it is sent: only with a key field, and only when asked for.
+  const capValue = keyPath && capOn ? atMostOf(cap) : null;
+  const capCountBad = wholeCount(cap.count) === null;
+  const capWindowBad = windowSecondsOf(cap.amount, cap.unit) === null;
+  // What is wrong with the key field itself, and then with its cap.
+  const keyFieldProblem = !keyPath
+    ? ""
+    : !dottedPath.test(keyPath)
+      ? "A key field is a path of dotted keys, such as customer_id."
+      : !schema.trim()
+        ? "A key field needs a payload schema that requires it."
+        : "";
+  const capProblem = !keyPath || !capOn ? "" : capCountBad ? "A cap is a whole number, 1 or more." : capWindowBad ? "A window is in whole minutes, from 1 minute to 366 days." : "";
+  const keyProblem = keyFieldProblem || capProblem;
   const timesProblem = !(Number.isSafeInteger(waitSeconds) && waitSeconds > 0) || !(Number.isSafeInteger(deliverSeconds) && deliverSeconds > 0) ? "Give how long it waits and how soon it is carried out." : "";
   const define = useMutation({
     mutationFn: () =>
@@ -238,11 +271,15 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
         factsOnly: !!factsSchema.trim() && factsOnly,
         claimFields: factsSchema.trim() && factsOnly ? lines(claimFields) : [],
         factsFromRecord: !!factsSchema.trim() && factsFromRecord,
+        // And for the key field and its cap: both are replaced on every
+        // define, so a save without them would leave the action with neither.
+        keyField: keyPath,
+        perKey: capValue ?? undefined,
       }),
     onSuccess: (response) => {
       toast.success(existing ? "Action updated" : "Action defined");
       setOpen(false);
-      onDone(response.action, existing);
+      onDone(response.action, existing, response.notes);
     },
     onError: (error) => toast.error("Could not define", { description: errorText(error) }),
   });
@@ -271,7 +308,7 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             e.preventDefault();
             // A save shows what is wrong with the schema instead of sending it.
             setSchemaTouched(true);
-            if (schemaError || timesProblem || fieldsProblem || factsProblem) return;
+            if (schemaError || timesProblem || fieldsProblem || factsProblem || keyProblem) return;
             define.mutate();
           }}
         >
@@ -379,6 +416,111 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
               ) : null}
             </div>
           </div>
+          <fieldset className="flex flex-col gap-3">
+            <legend className="text-[13.5px] font-medium">What a proposal is for</legend>
+            <Field
+              label="Key field, optional"
+              htmlFor="action-key-field"
+              hint="The payload field that says whom or what a proposal is for, such as customer_id: an id the receiver acts on, in one fixed form. The schema must require it, as a string or an integer."
+            >
+              <Input
+                id="action-key-field"
+                value={keyField}
+                onChange={(e) => setKeyField(e.target.value)}
+                placeholder="customer_id"
+                className="font-mono text-[12px]"
+                spellCheck={false}
+                aria-invalid={!!keyFieldProblem}
+                aria-describedby={keyFieldProblem ? "action-key-problem" : undefined}
+              />
+            </Field>
+            {keyCandidates.length > 0 ? (
+              <div className="-mt-1 flex flex-col gap-1.5 text-[12.5px]">
+                <p className="text-muted">Fields the schema requires as a string or an integer. Click one to use it.</p>
+                <ul className="flex flex-wrap gap-1.5" aria-label="Fields the key field can be">
+                  {keyCandidates.map((c) => (
+                    <li key={c.path}>
+                      <button
+                        type="button"
+                        onClick={() => setKeyField(c.path)}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface px-2 py-0.5 hover:bg-sunken focus-visible:outline-2 focus-visible:outline-accent sm:min-h-8"
+                      >
+                        <span className="font-mono text-[12px]">{c.path}</span>
+                        <span className="text-muted">{c.type}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {keyPath && !keyFieldProblem && !schemaError && !keyCandidates.some((c) => c.path === keyPath) ? (
+              <p className="-mt-1 text-[12.5px] text-muted">
+                This schema does not seem to require {keyPath} as a string or an integer. A save is refused if it does not.
+              </p>
+            ) : null}
+            {existing?.keyField && keyPath !== existing.keyField ? (
+              <p className="-mt-1 text-[12.5px] text-muted">
+                {keyPath
+                  ? `A new key field starts the counts per key again: what was carried out before is named by ${existing.keyField}.`
+                  : "Without a key field the action has no cap per key, and its proposals are no longer counted per key."}
+              </p>
+            ) : null}
+            {/* The cap is asked for only once there is a key to count by. */}
+            {keyPath ? (
+              <div className="flex flex-col gap-3">
+                <label className="flex items-start gap-2 text-[13.5px]">
+                  <input type="checkbox" className="mt-0.5" checked={capOn} onChange={(e) => setCapOn(e.target.checked)} />
+                  <span>
+                    <span className="font-medium">Cap how many are carried out per key without a person.</span> One cap for the action: it holds every
+                    mandate that covers it.
+                  </span>
+                </label>
+                {capOn ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                      <Field label="At most, per key" htmlFor="action-cap-count" className="col-span-2 sm:col-span-1">
+                        <Input
+                          id="action-cap-count"
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={cap.count}
+                          onChange={(e) => setCap({ ...cap, count: e.target.value })}
+                          aria-invalid={capCountBad}
+                          aria-describedby={capProblem ? "action-key-problem action-cap-meaning" : "action-cap-meaning"}
+                        />
+                      </Field>
+                      <Field label="Within" htmlFor="action-cap-window">
+                        <Input
+                          id="action-cap-window"
+                          type="number"
+                          min={1}
+                          step="any"
+                          value={cap.amount}
+                          onChange={(e) => setCap({ ...cap, amount: e.target.value })}
+                          aria-invalid={capWindowBad}
+                          aria-describedby={capProblem ? "action-key-problem action-cap-meaning" : "action-cap-meaning"}
+                        />
+                      </Field>
+                      <Field label="Unit of the window" htmlFor="action-cap-unit">
+                        <Select id="action-cap-unit" value={cap.unit} onValueChange={(unit) => setCap({ ...cap, unit: unit as AtMostRow["unit"] })} options={windowUnits} />
+                      </Field>
+                    </div>
+                    <p id="action-cap-meaning" className="-mt-1 text-[12.5px] text-muted">
+                      {capValue
+                        ? `No mandate lets more than ${String(capValue.count)} through for one ${keyPath} within ${windowLabel(capValue.windowSeconds)}; a person can still approve.`
+                        : "No mandate lets more than that through for one key within the window; a person can still approve."}
+                    </p>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+            {keyProblem ? (
+              <p id="action-key-problem" className="-mt-1 text-[12px] text-danger-ink">
+                {keyProblem}
+              </p>
+            ) : null}
+          </fieldset>
           <FieldsEditor fields={fields} onChange={setFields} />
           <details open={!!existing?.factsSchemaJson} className="rounded-md border border-border p-3">
             <summary className="cursor-pointer text-[13.5px] font-medium">Facts a system attests</summary>
@@ -477,8 +619,8 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
             <Button
               type="submit"
               loading={define.isPending}
-              disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || (schemaTouched && !!schemaError)}
-              aria-describedby={!key.trim() || fieldsProblem ? "action-save-reason" : timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}
+              disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || !!keyProblem || (schemaTouched && !!schemaError)}
+              aria-describedby={!key.trim() || fieldsProblem ? "action-save-reason" : timesProblem ? "action-times-problem" : keyProblem ? "action-key-problem" : factsProblem ? "action-facts-problem" : undefined}
             >
               Save
             </Button>
@@ -489,7 +631,20 @@ function DefineActionDialog({ existing, allowBuiltin, onDone }: { existing?: Act
   );
 }
 
-function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Action; isOwner: boolean; allowBuiltin: boolean; onChanged: (defined?: Action, before?: Action) => void }) {
+function ActionRow({
+  action,
+  isOwner,
+  allowBuiltin,
+  savedNotes,
+  onChanged,
+}: {
+  action: Action;
+  isOwner: boolean;
+  allowBuiltin: boolean;
+  /** What the last save of this action said that did not stop it, until the next save. */
+  savedNotes: string[];
+  onChanged: (defined?: Action, before?: Action, notes?: string[]) => void;
+}) {
   // Marked when a link names it (#action-<key>); :target misses a link
   // followed inside the app.
   const linked = useLocation().hash === `#action-${action.key}`;
@@ -561,6 +716,39 @@ function ActionRow({ action, isOwner, allowBuiltin, onChanged }: { action: Actio
         ) : null}
         {action.department ? ` · ${action.department}` : ""}
       </p>
+      {/* Whom or what a proposal is for, and the cap that holds every mandate. */}
+      {action.keyField ? (
+        <p className="mt-1 flex items-start gap-x-1.5 text-[12.5px] text-muted">
+          <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {action.perKey ? perKeyText(action.keyField, action.perKey) : `A proposal is for its ${action.keyField}; no cap per key`}
+          </span>
+        </p>
+      ) : null}
+      {action.keyNotes.length > 0 ? (
+        <ul className="mt-1 flex flex-col gap-0.5 text-[12.5px] text-warning-ink" aria-label={`Notes on the key field of ${action.key}`}>
+          {action.keyNotes.map((note) => (
+            <li key={note} className="flex items-start gap-1.5">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>
+                <span className="font-medium">Note:</span> {note}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {savedNotes.length > 0 ? (
+        <div className="mt-1 flex flex-col gap-0.5 text-[12.5px]" role="status">
+          {savedNotes.map((note) => (
+            <p key={note} className="flex items-start gap-1.5">
+              <Info className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
+              <span>
+                <span className="font-medium">Saved.</span> {note}
+              </span>
+            </p>
+          ))}
+        </div>
+      ) : null}
       <div className="mt-1 flex flex-wrap items-center gap-x-4 text-[13px]">
         <Link to={`/inbox?view=history&action=${encodeURIComponent(action.key)}`} className="inline-flex min-h-10 items-center sm:min-h-0 underline underline-offset-2">
           Its proposals
@@ -609,7 +797,12 @@ function TenantActionsPage() {
   const [receiverFor, setReceiverFor] = React.useState<Action | null>(null);
   // The built-in connector is offered only where this server has built-in actions.
   const allowBuiltin = (actions.data?.actions ?? []).some((a) => a.builtinOnly || a.connector === "builtin");
-  const onActionChanged = (defined?: Action, before?: Action) => {
+  // What the last save said that did not stop it, such as a key field that
+  // changed starting the counts per key again: on the action's card, until
+  // the next save.
+  const [saved, setSaved] = React.useState<{ key: string; notes: string[] } | null>(null);
+  const onActionChanged = (defined?: Action, before?: Action, notes?: string[]) => {
+    setSaved(defined && notes?.length ? { key: defined.key, notes } : null);
     queryClient.invalidateQueries({ queryKey: ["actions"] });
     queryClient.invalidateQueries({ queryKey: ["agents", "explain"] });
     // A new audience, for the receiver or the checker, is shown at once: it
@@ -687,7 +880,14 @@ function TenantActionsPage() {
             <Card>
               <ul>
                 {actions.data.actions.map((action) => (
-                  <ActionRow key={action.key} action={action} isOwner={session.isOwner} allowBuiltin={allowBuiltin} onChanged={onActionChanged} />
+                  <ActionRow
+                    key={action.key}
+                    action={action}
+                    isOwner={session.isOwner}
+                    allowBuiltin={allowBuiltin}
+                    savedNotes={saved?.key === action.key ? saved.notes : []}
+                    onChanged={onActionChanged}
+                  />
                 ))}
               </ul>
             </Card>

@@ -14,7 +14,9 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 )
 
-const pendingNext = "A person may take minutes or days. Do not propose it again and do not poll in a loop: go on with other work, say that it waits for approval, and read it later with get_proposal (wait_seconds, up to 50 and within your client's tool timeout, waits for a decision)."
+// pendingNext is what a proposal that waits for a person tells the agent to
+// do. What wait_seconds ends on is settled's rule.
+const pendingNext = "A person may take minutes or days. Do not propose it again and do not poll in a loop: go on with other work, say that it waits for approval, and read it later with get_proposal (wait_seconds, up to 50 and within your client's tool timeout, waits for a decision; while it is not yet known why it waits, as when facts says checking, it answers as soon as that is known)."
 
 // proposalView is what an agent sees of a proposal: the decision, whether
 // it was carried out, what the system that carries it out answered, a
@@ -236,7 +238,7 @@ func basisView(b *proposals.ExecutionBasis) *agentv1.ExecutionBasis {
 	}
 	out := &agentv1.ExecutionBasis{MandateId: b.MandateId.String(), PolicyRef: b.PolicyRef, MaxRisk: b.MaxRisk, Condition: b.Condition}
 	for _, budget := range b.Budgets {
-		out.Budgets = append(out.Budgets, &agentv1.Budget{Kind: budget.Kind, Limit: int32(budget.Limit), Spent: proto.Int32(int32(budget.Spent))}) //nolint:gosec // at most 10^9 by the schema
+		out.Budgets = append(out.Budgets, &agentv1.Budget{Kind: budget.Kind, Limit: int32(budget.Limit), Spent: proto.Int32(int32(budget.Spent)), WindowSeconds: int32(budget.WindowSeconds)}) //nolint:gosec // at most 10^9 by the schema, and 366 days of seconds
 	}
 	return out
 }

@@ -23,4 +23,3 @@ $$;
 DROP FUNCTION mandate.delivery_sends_until(timestamptz);
 DROP FUNCTION mandate.delivery_settles_from(timestamptz);
 DROP FUNCTION mandate.delivery_needs_person(text, timestamptz);
-DROP INDEX mandate.events_actor_idx;

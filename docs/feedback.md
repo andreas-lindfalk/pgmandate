@@ -8,14 +8,31 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 3 December 2026: a cap per customer, from the documents alone
+
+A fresh walker, given the README, model.md, quickstart.md, running.md, agents.md, receivers.md and scope.md, the command line's help, a running server and nothing else, set "at most one refund per customer in 90 days without a person" in a setup file ([design-limits-per-key.md](design-limits-per-key.md)). It reached all four goals with no failed command and no rescue: the first refund carried out, the second for the same customer waiting with the reason, one for another customer carried out, and what the owner is told. Its stumbles:
+
+| Point | Status |
+|---|---|
+| The family *Budget spent* was said of a cap per customer, while the mandate showed 2 of 100 used | Built: the family reads *Limit reached*; its code stays `budget_spent` |
+| The command line said "for this key" and never which key, nor what was carried out for it, though model.md says the inbox does | Built: `proposals` prints the key, how many were carried out within the window, and when the window has room |
+| running.md's snippet for the limits was a fragment: no `policy`, no `until`, the action cut short | Built: a whole file, with a pattern on the key and what a second refund then meets |
+| Three sentences read twice: model.md's step on room left, its line on what the cap counts, and the agent's "for the one this proposal is for" | Built: each rewritten |
+| A text key without a pattern is noted by `plan`, and said beside `key_field` in no user document, only in receivers.md | Built: the running guide's file gives the key a pattern and says why |
+| `apply`'s line for a stand-in receiver has no `-addr` when the action's URL names another port than the stand-in's own | Open |
+| The setup file's keys are listed in no user document, only in a design note; `setup` prints a file to start from | Open |
+| A mandate's longest life, 366 days, is said only under *Releasing* in running.md | Built here for the file: the example says it beside `until` |
+| The help writes `plan -tenant ID` and the quickstart `plan -as EMAIL`; both work | Open: the help could say that `-as` finds the tenant |
+| `propose -url` is in the help and in no document | Open |
+
 ## 2 December 2026: the portfolio example, as an outsider
 
 [examples/portfolio](../examples/portfolio) uses pgmandate only through its doors: the command line, the people's API and MCP ([design-portfolio-example.md](design-portfolio-example.md)). What landed this month held on first use: a setup file with facts and pairs, `plan` and `apply`, a replay as of past days against a checker with history, a try against verdicts, and two proposals for a mandate's last unit. What it met:
 
 | Point | Status |
 |---|---|
-| An agent whose action has a checker cannot wait to be told why its proposal waits: `propose` answers while the facts are still being checked, and `get_proposal` waits only for a decision. So it reads again and again, and at more than five calls a second it is refused (correctly, with `rate_limited` and how long to wait) | Open: `wait_seconds` could also end when the facts are in and the reason it waits is known |
-| The commands a program around Maya needs print for people only: `tenant create`, `agent token`, `sign-in-link` and `try` have no `-json`. The example reads the tenant, the token and the link with patterns, and asks the people's API for the try. `actions -json` was exactly what it needed for the audiences | Open |
+| An agent whose action has a checker cannot wait to be told why its proposal waits: `propose` answers while the facts are still being checked, and `get_proposal` waits only for a decision. So it reads again and again, and at more than five calls a second it is refused (correctly, with `rate_limited` and how long to wait) | Built: a `get_proposal` call that starts before the reason is known ends when it is; one that starts after waits for a decision, as before; a dry run's read waits for its answer ([agents.md](agents.md)) |
+| The commands a program around Maya needs print for people only: `tenant create`, `agent token`, `sign-in-link` and `try` have no `-json`. The example reads the tenant, the token and the link with patterns, and asks the people's API for the try. `actions -json` was exactly what it needed for the audiences | Built: `-json` on `tenant create`, `agent create`, `agent token`, `sign-in-link` and `try`; the example reads them, and asks the command line for the try |
 | A waiting proposal marked as steering says "The flagged text is in this payload" when the text is in the agent's account, and the payload is a symbol and two numbers | Built, as far as the UI can know: the note names both places. The server keeps that a proposal is marked, not where the text was found; saying exactly where is open |
 
 ## 2 December 2026: every page of the web UI
@@ -76,7 +93,7 @@ The pre-pilot's session graded a stranger's first hour C+ and overview and monit
 | No overview of what happened, no counts per action or agent, no list of failed or stuck deliveries | Built: the overview, the first page, and an inbox of two views with filters ([design-overview.md](design-overview.md)) |
 | Backup and restore undocumented (a restore brings back what was revoked after the backup), failures logged at INFO without the tenant, no metrics | Built: a backup and restore runbook ([running.md](running.md#backup-and-restore)), failures at WARN with tenant and action, and metrics for the alerts on an address of their own ([running.md](running.md#watching-it)) |
 | Setup kept in a file, reviewed before it applies | Built: `pgmandate setup`, `plan` and `apply` ([design-apply-file.md](design-apply-file.md)) |
-| A budget is per calendar month only; a total cap and a cap per key are asked for | Roadmap item 7, limits per key |
+| A budget is per calendar month only; a total cap and a cap per key are asked for | Built: a mandate's "at most" within a window, which can be its whole life, and an action's cap per key ([design-limits-per-key.md](design-limits-per-key.md)) |
 | Watching, measured again on the overview's branch with the same seed | Built: both walkers answered from the overview, counts per action and the budgets on one screen and the failed deliveries and checks in one list; one of two still read past the facts mismatch in that list |
 | A checker needs code: there is no stand-in checker on the command line, as there is a receiver, nor a generated checker configuration; a checker's key id was defined only for pgmandate's keys | Built: the key id is defined in the checker's section ([receivers.md](receivers.md#writing-a-checker)). Built: `pgmandate checker`, a stand-in that answers from a file of records, with `checker key` for its key and the command to start it printed where the check audience is ([design-checker-standin.md](design-checker-standin.md)). A generated configuration for a real checker is not built: the stand-in's command line is the configuration a person needs first |
 | The "changed, failed or flagged" family mixes harmless changes with failures | Decided: families are for reading; alerts, in the next branch, read the codes |
@@ -205,7 +222,7 @@ It fits background agents proposing writes to a system agents cannot write to to
 | 31 | A connectors gateway as a trusted proposer that carries writes out on signed deliveries | Roadmap: [when a team has the need](roadmap.md#when-a-team-has-the-need), with a design note first; it is not the decision endpoint under "Deliberately not", since nothing runs without a signed delivery |
 | 32 | The generated Go client as a module of its own | Roadmap: expected by adopters, with the other clients |
 | 33 | Callbacks or MCP Tasks instead of polling | Roadmap: already there, "waiting without polling", [expected by adopters](roadmap.md#expected-by-adopters) |
-| 34 | Limits per hour or per day beside the month | Roadmap: with limits per key, item 7 |
+| 34 | Limits per hour or per day beside the month | Built: a mandate's "at most" within a rolling window ([design-limits-per-key.md](design-limits-per-key.md)) |
 | 35 | Proposals that bundle several actions, or guidance on one per item | Built: [agents.md](agents.md#one-proposal-per-change) asks for one proposal per change. Roadmap: bundles [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |
 | 36 | A before-and-after view for configuration changes | Roadmap: with the reviewer's experience, [expected by adopters](roadmap.md#expected-by-adopters) |
 | 37 | Environments as a field of their own | Roadmap: [later, when someone needs it](roadmap.md#later-when-someone-needs-it) |

@@ -2,7 +2,7 @@
 
 What comes next, in order, and why. What pgmandate is and is not is in [scope.md](scope.md), and the roadmap stays inside it. Nothing here has a date.
 
-0.1.0 is built and released, 0.1.1 to 0.1.5 followed, then 0.2.0, and then 0.3.0. A first pilot is being prepared, starting in a dry run, and a pre-pilot evaluation runs from `main`. From here work goes to `main` as it is ready; a release is cut when someone outside needs a fixed version, not on a schedule. The order follows the pilot, a review of the project and of the field in November 2026, and the feedback from use, each point of which is tracked in [feedback.md](feedback.md); [decisions.md](decisions.md) says what changed and why.
+0.1.0 is built and released, 0.1.1 to 0.1.5 followed, then 0.2.0, then 0.3.0, and then 0.3.1 with limits per key. A first pilot is being prepared, starting in a dry run, and a pre-pilot evaluation runs from `main`. From here work goes to `main` as it is ready; a release is cut when someone outside needs a fixed version, not on a schedule. The order follows the pilot, a review of the project and of the field in November 2026, and the feedback from use, each point of which is tracked in [feedback.md](feedback.md); [decisions.md](decisions.md) says what changed and why.
 
 pgmandate has one maintainer, working evenings. What follows is an order and a menu, not a promise.
 
@@ -59,12 +59,12 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 
 The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
 
-- **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)) and a stand-in checker on the command line ([design-checker-standin.md](design-checker-standin.md)), setup from a file ([design-apply-file.md](design-apply-file.md)), a README that is easier to take in ([design-readme.md](design-readme.md)), and a showcase example that uses all of it as an outsider would ([design-portfolio-example.md](design-portfolio-example.md)), all built, and released as 0.3.0; then limits per key ([decisions.md](decisions.md)).
+- **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)) and a stand-in checker on the command line ([design-checker-standin.md](design-checker-standin.md)), setup from a file ([design-apply-file.md](design-apply-file.md)), a README that is easier to take in ([design-readme.md](design-readme.md)), and a showcase example that uses all of it as an outsider would ([design-portfolio-example.md](design-portfolio-example.md)), all built, and released as 0.3.0; then limits per key ([design-limits-per-key.md](design-limits-per-key.md)), built.
 - **Facts a system attests,** with as-of times for replays: item 4. Steps 1 and 2 are built ([design-facts.md](design-facts.md#building-it-in-steps)): the check, the facts and the pairs, and conditions that read the facts. Steps 3 to 5 wait for a user.
 - **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3.
 - **Tests a mandate carries:** with the try, item 3. Small, and useful from the first grant, before there is any history to try against.
 - **The receiver kit and its conformance test:** item 6.
-- **Limits per key:** item 7.
+- **Limits per key:** item 7, built ([design-limits-per-key.md](design-limits-per-key.md)).
 
 The items keep their numbers, so links to them hold. A dry run needs no receiver, so items 1 to 5 serve the dry run, and the receivers are written while it runs. Until an action has a checker (item 4), its dry runs are judged on what the agent wrote; with one, a claim paired with a fact is judged against the fact, and the try counts apart the proposals without facts ([design-trying.md](design-trying.md#what-it-is-not) says what a try's figures rest on).
 
@@ -99,6 +99,7 @@ The items keep their numbers, so links to them hold. A dry run needs no receiver
 
 5. **What an evaluation reads, from the pre-pilot's second round** ([feedback.md](feedback.md#1-december-2026-an-evaluation-of-14-past-cases), points 1, 2, 3, 5 and 11). From the menu: built when the evaluation needs it. One design note, since each adds to what is recorded about a case and to the export.
    - **A case reference** on `propose` and `record_no_action`: the request the agent answers, optional, set by the agent. The same case tried twice, as a retry or under a new prompt version, is then one case in the inbox and the export, and "a repeat is seen" and a host's routing have something to go on. It is not the per-key field of item 7, which says whom a proposal is for.
+   - **A tally of their own for dry runs,** per mandate and per key, counting the latest attempt per case at the case's time, so that many dry runs do not each show *would allow* against the same last place. It needs the case reference: without it a second replay of the same cases would wait on the first ([design-limits-per-key.md](design-limits-per-key.md#what-it-does-not-do)).
    - **The export narrowed** by the agent's stated version and by a window, as the try is.
    - **When a person first opens a proposal,** per person, exported, so review effort can be measured; the wait until the verdict says nothing of it.
    - **Refused proposals counted** per agent, action and code (a payload that fails the schema, a rate limit), without the payload, and exported: a quality signal, and a sign of probing.
@@ -124,12 +125,11 @@ The pre-pilot's reviews put these ahead of everything that follows: the receiver
      - a check sent where a delivery is expected, which it must refuse; from a checker, a check for another audience or tenant, which it must refuse, and facts that fit the action's schema, signed with its key, and no effect, however often it is asked
 
      A test from outside cannot see an effect, or make a receiver refuse. So the receiver under test carries one test action that counts its calls and answers as asked.
-7. **Limits per key, on a mandate.** A budget counts all of a mandate's executions in a calendar month, whoever they are for. It cannot say "at most one per customer per quarter", so one customer, or one agent's mistake, can use all of it.
-   - An action names the payload field that says whom a proposal is for, such as a customer or an account. The name is fixed on the proposal when it is made. It must be the field the receiver acts on, and a proposal without it waits for a person.
-   - A mandate may limit executions per value of that field, per window. The database counts them under the mandate's lock, on the payload executed.
-   - A dry run spends nothing, so today many dry runs can each show *would allow* against the same last place in a budget. A dry run keeps a tally of its own, per key and per month, so its figures do not overstate what a mandate would allow.
-   - Built as a count. [Budgets in money](#expected-by-adopters) use the same mechanism, an action naming a field, so the design note covers both and money is built when a team needs it. The key is an id the receiver acts on, which a narrow action carries; an amount is a fact a checker attests (item 4).
-   - **Shorter windows beside the month,** per hour or per day, for actions such as restarts and scaling, where a month's count says little about a burst.
+7. **Limits per key.** Built ([design-limits-per-key.md](design-limits-per-key.md)). A budget counts all of a mandate's executions in a calendar month, whoever they are for, so one customer, or one agent's mistake, could use all of it.
+   - An action names the payload field that says whom or what a proposal is for, and may cap how many are carried out for one key within a rolling window without a person. The cap is the action's, so it binds every mandate, and it counts what people approved too.
+   - A mandate may say "at most" within a rolling window, beside the month: an hour for a burst, or its life for a total.
+   - The database counts both, the cap under the tenant's log lock, and holds the basis to its counts.
+   - Still to come: a tally of their own for dry runs, with the case reference (item 5); a key read from the facts, for a narrow action that carries an order and leaves the customer to the checker; and [budgets in money](#expected-by-adopters), which build on a mandate's "at most".
 8. **Sessions that end with the person.** A session lasts a week by default and is not checked against the sign-in provider, so a person disabled there keeps their access until it runs out, and logging out of the provider leaves pgmandate's session alive.
    - For a pilot: `MANDATE_SESSION_TTL` set to a working day.
    - A default of ten hours or less, under a typical sign-on session, and the provider's back-channel logout ending pgmandate's session too.

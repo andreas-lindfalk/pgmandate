@@ -523,6 +523,13 @@ func (s *AgentApiSuite) Test_EveryAnswerSaysDryRun() {
 	allowed, err := s.client(dry.Token).Propose(context.Background(), &agentv1.ProposeRequest{Action: "test.low", Title: "T", PayloadJson: `{}`, IdempotencyKey: "k-2", Rationale: "Why."})
 	s.Require().NoError(err)
 	s.Require().True(allowed.GetProposal().GetDryRun())
+	// No queue runs here, so no answer is on its way: a read of the dry run
+	// does not wait for one (queue_test.go has the wait, where one is).
+	began := time.Now()
+	idle, err := s.client(dry.Token).GetProposal(context.Background(), &agentv1.GetProposalRequest{ProposalId: allowed.GetProposal().GetProposalId(), WaitSeconds: 30})
+	s.Require().NoError(err)
+	s.Require().Equal(proposals.StatusPending, idle.GetProposal().GetStatus())
+	s.Require().Less(time.Since(began), 5*time.Second, "nothing executes here, so nothing is to come")
 	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, uuid.MustParse(allowed.GetProposal().GetProposalId())))
 	read, err := s.client(dry.Token).GetProposal(context.Background(), &agentv1.GetProposalRequest{ProposalId: allowed.GetProposal().GetProposalId(), WaitSeconds: 30})
 	s.Require().NoError(err)

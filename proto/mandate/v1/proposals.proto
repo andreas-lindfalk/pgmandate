@@ -151,12 +151,42 @@ message ExecutionBasis {
   string mandate_id = 1;
   string policy_ref = 2;
   string max_risk = 3;
-  // The mandate's budgets as the execution saw them: today one, a count.
+  // The mandate's budgets as the execution saw them: the month's count,
+  // then one for each of its bounds within a window.
   repeated Budget budgets = 4;
   // The mandate's condition, which held for the payload; empty when it has none.
   string condition = 7;
   // The facts it rested on, for an action whose facts a checker attests.
   BasisFacts facts = 8;
+  // The action's cap per key as the execution counted it, for an action
+  // that has one.
+  PerKeyBasis per_key = 9;
+}
+
+// An action's cap per key as an execution saw it. It names the key's
+// field, never the key, which is in the payload.
+message PerKeyBasis {
+  string field = 1;
+  int64 limit = 2;
+  int64 window_seconds = 3;
+  // How many were carried out for the proposal's key within the window
+  // before this one.
+  int64 spent = 4;
+}
+
+// What was carried out for a waiting proposal's key, for the person who
+// decides it: its action's cap, how many of the action were carried out
+// for the same key within the window, and when the window next has room.
+// A person is not held to the cap.
+message PerKeyUse {
+  string field = 1;
+  // The key as JSON: a string in quotes, or a whole number.
+  string key_json = 2;
+  AtMost cap = 3;
+  int64 carried_out = 4;
+  // When fewer than the cap will be within the window; unset when there
+  // is room now.
+  google.protobuf.Timestamp room_at = 5;
 }
 
 // The facts an execution rested on: the check that attested them, their
@@ -172,11 +202,13 @@ message BasisFacts {
 }
 
 message Budget {
-  // count: executions per UTC calendar month.
+  // count: executions per UTC calendar month. window: executions within a
+  // rolling window of window_seconds.
   string kind = 1;
   int64 limit = 2;
   // What was spent before this execution.
   int64 spent = 3;
+  int64 window_seconds = 4;
 }
 
 message Delivery {
@@ -252,7 +284,8 @@ message Proposal {
   // action_not_executable, action_not_connected, action_changed,
   // payload_invalid, agent_revoked, action_failed, execution_failed,
   // action_removed, facts_missing, facts_stale, facts_key_removed,
-  // facts_mismatch, facts_not_from_record or condition_reads_claims, or
+  // facts_mismatch, facts_not_from_record, condition_reads_claims,
+  // limit_reached, key_limit_reached or key_missing, or
   // refused_ followed by the database's error code, as
   // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
@@ -301,6 +334,13 @@ message Proposal {
   string no_action_reason = 30;
   // The time a dry run asked the facts as of, as the agent stated it.
   google.protobuf.Timestamp as_of = 31;
+  // Its action's key field when it was made, and the key its payload
+  // holds there, as JSON; both empty when it has no key.
+  string key_field = 35;
+  string key_json = 36;
+  // For a proposal that waits, of an action with a cap per key: what was
+  // carried out for its key. Set by GetProposal only.
+  PerKeyUse per_key = 37;
   // For a proposal of an action whose facts a checker attests, read on its
   // own: its newest completed check, or checking while none has.
   Facts facts = 32;

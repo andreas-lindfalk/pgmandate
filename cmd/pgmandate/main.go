@@ -101,20 +101,24 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                                      are left, unless -prune. No token is issued: see agent token. One
                                      apply of a tenant runs at a time.
 
-  pgmandate tenant create -name NAME -owner EMAIL -owner-name NAME
+  pgmandate tenant create -name NAME -owner EMAIL -owner-name NAME [-json]
   pgmandate people -tenant ID
   pgmandate person add -tenant ID -as EMAIL -email EMAIL -name NAME [-role owner|reviewer]
   pgmandate person remove -tenant ID -as EMAIL -person ID
-  pgmandate sign-in-link -tenant ID -email EMAIL       a single-use link that signs that person in, for 15 minutes:
+  pgmandate sign-in-link -tenant ID -email EMAIL [-json]
+                                                       a single-use link that signs that person in, for 15 minutes:
                                                        the way back in when there is no sign-in provider
-  pgmandate agent create -tenant ID -as EMAIL -name NAME [-mode dry_run|live] [-only-proposes] [-department D] [-days 90]
+  pgmandate agent create -tenant ID -as EMAIL -name NAME [-mode dry_run|live] [-only-proposes] [-department D] [-days 90] [-json]
                           prints the token once. A new agent is in dry run unless -mode live: what it
                           proposes is recorded, never carried out, while it acts with its own credential.
                           -only-proposes: in a dry run it is told to do nothing more, as in an evaluation.
   pgmandate agent mode -tenant ID -as EMAIL -agent ID -mode live|dry_run [-only-proposes=true|false]
   pgmandate agent revoke -tenant ID -as EMAIL -agent ID
-  pgmandate agent token -tenant ID -as EMAIL -agent ID|NAME [-days 90]
+  pgmandate agent token -tenant ID -as EMAIL -agent ID|NAME [-days 90] [-json]
                           issues a token for an agent that is registered, and prints it once
+  -json, on tenant create, sign-in-link, agent create, agent token and try, prints the answer for a program:
+  one JSON object on one line, holding what the words say (the ids, the token and when it expires, the link
+  and how long it holds, the try's figures and lists).
   pgmandate action define -tenant ID -as EMAIL -key a.b [-risk low|medium|high] [-may-execute]
                           [-connector webhook|builtin|none] [-url http(s)://...] [-schema '{...}' | -schema-file f.json]
                           (none: defined before it is connected; only dry runs propose it)
@@ -136,22 +140,34 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                           [-facts-only] [-claim-fields a,b] [-facts-from-record]
                           -facts-only: conditions of mandates covering it read facts, the action and -claim-fields only.
                           -facts-from-record: a live proposal is allowed only on facts from the system of record.
+                          [-key-field customer_id] [-per-key 1/90d]
+                          -key-field names the payload field that says whom or what a proposal is for: an id the
+                          schema requires, as a string or an integer. -per-key caps what is carried out for one key
+                          without a person, as a count and a rolling window (1m to 366d, written 30m, 1h or 90d):
+                          1/90d lets no mandate allow a proposal while one was carried out for its key within 90
+                          days, whoever allowed it; a person may still approve. Each left out is kept; -per-key ""
+                          removes the cap, and -key-field "" the key field and the cap with it. Changing the key
+                          field starts the counts again.
   pgmandate action remove -tenant ID -as EMAIL -key a.b
   pgmandate actions -tenant ID [-all] [-json]     each action, its audiences included; -json prints it whole, one a line
   pgmandate explain -tenant ID [-agent ID] [-json]
-                  For each agent and action: whether it runs without a person, and if not, why; which
-                  mandates cover it, with their budget left this month.
+                  For each agent and action: whether it runs without a person, and if not, why; the
+                  action's cap per key; which mandates cover it, with their budget left this month and
+                  each "at most".
   pgmandate grant -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N -policy REF
-                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-anyway]
-                  -budget is how many executions it may allow per month. Without -agent the mandate
+                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-at-most 20/1h] [-anyway]
+                  -budget is how many executions it may allow per month. -at-most bounds them within a
+                  rolling window too, as a count and a window (1m to 366d): 20/1h is at most 20 in any
+                  hour. Up to three, repeated or comma separated. Without -agent the mandate
                   covers every agent of the tenant. -condition narrows it by the payload, and by
                   facts.* for an action with a checker: fields compared with literals (== != < <= > >= in),
                   combined with && || !. A grant that would allow nothing as written (a pattern that names
                   no action, a risk below every action it covers) is refused with why, unless -anyway.
   pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
-                [-condition CEL] [-since 2006-01-02] [-until 2006-01-02] [-limit 50]
+                [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-limit 50] [-json]
                   What the mandate would have done to the proposals already made, against what
                   people decided. Nothing is granted or written. -limit caps each list shown.
+                  -at-most is the draft's, as for grant; an action's cap per key is counted as it is now.
   pgmandate agent limits -tenant ID -as EMAIL -agent ID -per-minute 30 -per-hour 300
                   How many proposals the agent may make; the database refuses the rest.
   pgmandate notify set -tenant ID -as EMAIL -kind slack|discord < address-file   (or -url https://hooks.slack.com/...)
@@ -159,7 +175,8 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   A message in that channel when a proposal waits for a person: the action, its risk, the
                   agent, why it waits and a link, nothing the agent wrote. notify remove turns it off.
   pgmandate revoke -tenant ID -as EMAIL -mandate ID
-  pgmandate mandates -tenant ID [-all]
+  pgmandate mandates -tenant ID [-all]                         each mandate, with what it has allowed this month and
+                                                               within each "at most" now
   pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50] [-no-actions]
                                                                -no-actions lists the records of no action instead
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
@@ -1353,7 +1370,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	subject := flags.String("subject", "", "subject id")
 	limit := flags.Int("limit", 50, "limit")
 	all := flags.Bool("all", false, "include ended")
-	jsonOut := flags.Bool("json", false, "for actions and explain: print JSON, one object a line")
+	jsonOut := flags.Bool("json", false, "for actions, explain, tenant create, agent create, agent token, sign-in-link and try: print JSON, one object a line")
+	keyField := flags.String("key-field", "", "for action define: the payload field that says whom or what a proposal is for, such as customer_id; left out, it is kept, and empty removes it and the cap")
+	perKeyFlag := flags.String("per-key", "", "for action define: the cap per key, a count and a window such as 1/90d; left out, it is kept, and empty removes it")
+	var atMostTexts []string
+	flags.Func("at-most", "for grant and try: at most so many executions within a rolling window, such as 20/1h; up to three, repeated or comma separated", collect(&atMostTexts))
 	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -1383,11 +1404,19 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
-		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"json", []string{"actions", "explain"}}, {"anyway", []string{"grant"}},
+		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
+		{"json", []string{"actions", "explain", "tenant create", "agent create", "agent token", "sign-in-link", "try"}},
+		{"key-field", []string{"action define"}}, {"per-key", []string{"action define"}}, {"at-most", []string{"grant", "try"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
-			return fmt.Errorf("%s: -%s is for %s", command, only.flag, strings.Join(only.commands, " and "))
+			return fmt.Errorf("%s: -%s is for %s", command, only.flag, listed(only.commands))
 		}
+	}
+	// Read before anything is opened or written: a window that does not
+	// read is the caller's mistake, whatever the database holds.
+	atMost, err := parseAtMost(atMostTexts)
+	if err != nil {
+		return fmt.Errorf("%s: -at-most: %w", command, err)
 	}
 
 	pool, err := openApp(ctx, cfg)
@@ -1408,6 +1437,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		t, p, err := kernel.Tenants.CreateWithOwner(ctx, *name, *owner, *ownerName)
 		if err != nil {
 			return err
+		}
+		if *jsonOut {
+			return printJson(out, tenantCreatedJson{TenantId: t.Id, Name: t.Name, OwnerId: p.Id, OwnerEmail: p.Email})
 		}
 		fmt.Fprintf(out, "tenant %s (%s)\nowner  %s (%s)\n", t.Id, t.Name, p.Id, p.Email)
 		return nil
@@ -1442,8 +1474,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Sign in as %s, once, within %d minutes:\n%s%s#%s\n", person.Email, int(auth.PersonLinkLifetime/time.Minute),
-			strings.TrimSuffix(cfg.publicUrl, "/"), auth.PathSignIn, token)
+		link := strings.TrimSuffix(cfg.publicUrl, "/") + auth.PathSignIn + "#" + token
+		if *jsonOut {
+			return printJson(out, signInLinkJson{Email: person.Email, Link: link, ExpiresInSeconds: int64(auth.PersonLinkLifetime / time.Second)})
+		}
+		fmt.Fprintf(out, "Sign in as %s, once, within %d minutes:\n%s\n", person.Email, int(auth.PersonLinkLifetime/time.Minute), link)
 	case "person add":
 		p, err := kernel.Tenants.AddPerson(scoped, *email, *name, *role)
 		if err != nil {
@@ -1503,9 +1538,15 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
-		_, secret, err := kernel.Agents.IssueToken(scoped, a.Id, *days)
+		issued, secret, err := kernel.Agents.IssueToken(scoped, a.Id, *days)
 		if err != nil {
 			return err
+		}
+		if *jsonOut {
+			return printJson(out, agentCreatedJson{
+				AgentId: a.Id, Name: a.Name, Mode: a.Mode, OnlyProposes: a.OnlyProposes,
+				Token: secret, ExpiresAt: issued.ExpiresAt.UTC(), McpUrl: strings.TrimSuffix(cfg.publicUrl, "/") + "/mcp",
+			})
 		}
 		fmt.Fprintf(out, "agent %s (%s), %s\ntoken %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", a.Id, a.Name, modeText(a), secret, strings.TrimSuffix(cfg.publicUrl, "/"))
 	case "agent token":
@@ -1536,9 +1577,12 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			id = named[0].Id
 		}
-		_, secret, err := kernel.Agents.IssueToken(scoped, id, *days)
+		issued, secret, err := kernel.Agents.IssueToken(scoped, id, *days)
 		if err != nil {
 			return err
+		}
+		if *jsonOut {
+			return printJson(out, agentTokenJson{AgentId: id, Token: secret, ExpiresAt: issued.ExpiresAt.UTC(), McpUrl: strings.TrimSuffix(cfg.publicUrl, "/") + "/mcp"})
 		}
 		fmt.Fprintf(out, "token %s\n\nThe token is shown once. Give it to the agent as a bearer token for %s/mcp.\n", secret, strings.TrimSuffix(cfg.publicUrl, "/"))
 	case "agent mode":
@@ -1584,6 +1628,10 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil && fault.CodeOf(err) != fault.NotFound {
 			return err
 		}
+		// The action as it was, removed or not: what was carried out for a
+		// key is counted by the action's key, whatever became of its
+		// definition between.
+		before, had := existing, err == nil
 		// A removed action defined again is a new one: it keeps nothing of
 		// what it was, delegation least of all.
 		if err == nil && existing.RemovedAt != nil {
@@ -1638,6 +1686,26 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err := factsFlags(&input, given, *factsSchemaText, *factsSchemaFile, *checkUrl, *factKeysText, *factPairsText, *factsValidFor, *checkWithin); err != nil {
 			return err
 		}
+		// The key field and the cap are kept as the rest is. A key field
+		// taken away takes a kept cap with it: there is nothing left to
+		// count per.
+		input.KeyField, input.PerKey = existing.KeyField, existing.PerKey
+		if given["key-field"] {
+			input.KeyField = *keyField
+			if *keyField == "" && !given["per-key"] {
+				input.PerKey = nil
+			}
+		}
+		if given["per-key"] {
+			input.PerKey = nil
+			if *perKeyFlag != "" {
+				perKey, err := mandates.ParseAtMost(*perKeyFlag)
+				if err != nil {
+					return fmt.Errorf("-per-key: %w", err)
+				}
+				input.PerKey = &perKey
+			}
+		}
 		if !given["fields"] {
 			input.Fields = existing.Fields
 		} else {
@@ -1656,6 +1724,14 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			// A left-out -may-execute used to turn delegation off; a script
 			// that relied on it is told.
 			fmt.Fprintln(out, "note: it still may run without a person under a mandate, kept from before; -may-execute=false turns that off")
+		}
+		for _, note := range defined.KeyNotes() {
+			fmt.Fprintf(out, "note: %s\n", note)
+		}
+		if had {
+			for _, note := range actions.KeyChangeNotes(before, defined) {
+				fmt.Fprintf(out, "note: %s\n", note)
+			}
 		}
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
@@ -1744,6 +1820,8 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		// Each action's key field and cap, from its definition: an action
+		// that exists only in code has neither.
 		for _, e := range explained {
 			if *jsonOut {
 				if err := json.NewEncoder(out).Encode(explainedJson(e)); err != nil {
@@ -1756,6 +1834,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	case "grant":
 		input := mandates.Input{
 			Actions: splitList(*actionList), MaxRisk: *maxRisk, BudgetCount: *budget, PolicyRef: *policy, Days: *days, Department: *department, Condition: *condition,
+			AtMost: atMost,
 		}
 		if *agentId != "" {
 			id, err := uuid.Parse(*agentId)
@@ -1768,7 +1847,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
-		printMandate(out, m, 0)
+		// Just granted: it has allowed nothing yet, in the month or in any
+		// of its windows.
+		printMandate(out, m, 0, make([]int64, len(m.AtMost)))
 		for _, note := range notes {
 			fmt.Fprintf(out, "note: %s\n", note)
 		}
@@ -1779,7 +1860,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if *limit < 0 {
 			return errors.New("try: -limit is how many of each list to print, 0 or more")
 		}
-		draft := mandates.Draft{Actions: splitList(*actionList), MaxRisk: *maxRisk, BudgetCount: *budget, Condition: *condition}
+		draft := mandates.Draft{Actions: splitList(*actionList), MaxRisk: *maxRisk, BudgetCount: *budget, Condition: *condition, AtMost: atMost}
 		if *agentId != "" {
 			id, err := uuid.Parse(*agentId)
 			if err != nil {
@@ -1797,6 +1878,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		result, err := kernel.TryMandate(scoped, draft, window)
 		if err != nil {
 			return err
+		}
+		if *jsonOut {
+			return printJson(out, tryJson(result, *limit))
 		}
 		printTry(out, result, *limit)
 	case "revoke":
@@ -1821,8 +1905,12 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		within, err := kernel.Mandates.WithinFor(scoped, ids)
+		if err != nil {
+			return err
+		}
 		for _, m := range list {
-			printMandate(out, m, spent[m.Id])
+			printMandate(out, m, spent[m.Id], within[m.Id])
 		}
 	case "proposals":
 		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions})
@@ -1845,6 +1933,17 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			printProposal(out, p)
 			if reason, ok := waiting[p.Id]; ok && reason != "" {
 				printWaitReason(out, reason, p.ShownRisk())
+				// Under an action's cap per key: the key, and what was
+				// carried out for it, which is what a person decides on.
+				if action, found, err := kernel.Lookup(scoped, p.Action); err != nil {
+					return err
+				} else if found {
+					use, err := kernel.Proposals.KeyUse(scoped, action, p)
+					if err != nil {
+						return err
+					}
+					printKeyUse(out, use)
+				}
 			}
 			if d, ok := delivered[p.Id]; ok {
 				printDelivery(out, d)
@@ -2034,6 +2133,40 @@ func printHead(out io.Writer, head events.Head, kept []events.Head) {
 	}
 }
 
+// listed joins names as a sentence lists them: a, b and c.
+func listed(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// parseAtMost reads the -at-most values, each one or several separated by
+// commas, such as 20/1h. How many a mandate may have is the service's to
+// say.
+func parseAtMost(texts []string) ([]mandates.AtMost, error) {
+	var out []mandates.AtMost
+	for _, text := range texts {
+		parts := splitList(text)
+		if len(parts) == 0 {
+			return nil, errors.New("a count and a window, such as 20/1h")
+		}
+		for _, part := range parts {
+			a, err := mandates.ParseAtMost(part)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// printJson writes an answer for a program: one JSON object on one line.
+func printJson(out io.Writer, value any) error {
+	return json.NewEncoder(out).Encode(value)
+}
+
 func splitList(value string) []string {
 	var out []string
 	for _, item := range strings.Split(value, ",") {
@@ -2083,6 +2216,18 @@ func printTry(out io.Writer, r proposals.TryResult, limit int) {
 	printTried(out, r.Passed, limit)
 	fmt.Fprintf(out, "proposals the agent should have made: %d (records of no action a person rejected naming an action this covers)\n", r.Missed)
 	printTryFacts(out, r)
+	printTryWindows(out, r)
+}
+
+// printTryWindows says how a try's counts within rolling windows differ
+// from an execution's (docs/design-limits-per-key.md, section 8), when any
+// proposal was judged against one.
+func printTryWindows(out io.Writer, r proposals.TryResult) {
+	if r.Windowed == 0 {
+		return
+	}
+	fmt.Fprintf(out, "judged against a rolling window, an \"at most\" or an action's cap per key: %d. The counts start empty where the try's window starts, and count each proposal when it was made:\n", r.Windowed)
+	fmt.Fprintln(out, "  a replayed case counts when it was replayed, not at its as-of. With -agent, what other agents had carried out for a key is not counted.")
 }
 
 // printTryFacts says what of a try rests on facts a checker attested, for
@@ -2154,7 +2299,9 @@ func printTried(out io.Writer, list proposals.TryList, limit int) {
 	}
 }
 
-func printMandate(out io.Writer, m mandates.Mandate, spent int64) {
+// printMandate prints a mandate with what it has allowed: spent this
+// month, and within each of its "at most" windows now, in their order.
+func printMandate(out io.Writer, m mandates.Mandate, spent int64, within []int64) {
 	agent := "any agent"
 	if m.AgentId != nil {
 		agent = "agent " + m.AgentId.String()
@@ -2167,6 +2314,13 @@ func printMandate(out io.Writer, m mandates.Mandate, spent int64) {
 		m.Id, agent, strings.Join(m.Actions, ", "), m.MaxRisk, spent, m.BudgetCount, m.PolicyRef, state)
 	if m.Condition != "" {
 		fmt.Fprintf(out, "  when %s\n", m.Condition)
+	}
+	for i, a := range m.AtMost {
+		var now int64
+		if i < len(within) {
+			now = within[i]
+		}
+		fmt.Fprintf(out, "  at most %d within %s, %d now\n", a.Count, mandates.FormatWindow(a.Window()), now)
 	}
 }
 
@@ -2196,6 +2350,12 @@ func printAction(out io.Writer, e actions.Action) {
 			link = "  " + f.Link
 		}
 		fmt.Fprintf(out, "  shows %s as %q%s\n", f.Path, f.Label, link)
+	}
+	if e.KeyField != "" {
+		fmt.Fprintf(out, "  key field %s: whom or what a proposal is for\n", e.KeyField)
+	}
+	if e.PerKey != nil {
+		fmt.Fprintf(out, "  %s\n", perKeyText(e.KeyField, *e.PerKey))
 	}
 	if len(e.FactsSchema) > 0 {
 		checker := "no checker: every proposal waits for a person"
@@ -2389,6 +2549,22 @@ func keepUnless[T any](given map[string]bool, flag string, value *T, existing T)
 func printWaitReason(out io.Writer, code, risk string) {
 	r := proposals.ReasonFor(code, risk)
 	fmt.Fprintf(out, "  waits: %s. %s (%s)\n", proposals.FamilyLabel(r.Family), r.Person, r.Code)
+}
+
+// printKeyUse says, for a waiting proposal whose action has a cap per key,
+// which key it is for and how many of the action were carried out for it
+// within the cap's window, with when the window next has room. Nothing for
+// a proposal without a cap or a key.
+func printKeyUse(out io.Writer, use *proposals.KeyUse) {
+	if use == nil {
+		return
+	}
+	window := mandates.FormatWindow(use.Cap.Window())
+	line := fmt.Sprintf("  for %s %s: %d carried out within %s, of at most %d without a person", use.Field, use.Key, use.CarriedOut, window, use.Cap.Count)
+	if use.RoomAt != nil {
+		line += "; the window has room again " + use.RoomAt.UTC().Format("2006-01-02 15:04 MST")
+	}
+	fmt.Fprintln(out, line+". A person may approve it all the same.")
 }
 
 func printEvent(out io.Writer, e events.Stored) {

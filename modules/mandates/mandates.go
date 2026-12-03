@@ -67,6 +67,9 @@ type Mandate struct {
 	CreatedAt   time.Time
 	// Condition is the CEL condition the mandate was granted with, or empty.
 	Condition string
+	// AtMost bounds its executions within windows other than the month, in
+	// the order granted; none for most mandates.
+	AtMost []AtMost
 	// plan is the condition compiled, as stored with the mandate.
 	plan Plan
 }
@@ -91,6 +94,9 @@ type Input struct {
 	// Condition optionally narrows the mandate by the content of a proposal,
 	// such as payload.amount <= 500. See CompileCondition for what it may say.
 	Condition string
+	// AtMost optionally bounds its executions within rolling windows, up to
+	// three: 20 in an hour, or a total over the mandate's life.
+	AtMost []AtMost
 	// Replaces optionally names a mandate in force that the grant replaces:
 	// it is revoked in the grant's transaction.
 	Replaces *uuid.UUID
@@ -128,10 +134,27 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 	if input.Condition != "" {
 		condition = &input.Condition
 	}
+	atMost := input.AtMost
+	if atMost == nil {
+		atMost = []AtMost{}
+	}
+	atMostJson, err := json.Marshal(atMost)
+	if err != nil {
+		return Mandate{}, err
+	}
 	id := uuid.New()
 	var result Mandate
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
+		// The mandate it replaces is locked before anything is written to
+		// the log: an execution under it holds its row and then takes the
+		// log, and a grant that took them the other way round could
+		// deadlock with it.
+		if input.Replaces != nil {
+			if _, err := q.LockMandate(ctx, *input.Replaces); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		if err := s.checkDraftIn(ctx, q, draft, plan); err != nil {
 			return err
 		}
@@ -145,7 +168,7 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 			// Days of 24 hours: a daylight saving change never makes 366
 			// days an hour longer than the database's check allows.
 			Lasts:     pgtype.Interval{Microseconds: (time.Duration(input.Days) * 24 * time.Hour).Microseconds(), Valid: true},
-			Condition: condition, ConditionPlan: planJson,
+			Condition: condition, ConditionPlan: planJson, AtMost: atMostJson,
 		}); err != nil {
 			return err
 		}
@@ -158,6 +181,9 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 			"agentId": input.AgentId, "actions": input.Actions, "maxRisk": input.MaxRisk, "budgetCount": input.BudgetCount,
 			"policyRef": input.PolicyRef, "department": input.Department, "validUntil": result.ValidUntil.UTC().Format(time.RFC3339),
 			"condition": input.Condition,
+		}
+		if len(atMost) > 0 {
+			granted["atMost"] = atMost
 		}
 		if input.Replaces != nil {
 			granted["replaces"] = *input.Replaces
@@ -180,7 +206,7 @@ func (input Input) validate() (Input, Draft, Plan, []byte, error) {
 	input.PolicyRef = strings.TrimSpace(input.PolicyRef)
 	input.Department = strings.TrimSpace(input.Department)
 	input.Condition = strings.TrimSpace(input.Condition)
-	draft := Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition}
+	draft := Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition, AtMost: input.AtMost}
 	if utf8.RuneCountInString(input.Department) > 100 {
 		return input, draft, Plan{}, nil, fault.New(fault.InvalidArgument, "the department can be at most 100 characters")
 	}
@@ -232,6 +258,8 @@ type Draft struct {
 	MaxRisk     string
 	BudgetCount int64
 	Condition   string
+	// AtMost bounds what it allows within rolling windows, as a grant's.
+	AtMost []AtMost
 }
 
 func (d Draft) checkTerms() error {
@@ -244,6 +272,9 @@ func (d Draft) checkTerms() error {
 		return fault.New(fault.InvalidArgument, "the risk limit is low or medium; high is never delegated")
 	case d.BudgetCount < 1 || d.BudgetCount > maxBudgetCount:
 		return fault.New(fault.InvalidArgument, "the budget is 1 to 1,000,000,000 executions a month")
+	}
+	if err := checkAtMost(d.AtMost); err != nil {
+		return fault.New(fault.InvalidArgument, err.Error())
 	}
 	return nil
 }
@@ -633,8 +664,15 @@ type Resolution struct {
 	Mandate *Mandate
 	// Spent is how many executions the chosen mandate has allowed this period.
 	Spent int64
+	// Within is how many it has allowed within the window of each of its
+	// AtMost, in their order.
+	Within []int64
 	// Reason is empty when a mandate allows it, else one of the Skip reasons.
 	Reason string
+	// GrantedSince says, when none allows it, that a mandate covering the
+	// action was granted after the caller's transaction began: the answer
+	// may be another in a transaction that begins now.
+	GrantedSince bool
 }
 
 // Reasons a resolution says no.
@@ -642,6 +680,10 @@ const (
 	SkipNoMandate   = "no_mandate"
 	SkipRiskAbove   = "risk_above_mandate"
 	SkipBudgetSpent = "budget_spent"
+	// SkipLimitReached: the mandates that would allow it have room in the
+	// month's budget, and each has allowed its number within the window of
+	// one of its "at most".
+	SkipLimitReached = "limit_reached"
 	// SkipConditionUnmet: mandates cover the action at the risk, but the
 	// condition of each is false or cannot be evaluated for the payload.
 	SkipConditionUnmet = "condition_not_met"
@@ -667,6 +709,31 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, act
 // the payload and the facts, and under facts only a mandate whose condition
 // reads a claim outside the claim fields is passed over.
 func (s *Service) ResolveFor(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, subject Subject) (Resolution, error) {
+	resolution, err := s.resolveOnce(ctx, tx, agentId, subject)
+	if err != nil || resolution.Mandate != nil {
+		return resolution, err
+	}
+	// No mandate allows it, as first read. A grant that replaces a mandate
+	// can leave an execution under way with that answer in two ways.
+	//
+	// The read waited for the grant, which held the old mandate's row: it
+	// then no longer finds the one revoked, and cannot see the replacement,
+	// which committed after its statement began. A second read, a statement
+	// of its own, sees it.
+	if resolution, err = s.resolveOnce(ctx, tx, agentId, subject); err != nil || resolution.Mandate != nil {
+		return resolution, err
+	}
+	// Or the grant began after this transaction did. Its mandate is then
+	// not in force here at all: the database's now() is the transaction's
+	// start, and a mandate holds from its grant's. The caller is told, and
+	// runs the execution again in a transaction that begins after it.
+	resolution.GrantedSince, err = repo.New(tx).GrantedSince(ctx, repo.GrantedSinceParams{AgentId: agentId, Action: subject.Action})
+	return resolution, err
+}
+
+// resolveOnce reads and locks the mandates in force once, and resolves the
+// subject among them.
+func (s *Service) resolveOnce(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, subject Subject) (Resolution, error) {
 	action, risk := subject.Action, subject.Risk
 	// Only the mandates that cover the action are read, and so locked: an
 	// execution of another action, by this agent or another, never waits.
@@ -704,17 +771,46 @@ func (s *Service) ResolveFor(ctx context.Context, tx pgx.Tx, agentId uuid.UUID, 
 	case len(allowing) == 0:
 		return Resolution{Reason: SkipConditionUnmet}, nil
 	}
+	// The first, in that order, with room in its month's budget and within
+	// each of its windows. Counted after the rows' locks, as the budget is.
+	reason := SkipBudgetSpent
 	for _, m := range allowing {
 		spent, err := repo.New(tx).SpentCount(ctx, m.Id)
 		if err != nil {
 			return Resolution{}, err
 		}
-		if spent < m.BudgetCount {
-			m := m
-			return Resolution{Mandate: &m, Spent: spent}, nil
+		if spent >= m.BudgetCount {
+			continue
 		}
+		within, room, err := spentWithin(ctx, repo.New(tx), m)
+		if err != nil {
+			return Resolution{}, err
+		}
+		if !room {
+			// Room in the month, none in a window: the more exact reason.
+			reason = SkipLimitReached
+			continue
+		}
+		m := m
+		return Resolution{Mandate: &m, Spent: spent, Within: within}, nil
 	}
-	return Resolution{Reason: SkipBudgetSpent}, nil
+	return Resolution{Reason: reason}, nil
+}
+
+// spentWithin counts a mandate's executions within the window of each of
+// its "at most", and says whether every one has room for one more.
+func spentWithin(ctx context.Context, q *repo.Queries, m Mandate) ([]int64, bool, error) {
+	within := make([]int64, 0, len(m.AtMost))
+	room := true
+	for _, a := range m.AtMost {
+		spent, err := q.SpentWithin(ctx, repo.SpentWithinParams{MandateId: m.Id, WindowSeconds: a.WindowSeconds})
+		if err != nil {
+			return nil, false, err
+		}
+		within = append(within, spent)
+		room = room && spent < a.Count
+	}
+	return within, room, nil
 }
 
 // Live lists the mandates that hold now for the agent, by the database's
@@ -838,6 +934,27 @@ func (s *Service) Spent(ctx context.Context, mandateId uuid.UUID) (int64, error)
 	return spent, err
 }
 
+// WithinFor is, for each of the mandates that has an "at most", how many
+// executions it has allowed within each of their windows now, in the
+// mandate's order: what SpentFor is for the month.
+func (s *Service) WithinFor(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]int64, error) {
+	within := map[uuid.UUID][]int64{}
+	if len(ids) == 0 {
+		return within, nil
+	}
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := repo.New(tx).SpentWithinFor(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			within[row.Id] = append(within[row.Id], row.Spent)
+		}
+		return nil
+	})
+	return within, fault.FromDb(err)
+}
+
 func toMandate(row repo.MandateMandate) Mandate {
 	m := Mandate{
 		Id: row.Id, AgentId: row.AgentId, Actions: slices.Clone(row.Actions), MaxRisk: row.MaxRisk, BudgetCount: row.BudgetCount,
@@ -846,6 +963,13 @@ func toMandate(row repo.MandateMandate) Mandate {
 	}
 	if row.Department != nil {
 		m.Department = *row.Department
+	}
+	// The database holds the shape. One that does not read is said, and
+	// the mandate is left with a bound nothing passes: it must not allow
+	// more for being unreadable.
+	if err := json.Unmarshal(row.AtMost, &m.AtMost); err != nil {
+		slog.Error("a mandate's at most does not read", "mandate", row.Id, "error", err)
+		m.AtMost = []AtMost{{Count: 0, WindowSeconds: int64(MaxWindow / time.Second)}}
 	}
 	if row.Condition != nil {
 		m.Condition = *row.Condition

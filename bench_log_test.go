@@ -105,3 +105,100 @@ func benchDecisions(b *testing.B, w *testfix.World, tenants, workers int) {
 	}
 	b.ReportMetric(float64(b.N)/elapsed.Seconds(), "decisions/s")
 }
+
+// An execution of an action with a cap per key takes the tenant's log lock
+// before it counts, a few statements earlier than one without, which takes
+// it to write its event (docs/design-limits-per-key.md). This measures what
+// that costs: executions a second under one mandate, of an action without a
+// cap and of one with, over a hundred keys.
+//
+//	go test -run '^$' -bench BenchmarkExecutions -benchtime 5s .
+//
+// The figures in docs/design-limits-per-key.md come from this.
+func BenchmarkExecutions(b *testing.B) {
+	w, err := testfix.Start(context.Background(), false)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(w.Close)
+	if err := w.Kernel.Register(proposals.Action{
+		Key: "bench.noop", Description: "does nothing", Risk: mandates.RiskLow, MayExecute: true,
+		Apply: func(context.Context, pgx.Tx, proposals.Proposal) error { return nil },
+	}); err != nil {
+		b.Fatal(err)
+	}
+	for _, c := range []struct {
+		capped  bool
+		workers int
+	}{{false, 1}, {true, 1}, {false, 8}, {true, 8}} {
+		b.Run(fmt.Sprintf("cap=%v/workers=%d", c.capped, c.workers), func(b *testing.B) {
+			benchExecutions(b, w, c.capped, c.workers)
+		})
+	}
+}
+
+func benchExecutions(b *testing.B, w *testfix.World, capped bool, workers int) {
+	t := w.NewTenant(b, "Bench")
+	input := actions.Input{
+		Key: "bench.noop", Risk: mandates.RiskLow, MayExecute: true, Connector: actions.ConnectorBuiltin,
+		Schema: json.RawMessage(`{"type":"object","required":["customer"],"properties":{"customer":{"type":"integer"}}}`),
+	}
+	if capped {
+		input.KeyField, input.PerKey = "customer", &mandates.AtMost{Count: 1_000_000, WindowSeconds: 3600}
+	}
+	if _, err := w.Kernel.Actions.Define(t.Owner, input); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := w.Kernel.Mandates.Grant(t.Owner, mandates.Input{
+		Actions: []string{"bench.noop"}, MaxRisk: mandates.RiskLow, BudgetCount: 1_000_000_000, PolicyRef: "P", Days: 1,
+	}); err != nil {
+		b.Fatal(err)
+	}
+	var crew []context.Context
+	for range workers {
+		agent, err := w.Kernel.Agents.Create(t.Owner, "bench-"+uuid.NewString()[:8], "", agents.ModeLive)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := w.Kernel.Agents.SetLimits(t.Owner, agent.Id, 10_000, 100_000); err != nil {
+			b.Fatal(err)
+		}
+		crew = append(crew, actor.AsAgent(context.Background(), t.Id, agent.Id))
+	}
+	var next atomic.Int64
+	var failed error
+	var failedOnce sync.Once
+	var wg sync.WaitGroup
+	b.ResetTimer()
+	start := time.Now()
+	for _, agent := range crew {
+		wg.Go(func() {
+			for n := next.Add(1); n <= int64(b.N); n = next.Add(1) {
+				p, _, err := w.Kernel.Proposals.Propose(agent, proposals.Input{
+					Rationale: "Bench.", IdempotencyKey: uuid.NewString(), Action: "bench.noop", Title: "noop",
+					Payload: json.RawMessage(fmt.Sprintf(`{"customer":%d}`, n%100)),
+				})
+				if err == nil {
+					err = w.Kernel.ExecuteProposal(context.Background(), t.Id, p.Id)
+				}
+				if err == nil {
+					var done proposals.Proposal
+					if done, err = w.Kernel.Proposals.Get(t.Owner, p.Id); err == nil && done.Status != proposals.StatusExecuted {
+						err = fmt.Errorf("proposal %s was not executed: %s", p.Id, done.Status)
+					}
+				}
+				if err != nil {
+					failedOnce.Do(func() { failed = err })
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	elapsed := time.Since(start)
+	b.StopTimer()
+	if failed != nil {
+		b.Fatal(failed)
+	}
+	b.ReportMetric(float64(b.N)/elapsed.Seconds(), "executions/s")
+}

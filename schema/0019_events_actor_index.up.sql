@@ -1,0 +1,11 @@
+-- Evidence's filter by who: the events of one person or agent, newest
+-- first, a page at a time. Without it a person's events in a large log are
+-- found only by reading the log back from the newest. It is the one index
+-- the lists add to the log, and every write to the log pays for it. The
+-- other filters need none: by subject, events_subject_idx; by type, read in
+-- order of seq; by time, a range of seq (events.Page).
+--
+-- Built without blocking writes to the log, so it is the only statement in
+-- its file (docs/schema.md). A database that ran 0018 as it first was has
+-- the index already.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS events_actor_idx ON mandate.events (tenant_id, actor_id, seq) WHERE actor_id IS NOT NULL;

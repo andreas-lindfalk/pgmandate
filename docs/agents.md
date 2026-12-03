@@ -28,6 +28,9 @@ A waiting proposal says why it waits as a code in `skipped`, for code that branc
 | `no_mandate` | None of the agent's mandates covers the action |
 | `risk_above_mandate` | A mandate covers the action, but not at this risk; a high-risk proposal always waits |
 | `budget_spent` | The mandate's budget for the period is used up |
+| `limit_reached` | Every mandate that would allow it has allowed as many as it may within one of its rolling windows (`atMost`); it clears as the window moves |
+| `key_limit_reached` | As many of the action as it allows without a person were already carried out for this proposal's key, such as its customer, within the action's window, whoever allowed them. Not the agent's to fix: do not propose the same thing again for the same key |
+| `key_missing` | The action caps what is carried out per key, and this proposal has no key: it was made before the action named its key field |
 | `condition_not_met` | The mandates cover it, but the payload fails their conditions; `get_proposal` names what stood in the way in `unmet` |
 | `flagged` | Its text matches a known attempt to steer a model |
 | `action_not_executable` | The action may never be carried out under a mandate, or nothing is set up to carry it out |
@@ -48,6 +51,19 @@ A waiting proposal says why it waits as a code in `skipped`, for code that branc
 
 Codes may be added in a later version: treat one you do not know as "waits for a person".
 
+**Limits.** Beside a mandate's budget for the month, two limits leave a proposal for a person ([design-limits-per-key.md](design-limits-per-key.md)), and `list_actions` says both. An action's `keyField` names the payload field that says whom or what a proposal is for, such as `customer_id`; when the action caps how many are carried out for one key without a person, `perKeyCount` and `perKeyWindowSeconds` say how many within how long, and its `autonomy` says the cap in words. A mandate's `atMost` lists its bounds within rolling windows, such as `20 in 1h`, beside its budget. What an agent does about each reason:
+
+- **`key_limit_reached` is not the agent's to fix.** Enough was carried out for that key within the window, by this agent, another, or a person's approval, and a person decides this one. The agent does not propose the same thing again for the same key, under a new idempotency key or in another payload. It is told the reason and never when the window has room: that would say when something was last carried out for the key, by anyone.
+- **`limit_reached` clears as the mandate's window moves.** The proposal that waits stays with the person; a later proposal is allowed again once the window has room. A mandate every agent shares counts their executions too, and the outcome says so.
+- **`key_missing` only meets proposals made before the action named its key field.** A proposal made after carries its key, since the action's schema requires the field.
+
+**Waiting.** `propose` answers within about two seconds, with the decision when a mandate made one in that time. `get_proposal` with `wait_seconds` (`waitSeconds` over HTTP, at most 50) waits for what comes next, so an agent reads once where it would read in a loop:
+
+- **A call that starts before it is known why the proposal waits ends when that is known:** an execution was tried and recorded its reason, or, for a proposal no mandate could allow, the check of its facts ended. This is the wait after a `propose` that answered while `facts` said `checking`. It ends at a decision too, and when the wait is up.
+- **A call that starts after that waits for a decision** and its delivery, or until the wait is up.
+- **A dry run is never decided,** so a call for one waits only for its answer, `would_allow` or the reason a person would have decided it, and answers at once when it has it.
+- A proposal past its deadline answers at once: nobody can decide it any more.
+
 **Facts.** An action may name a checker: a read-only service beside the system that holds the data, which pgmandate asks for the facts behind every proposal before a mandate decides ([design-facts.md](design-facts.md)). A proposal of such an action says in `facts` whether its facts are `checking`, `attested` or `failed`; a refusal by the checker reads as `failed`. A mandate's condition may read the facts (`facts.amount_paid <= 50`), and `unmet` names such a term when it does not hold, never the value the system holds. The agent never reads the facts, the checker's reasons, or which claim disagreed. A dry run that replays a past case gives the case's cutoff as `as_of` (RFC 3339 over MCP, a timestamp over HTTP), so the facts are the ones of that time; a live proposal with `as_of` is refused, and so is a time after now. `as_of` is part of what the key names: the same key with another time, or without one, is a conflict.
 
 The same contract is served as JSON over HTTP, for an agent or a script that does not speak MCP. It is defined in [proto/mandate/agent/v1/agent.proto](../proto/mandate/agent/v1/agent.proto). Payloads, results and refusals travel as JSON text (`payloadJson`), so every digit of a number is kept; over MCP they are objects. A payload object sent over HTTP as `payload`, as over MCP, is not read, and the answer says the field is `payloadJson`. Errors use the Connect codes, with `already_exists` for a key used for another request, `failed_precondition` for withdrawing what no longer waits, and `resource_exhausted` with the seconds to wait. Only an agent's token opens it: a person's session is refused.
@@ -62,7 +78,7 @@ curl -s http://127.0.0.1:8585/mandate.agent.v1.AgentService/Propose \
 For whoever runs the agent:
 
 - **Give each run a run id**, in the prompt or the task: 1 to 100 letters, digits and `. _ : -`. Keys are made from it, and a run that reuses one gets the earlier run's answers. An agent given none takes `suggestedRunId` from `list_actions`.
-- **Allow tool calls at least five seconds.** `propose` waits up to two seconds for a mandate's decision, and `get_proposal` can wait longer when asked; some clients give up sooner by default.
+- **Allow tool calls at least five seconds.** `propose` waits up to two seconds for a mandate's decision, and `get_proposal` waits as long as it is asked to, up to 50 seconds ([Waiting](#what-a-proposal-waits-for)); some clients give up sooner by default.
 - An agent's calls are limited to five a second per token, over MCP and HTTP together, with bursts of thirty, in each server instance; its proposals to 30 a minute and 300 an hour unless an owner sets other limits, which the database holds across instances. An agent sees its limits in `list_actions`, and whether it is in dry run and only proposes (`dryRun`, `onlyProposes`), and a refusal says when to try again.
 - **Withdrawing.** An agent can take back its own waiting proposal with `withdraw_proposal`, as when it proposes a corrected version; a person then never approves both.
 - **Notifications.** An owner can have a Slack or Discord channel told when a proposal waits for a person (in the UI under *People*, or `pgmandate notify set`). The message names the action, its risk, the agent and why it waits, and links to the inbox; nothing the agent wrote goes to the channel.

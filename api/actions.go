@@ -18,7 +18,7 @@ type actionHandler struct{ *Handler }
 var _ mandatev1connect.ActionServiceHandler = (*actionHandler)(nil)
 
 func toAction(e actions.Action) *mandatev1.Action {
-	return &mandatev1.Action{
+	out := &mandatev1.Action{
 		Id: e.Id.String(), Key: e.Key, Description: e.Description, Risk: e.Risk, MayExecute: e.MayExecute,
 		WaitSeconds: int64(e.WaitLimit / time.Second), DeliverSeconds: int64(e.DeliverWithin / time.Second),
 		SchemaJson: jsonText(e.Schema), Connector: e.ConnectorKind, ConnectorUrl: e.ConnectorUrl, Audience: e.ConnectorAudience,
@@ -27,7 +27,37 @@ func toAction(e actions.Action) *mandatev1.Action {
 		FactKeys: toFactKeys(e.FactKeys), FactPairs: toFactPairs(e.FactPairs),
 		FactsValidSeconds: int64(e.FactsValidFor / time.Second), CheckWithinSeconds: int64(e.CheckWithin / time.Second),
 		FactsOnly: e.FactsOnly, ClaimFields: e.ClaimFields, FactsFromRecord: e.FactsFromRecord,
+		KeyField: e.KeyField, KeyNotes: e.KeyNotes(),
 	}
+	if e.PerKey != nil {
+		out.PerKey = toAtMost(*e.PerKey)
+	}
+	return out
+}
+
+func toAtMost(a mandates.AtMost) *mandatev1.AtMost {
+	return &mandatev1.AtMost{Count: a.Count, WindowSeconds: a.WindowSeconds}
+}
+
+func toAtMosts(list []mandates.AtMost) []*mandatev1.AtMost {
+	out := make([]*mandatev1.AtMost, 0, len(list))
+	for _, a := range list {
+		out = append(out, toAtMost(a))
+	}
+	return out
+}
+
+// fromAtMosts reads a request's "at most" as they came: the service holds
+// them to their number and bounds, and refuses with its own message.
+func fromAtMosts(list []*mandatev1.AtMost) []mandates.AtMost {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]mandates.AtMost, 0, len(list))
+	for _, a := range list {
+		out = append(out, mandates.AtMost{Count: a.GetCount(), WindowSeconds: a.GetWindowSeconds()})
+	}
+	return out
 }
 
 func toFactKeys(keys []actions.FactKey) []*mandatev1.FactKey {
@@ -104,6 +134,10 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 		CheckUrl: req.GetCheckUrl(), FactKeys: req.GetFactKeys(),
 		FactsOnly: req.GetFactsOnly(), ClaimFields: req.GetClaimFields(), FactsFromRecord: req.GetFactsFromRecord(),
 		FactsValidFor: seconds(req.GetFactsValidSeconds()), CheckWithin: seconds(req.GetCheckWithinSeconds()),
+		KeyField: req.GetKeyField(),
+	}
+	if perKey := req.GetPerKey(); perKey != nil {
+		input.PerKey = &mandates.AtMost{Count: perKey.GetCount(), WindowSeconds: perKey.GetWindowSeconds()}
 	}
 	if req.GetFactsSchemaJson() != "" {
 		input.FactsSchema = json.RawMessage(req.GetFactsSchemaJson())
@@ -117,11 +151,24 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 	if req.GetSchemaJson() != "" {
 		input.Schema = json.RawMessage(req.GetSchemaJson())
 	}
+	// The action as it was, for what the change means beyond itself. Read
+	// before the definition and outside its transaction: a note informs,
+	// and two owners defining one action at once may each read the other's
+	// change as the one before.
+	before, err := h.kernel.Actions.Get(ctx, input.Key)
+	had := err == nil
+	if err != nil && fault.CodeOf(err) != fault.NotFound {
+		return nil, fault.ToConnect(err)
+	}
 	e, err := h.kernel.Actions.Define(ctx, input)
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.DefineActionResponse{Action: toAction(e)}, nil
+	resp := &mandatev1.DefineActionResponse{Action: toAction(e)}
+	if had {
+		resp.Notes = actions.KeyChangeNotes(before, e)
+	}
+	return resp, nil
 }
 
 // seconds converts a request's seconds to a duration that saturates

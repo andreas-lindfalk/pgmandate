@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/andreas-lindfalk/pgmandate"
@@ -12,7 +13,8 @@ import (
 )
 
 // printExplained says what an agent may do without a person, action by
-// action, and which mandates cover each.
+// action, with the mandates that cover it. An action's cap per key is in
+// its sentence.
 func printExplained(out io.Writer, e pgmandate.Explained) {
 	mode := "live"
 	if e.DryRun {
@@ -45,20 +47,33 @@ func coveringText(c pgmandate.CoveringMandate) string {
 	if m.Condition != "" {
 		parts = append(parts, "when "+m.Condition)
 	}
+	for _, a := range m.AtMost {
+		parts = append(parts, fmt.Sprintf("at most %d within %s", a.Count, mandates.FormatWindow(a.Window())))
+	}
 	return strings.Join(parts, ", ")
 }
 
+// perKeyText is an action's cap per key in a line: what it stops, and
+// that a person is not held to it.
+func perKeyText(field string, perKey mandates.AtMost) string {
+	return fmt.Sprintf("at most %d carried out per %s within %s; the next waits for a person", perKey.Count, field, mandates.FormatWindow(perKey.Window()))
+}
+
 type explainedActionJson struct {
-	Action      string                `json:"action"`
-	Risk        string                `json:"risk"`
-	Autonomous  bool                  `json:"autonomous"`
-	Conditional bool                  `json:"conditional"`
-	Family      string                `json:"family,omitempty"`
-	Why         string                `json:"why,omitempty"`
-	MaxRisk     string                `json:"maxRisk,omitempty"`
-	BudgetSpent bool                  `json:"budgetSpent"`
-	Text        string                `json:"text"`
-	Mandates    []coveringMandateJson `json:"mandates"`
+	Action      string `json:"action"`
+	Risk        string `json:"risk"`
+	Autonomous  bool   `json:"autonomous"`
+	Conditional bool   `json:"conditional"`
+	Family      string `json:"family,omitempty"`
+	Why         string `json:"why,omitempty"`
+	MaxRisk     string `json:"maxRisk,omitempty"`
+	BudgetSpent bool   `json:"budgetSpent"`
+	Text        string `json:"text"`
+	// KeyField and PerKey are the action's key field and its cap per key:
+	// empty and null for an action without them.
+	KeyField string                `json:"keyField"`
+	PerKey   *mandates.AtMost      `json:"perKey"`
+	Mandates []coveringMandateJson `json:"mandates"`
 }
 
 type coveringMandateJson struct {
@@ -69,21 +84,26 @@ type coveringMandateJson struct {
 	BudgetCount int64  `json:"budgetCount"`
 	Remaining   int64  `json:"remaining"`
 	EveryAgent  bool   `json:"everyAgent"`
+	// AtMost are the mandate's bounds within rolling windows, in its order.
+	AtMost []mandates.AtMost `json:"atMost"`
 }
 
 // explainedJson is an agent's explanation as one JSON object, the shape
-// ExplainAgents answers with.
+// ExplainAgents answers with, and with it each action's key field and cap
+// and each mandate's "at most".
 func explainedJson(e pgmandate.Explained) any {
 	list := make([]explainedActionJson, 0, len(e.Actions))
 	for _, x := range e.Actions {
 		a := explainedActionJson{
 			Action: x.Action, Risk: x.Risk, Autonomous: x.Autonomy.Autonomous, Conditional: x.Autonomy.Conditional,
 			Family: x.Autonomy.Family, Why: x.Autonomy.Why, MaxRisk: x.Autonomy.MaxRisk, BudgetSpent: x.BudgetSpent, Text: x.Text,
+			KeyField: x.KeyField, PerKey: x.PerKey,
 			Mandates: []coveringMandateJson{},
 		}
 		for _, c := range x.Mandates {
 			a.Mandates = append(a.Mandates, coveringMandateJson{Id: c.Mandate.Id.String(), PolicyRef: c.Mandate.PolicyRef, MaxRisk: c.Mandate.MaxRisk,
-				Condition: c.Mandate.Condition, BudgetCount: c.Mandate.BudgetCount, Remaining: c.Remaining, EveryAgent: c.Mandate.AgentId == nil})
+				Condition: c.Mandate.Condition, BudgetCount: c.Mandate.BudgetCount, Remaining: c.Remaining, EveryAgent: c.Mandate.AgentId == nil,
+				AtMost: slices.Concat([]mandates.AtMost{}, c.Mandate.AtMost)})
 		}
 		list = append(list, a)
 	}
@@ -113,6 +133,10 @@ func actionJson(e actions.Action) any {
 	if claims == nil {
 		claims = []string{}
 	}
+	keyNotes := e.KeyNotes()
+	if keyNotes == nil {
+		keyNotes = []string{}
+	}
 	return map[string]any{
 		"key": e.Key, "description": e.Description, "risk": e.Risk, "mayExecute": e.MayExecute,
 		"waitSeconds": int64(e.WaitLimit.Seconds()), "deliverWithinSeconds": int64(e.DeliverWithin.Seconds()),
@@ -121,6 +145,7 @@ func actionJson(e actions.Action) any {
 		"factsSchema": rawOrNull(e.FactsSchema), "checkUrl": e.CheckUrl, "checkAudience": e.CheckAudience, "factKeys": keys, "factPairs": pairs,
 		"factsValidSeconds": int64(e.FactsValidFor.Seconds()), "checkWithinSeconds": int64(e.CheckWithin.Seconds()),
 		"factsOnly": e.FactsOnly, "claimFields": claims, "factsFromRecord": e.FactsFromRecord,
+		"keyField": e.KeyField, "perKey": e.PerKey, "keyNotes": keyNotes,
 		"createdAt": e.CreatedAt, "updatedAt": e.UpdatedAt, "removedAt": e.RemovedAt,
 	}
 }

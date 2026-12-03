@@ -38,6 +38,12 @@ const (
 	// (docs/design-facts.md).
 	SkipFactsNotFromRecord   = proposals.SkipFactsNotFromRecord
 	SkipConditionReadsClaims = proposals.SkipConditionReadsClaims
+	// SkipLimitReached, SkipKeyLimitReached and SkipKeyMissing are the
+	// limits' (docs/design-limits-per-key.md): a mandate's "at most" within
+	// a window, and an action's cap per key.
+	SkipLimitReached    = mandates.SkipLimitReached
+	SkipKeyLimitReached = proposals.SkipKeyLimitReached
+	SkipKeyMissing      = proposals.SkipKeyMissing
 	// SkipActionRemoved is not written to the chain; it is the reason the
 	// API gives for a pending proposal whose action is no longer registered.
 	SkipActionRemoved = proposals.SkipActionRemoved
@@ -58,6 +64,12 @@ func (k *Kernel) ExecuteProposal(ctx context.Context, tenantId, proposalId uuid.
 	// Execute checks under its own locks that the proposal is there and
 	// pending, and records a revoked agent as agent_revoked.
 	done, skipped, err := k.Proposals.Execute(ctx, proposalId, k.basisFor)
+	// A mandate granted while the execution ran, as when an owner replaces
+	// one, is in force only for a transaction that begins after it: the
+	// execution is run again, at once. It wrote nothing the first time.
+	for attempt := 1; errors.Is(err, errGrantedSince) && attempt < executionAttempts; attempt++ {
+		done, skipped, err = k.Proposals.Execute(ctx, proposalId, k.basisFor)
+	}
 	switch {
 	case err == nil && skipped != "":
 		slog.InfoContext(ctx, "execution skipped", "tenant", tenantId, "proposal", proposalId, "reason", skipped)
@@ -98,6 +110,15 @@ func (k *Kernel) ExecuteProposal(ctx context.Context, tenantId, proposalId uuid.
 	}
 }
 
+// errGrantedSince is basisFor's answer when no mandate in force allows a
+// proposal and one that covers its action was granted after the execution's
+// transaction began. executionAttempts is how many times an execution is
+// run before that is left to the job's own retry: mandates granted faster
+// than executions run are no tenant's.
+var errGrantedSince = errors.New("a mandate that covers the action was granted after this execution began")
+
+const executionAttempts = 4
+
 // basisFor asks the mandates, inside the execution transaction, whether one
 // allows the proposal now, over its payload and the facts the gate judged.
 func (k *Kernel) basisFor(ctx context.Context, tx pgx.Tx, proposal Proposal, subject mandates.Subject) (ExecutionBasis, string, error) {
@@ -105,13 +126,18 @@ func (k *Kernel) basisFor(ctx context.Context, tx pgx.Tx, proposal Proposal, sub
 	if err != nil {
 		return ExecutionBasis{}, "", err
 	}
+	if resolution.Reason != "" && resolution.GrantedSince {
+		return ExecutionBasis{}, "", errGrantedSince
+	}
 	if resolution.Reason != "" {
 		return ExecutionBasis{}, resolution.Reason, nil
 	}
 	m := resolution.Mandate
+	budgets := []proposals.Budget{{Kind: proposals.BudgetCount, Limit: m.BudgetCount, Spent: resolution.Spent}}
+	for i, a := range m.AtMost {
+		budgets = append(budgets, proposals.Budget{Kind: proposals.BudgetWindow, Limit: a.Count, Spent: resolution.Within[i], WindowSeconds: a.WindowSeconds})
+	}
 	return ExecutionBasis{
-		MandateId: m.Id, PolicyRef: m.PolicyRef, MaxRisk: m.MaxRisk,
-		Budgets:   []proposals.Budget{{Kind: proposals.BudgetCount, Limit: m.BudgetCount, Spent: resolution.Spent}},
-		Condition: m.Condition,
+		MandateId: m.Id, PolicyRef: m.PolicyRef, MaxRisk: m.MaxRisk, Budgets: budgets, Condition: m.Condition,
 	}, "", nil
 }

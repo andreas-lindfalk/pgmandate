@@ -82,7 +82,7 @@ The example uses pgmandate as an outsider would: the `pgmandate` command, the pe
 
 pgmandate sees one agent with one token. How sub-agents talk to each other and which model each runs on are the agent's own business, not pgmandate's.
 
-**The run is scripted.** The Researcher's and the Skeptic's lines are written down in the scenario, the Tester's numbers are code, and no model is called: no key is needed, and every run is the same. The `Model` interface in [agent/agent.go](agent/agent.go) is where a real model goes.
+**The run is scripted.** The Researcher's and the Skeptic's lines are written down in the scenario, the Tester's numbers are code, and no model is called: no key is needed, and every run is the same. The `Model` interface in [agent/agent.go](agent/agent.go) is where a model's words would go, around orders the script decides: which security, how much and when are the scenario's, whatever a model says. An agent that makes real decisions would need more than that interface.
 
 **The day stops if it goes another way.** Each idea says what the day expects of it, and the run fails when pgmandate does otherwise, so the page never shows a day that did not happen.
 

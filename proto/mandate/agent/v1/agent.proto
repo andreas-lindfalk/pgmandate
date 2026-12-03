@@ -45,7 +45,11 @@ service AgentService {
   // The same idempotency key again returns the first record.
   rpc RecordNoAction(RecordNoActionRequest) returns (RecordNoActionResponse);
   // GetProposal reads one of the agent's own proposals, waiting up to
-  // wait_seconds (at most 50) for it to be decided and delivered.
+  // wait_seconds (at most 50). A call that starts while it is not yet
+  // known why the proposal waits (its facts are still being checked, or
+  // its mandates have not answered) ends when that is known; a call that
+  // starts after waits for the decision and its delivery. A dry run's read
+  // waits for its answer, and returns at once when it has it.
   rpc GetProposal(GetProposalRequest) returns (GetProposalResponse);
   // ListProposals lists the agent's own proposals, newest first.
   rpc ListProposals(ListProposalsRequest) returns (ListProposalsResponse);
@@ -95,6 +99,14 @@ message Action {
   string autonomy = 6;
   // The agent's mandates that cover it.
   repeated Mandate mandates = 7;
+  // The payload field that says whom or what a proposal is for, as a
+  // dotted path; empty for none. And, when the action caps what is carried
+  // out for one key without a person: how many, within how many seconds.
+  // Past it a proposal for the same key waits for a person, whoever
+  // allowed the earlier ones.
+  string key_field = 8;
+  int32 per_key_count = 9;
+  int32 per_key_window_seconds = 10;
 }
 
 message Mandate {
@@ -110,6 +122,9 @@ message Mandate {
   string condition = 7;
   // It covers every agent of the tenant, so others spend its budget too.
   bool shared_with_other_agents = 8;
+  // Its bounds within rolling windows, beside the month: at most so many
+  // executions within so many seconds, in words, such as "20 in 1h".
+  repeated string at_most = 9;
 }
 
 message ProposeRequest {
@@ -222,8 +237,9 @@ message RecordNoActionResponse {
 
 message GetProposalRequest {
   string proposal_id = 1;
-  // Wait up to this many seconds, at most 50, for a decision and its
-  // delivery; 0 answers at once.
+  // Wait up to this many seconds, at most 50: for the reason the proposal
+  // waits, when that is not known yet, and otherwise for a decision and
+  // its delivery; 0 answers at once.
   int32 wait_seconds = 2;
 }
 
@@ -289,7 +305,8 @@ message Proposal {
   // flagged, action_not_executable, action_not_connected, action_changed,
   // payload_invalid, agent_revoked, action_failed, execution_failed,
   // action_removed, facts_missing, facts_stale, facts_key_removed,
-  // facts_mismatch, facts_not_from_record or condition_reads_claims, or
+  // facts_mismatch, facts_not_from_record, condition_reads_claims,
+  // limit_reached, key_limit_reached or key_missing, or
   // refused_ followed by the database's error code, as
   // in refused_permission_denied. Codes may be added: handle one you do not
   // know as "waits for a person".
@@ -346,12 +363,15 @@ message ExecutionBasis {
 }
 
 message Budget {
-  // count, today the only kind.
+  // count: executions per UTC calendar month. window: executions within a
+  // rolling window of window_seconds.
   string kind = 1;
   int32 limit = 2;
   // On an execution's basis: how many executions the mandate had allowed
-  // this month before this one, so the last one allowed reads limit - 1.
+  // this month, or within the window, before this one, so the last one
+  // allowed reads limit - 1.
   optional int32 spent = 3;
+  int32 window_seconds = 4;
 }
 
 message Delivery {

@@ -19,6 +19,18 @@ import { agentLabels } from "@/lib/names";
 import { RiskBadge } from "@/components/ui/badges";
 import { useSession } from "@/lib/session";
 import { conditionFields, exampleFor } from "@/lib/conditions";
+import {
+  type AtMostRow,
+  atMostClause,
+  atMostFromParam,
+  atMostOf,
+  atMostParam,
+  atMostUseText,
+  maxAtMost,
+  wholeCount,
+  windowSecondsOf,
+  windowUnits,
+} from "@/lib/limits";
 
 /** Whether a mandate pattern covers an action key: the server's rule. */
 function covers(pattern: string, key: string) {
@@ -157,6 +169,8 @@ type GrantStart = {
   budget?: string;
   condition?: string;
   department?: string;
+  // Its "at most" within rolling windows, as a link writes them: "20/3600".
+  atMost?: string;
   // A change: the mandate the grant replaces, and its policy reference.
   policy?: string;
   replaces?: string;
@@ -175,6 +189,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const [days, setDays] = React.useState("90");
   const [department, setDepartment] = React.useState("");
   const [condition, setCondition] = React.useState("");
+  // "At most" within a rolling window, beside the month's budget: none
+  // until asked for, up to three (docs/design-limits-per-key.md, 4).
+  const [atMost, setAtMost] = React.useState<AtMostRow[]>([]);
   // The grant is taken in three steps, so each shows only what it asks.
   const [step, setStep] = React.useState(1);
   // A condition is asked for on purpose; one already written stays shown.
@@ -219,6 +236,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     setBudget(from?.budget ?? "100");
     setCondition(from?.condition ?? "");
     setDepartment(from?.department ?? "");
+    // A change keeps the "at most" of the mandate it replaces: without
+    // them the replacement would allow more than it did.
+    setAtMost(atMostFromParam(from?.atMost ?? ""));
   }
 
   // Every field as an opening starts it, from a link's terms or none. A try
@@ -257,7 +277,12 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
 
   // "I am accountable" is for the terms as they were when it was ticked;
   // any change to them asks for it again.
-  const terms = [agentId, picked.join(","), pattern, maxRisk, budget, policy, days, condition.trim()].join("|");
+  // Each "at most" as it is sent; null for a row that is not complete.
+  const atMostValues = atMost.map(atMostOf);
+  const atMostValid = atMostValues.every((a) => a !== null);
+  const atMostSent = atMostValues.flatMap((a) => (a ? [a] : []));
+  const atMostTerms = atMostValues.map((a) => (a ? `${a.count}/${a.windowSeconds}` : "?")).join(",");
+  const terms = [agentId, picked.join(","), pattern, maxRisk, budget, policy, days, condition.trim(), atMostTerms].join("|");
   const accountable = accountableFor === terms;
 
   const patterns = picked.concat(pattern.split(",").map((e) => e.trim()).filter(Boolean));
@@ -283,9 +308,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const budgetValid = Number.isInteger(Number(budget)) && Number(budget) > 0;
   // Days are a whole number, 1 to 366, as the server holds them.
   const daysValid = days.trim() !== "" && Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 366;
-  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && accountable && stalePicked.length === 0;
+  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && atMostValid && accountable && stalePicked.length === 0;
   // A try needs only the terms that decide something.
-  const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid;
+  const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid && atMostValid;
   const showCondition = conditionOpen || !!condition;
   // Moving to a step puts the focus on its first control, so a keyboard
   // stays in the dialog's flow: the button that moved on may be gone
@@ -309,11 +334,22 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     setStep(n);
     setFocusAsk({ step: n, on: "first" });
   };
+  // An "at most" that is added takes the focus in its first field. One that
+  // is removed gives it to the button that adds one, which is always there:
+  // the row's own Remove is gone with it.
+  const addAtMostButton = React.useRef<HTMLButtonElement>(null);
+  const [atMostFocus, setAtMostFocus] = React.useState<{ row: number } | null>(null);
+  React.useEffect(() => {
+    if (!atMostFocus) return;
+    if (atMostFocus.row < 0) addAtMostButton.current?.focus();
+    else document.getElementById(`at-most-count-${atMostFocus.row}`)?.focus();
+  }, [atMostFocus]);
+  const setAtMostRow = (i: number, change: Partial<AtMostRow>) => setAtMost(atMost.map((row, j) => (j === i ? { ...row, ...change } : row)));
   // The mandate this grant replaces, when it is a change.
   const replacing = tryOnly || replaceDropped ? undefined : start?.replaces;
   const stepNames = ["What it covers", "Its limits", tryOnly ? "Try it" : "Check and grant"];
   const stepDone = (n: number): boolean =>
-    n === 1 ? loaded && !!agentId && patterns.length > 0 : n === 2 ? stepDone(1) && budgetValid && (tryOnly || daysValid) : false;
+    n === 1 ? loaded && !!agentId && patterns.length > 0 : n === 2 ? stepDone(1) && budgetValid && atMostValid && (tryOnly || daysValid) : false;
   // What holds the step's button back, said beside it.
   const stepHint = (n: number) =>
     n === 1
@@ -321,7 +357,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
       : n === 2
         ? !budgetValid
           ? "The budget is a whole number, 1 or more."
-          : "Valid for is a whole number of days, 1 to 366."
+          : !atMostValid
+            ? "Finish or remove the “at most” that is not complete."
+            : "Valid for is a whole number of days, 1 to 366."
         : stalePicked.length
           ? "Remove what can no longer be granted."
           : !policy.trim()
@@ -329,7 +367,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
             : !accountable
               ? "Tick that you are accountable for this delegation."
               : "";
-  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), since, until].join("|");
+  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), atMostTerms, since, until].join("|");
 
   // The request and its terms are taken when Try is clicked, and travel with
   // the mutation: a term changed while it runs never relabels its answer.
@@ -355,6 +393,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
         maxRisk,
         budgetCount: BigInt(Number(budget) || 0),
         condition,
+        atMost: atMostSent,
         // Days are UTC days, as the budget's months are and as the command
         // line reads them: from the start of since, up to the start of until.
         since: since ? timestampFromDate(new Date(`${since}T00:00:00Z`)) : undefined,
@@ -376,6 +415,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
         days: Number(days),
         department,
         condition,
+        atMost: atMostSent,
         anyway,
         replaces: replacing ?? "",
       }),
@@ -670,6 +710,93 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
               <p className="mt-1 text-[12.5px] text-muted">Without one, the mandate allows any payload, such as any amount.</p>
             </div>
           )}
+          {/* Optional, and closed until asked for, so the common grant is no longer. */}
+          {atMost.length > 0 ? (
+            <fieldset className="flex flex-col gap-3">
+              <legend className="text-[13px] font-medium">At most, within a rolling window</legend>
+              <p className="text-[12.5px] text-muted">
+                Beside the month&rsquo;s budget. Each counts what this mandate itself allowed within the window up to now; past it, proposals wait for a
+                person until the window has room.
+              </p>
+              {atMost.map((row, i) => {
+                const countBad = wholeCount(row.count) === null;
+                const windowBad = windowSecondsOf(row.amount, row.unit) === null;
+                const problem = countBad || windowBad ? `at-most-problem-${i}` : undefined;
+                return (
+                  <div key={i} className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                    <Field label={`At most ${i + 1}: executions`} htmlFor={`at-most-count-${i}`} className="col-span-2 sm:col-span-1">
+                      <Input
+                        id={`at-most-count-${i}`}
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={row.count}
+                        onChange={(e) => setAtMostRow(i, { count: e.target.value })}
+                        aria-invalid={countBad}
+                        aria-describedby={problem}
+                      />
+                    </Field>
+                    <Field label={`At most ${i + 1}: within`} htmlFor={`at-most-window-${i}`}>
+                      <Input
+                        id={`at-most-window-${i}`}
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={row.amount}
+                        onChange={(e) => setAtMostRow(i, { amount: e.target.value })}
+                        aria-invalid={windowBad}
+                        aria-describedby={problem}
+                      />
+                    </Field>
+                    <Field label={`At most ${i + 1}: unit`} htmlFor={`at-most-unit-${i}`}>
+                      <Select id={`at-most-unit-${i}`} value={row.unit} onValueChange={(unit) => setAtMostRow(i, { unit: unit as AtMostRow["unit"] })} options={windowUnits} />
+                    </Field>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="col-span-2 justify-self-start sm:col-span-1"
+                      aria-label={`Remove at most ${i + 1}`}
+                      onClick={() => {
+                        setAtMost(atMost.filter((_, j) => j !== i));
+                        setAtMostFocus({ row: -1 });
+                      }}
+                    >
+                      Remove
+                    </Button>
+                    {problem ? (
+                      <p id={problem} className="col-span-2 text-[12px] text-danger-ink sm:col-span-4">
+                        {countBad ? "A whole number of executions, 1 or more." : "A window is in whole minutes, from 1 minute to 366 days."}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </fieldset>
+          ) : null}
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              ref={addAtMostButton}
+              disabled={atMost.length >= maxAtMost}
+              aria-describedby="at-most-hint"
+              onClick={() => {
+                setAtMost([...atMost, { count: "20", amount: "1", unit: "hours" }]);
+                setAtMostFocus({ row: atMost.length });
+              }}
+            >
+              <Plus /> Add an &ldquo;at most&rdquo; within a window
+            </Button>
+            <p id="at-most-hint" className="mt-1 text-[12.5px] text-muted">
+              {atMost.length >= maxAtMost
+                ? "A mandate has up to three."
+                : atMost.length > 0
+                  ? "Up to three."
+                  : "Optional: at most so many within a rolling window, such as 20 in 1 hour, beside the month’s budget."}
+            </p>
+          </div>
           </div>
           <div hidden={step !== 3} ref={stepRefs[2]} className="flex flex-col gap-4">
           {tryOnly ? null : (
@@ -744,7 +871,8 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
               <p>
                 <span className="font-medium">{agentName}</span> will have{" "}
                 {effective.length ? effective.map((a) => a.key).join(", ") : "nothing that is defined today"} carried out{" "}
-                <span className="font-medium">without anyone looking</span>, up to {maxRisk} risk and {executions(Number(budget) || 0)} a month, for {countOf(Number(days) || 0, "day", "days")}
+                <span className="font-medium">without anyone looking</span>, up to {maxRisk} risk{atMostSent.length ? "," : " and"} {executions(Number(budget) || 0)} a month
+                {atMostClause(atMostSent)}, for {countOf(Number(days) || 0, "day", "days")}
                 {policy.trim() ? `, under ${policy.trim()}` : ""}
                 {condition.trim() ? (
                   <>
@@ -759,7 +887,8 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
               </p>
               {replacing ? (
                 <p className="mt-1">
-                  It replaces {start?.policy}, which is revoked when this is granted. Its budget starts from zero this month, and its days count from today.
+                  It replaces {start?.policy}, which is revoked when this is granted. Its budget starts from zero this month,{" "}
+                  {atMostSent.length ? "each “at most” counts from empty, " : ""}and its days count from today.
                 </p>
               ) : null}
               {patterns.includes("*") ? <p className="mt-1">The pattern * also covers every action defined later.</p> : null}
@@ -843,6 +972,11 @@ function tryReasonText(reason: string, text: string) {
 /** Where the inbox's words for a waiting proposal read wrongly for one in the past. */
 const tryReasonLabel: Record<string, string> = {
   budget_spent: "The budget for the month it was made in was already spent",
+  // A try has one mandate, the draft, and counts as section 8 of
+  // docs/design-limits-per-key.md says.
+  limit_reached: "An “at most” of the draft was already used up within its window",
+  key_limit_reached: "Enough of its action was already counted for its key within the cap’s window",
+  key_missing: "Its action has a cap per key, and it names no key",
   action_not_connected: "The action is not connected to any system now",
   action_not_executable: "The action, as it is now, is never carried out without a person, or has been removed",
 };
@@ -965,6 +1099,22 @@ function FactsCounts({ result }: { result: TryMandateResponse }) {
   );
 }
 
+/**
+ * What the figures of a try rest on where a rolling window judged a
+ * proposal: an "at most" of the draft, or its action's cap per key
+ * (docs/design-limits-per-key.md, 8).
+ */
+function WindowedNote({ result, everyAgent }: { result: TryMandateResponse; everyAgent: boolean }) {
+  if (result.windowed <= 0n) return null;
+  return (
+    <p>
+      <span className="font-medium">{String(result.windowed)}</span> {result.windowed === 1n ? "was" : "were"} judged against a rolling window. A window
+      counts each proposal when it was made, so a replay counts when it was replayed, and the counts start empty where the try starts
+      {everyAgent ? "." : "; with one agent named, what other agents had carried out for a key is not counted."}
+    </p>
+  );
+}
+
 /** What a draft would have done to the record (docs/design-trying.md). */
 function TryResults({ result, everyAgent, windowed }: { result: TryMandateResponse; everyAgent: boolean; windowed: boolean }) {
   if (result.judged === 0n) {
@@ -1022,6 +1172,7 @@ function TryResults({ result, everyAgent, windowed }: { result: TryMandateRespon
       </div>
       <Missed count={result.missed} />
       <FactsCounts result={result} />
+      <WindowedNote result={result} everyAgent={everyAgent} />
       <p className="text-[12px] text-muted">
         A condition reads the payload as the agent wrote it, so these figures rest on the agent&apos;s claims, except that where an action has a
         checker, a claim paired with a fact is judged against the facts checked when the proposal was made. Each
@@ -1043,6 +1194,8 @@ function changeLink(mandate: Mandate) {
     budget: String(mandate.budgetCount),
     condition: mandate.condition,
     department: mandate.department,
+    // Its "at most" too: a replacement without them would allow more.
+    at_most: atMostParam(mandate.atMost),
     policy: mandate.policyRef,
     replaces: mandate.id,
   })}`;
@@ -1100,6 +1253,9 @@ function MandateRow({
   const ended = !!mandate.revokedAt || expired || agentRevoked;
   const daysLeft = until ? Math.max(0, Math.ceil((until.getTime() - now.getTime()) / 86_400_000)) : 0;
   const spentOut = !ended && budget > 0 && spent >= budget;
+  // An "at most" whose window is full now: what the mandate covers waits,
+  // as with a spent budget, until the window has room.
+  const windowFull = !ended && mandate.atMost.some((a, i) => mandate.spentWithin[i] !== undefined && mandate.spentWithin[i] >= a.count);
   return (
     <li id={`mandate-${mandate.id}`} className={cn("scroll-mt-4 border-t border-border px-5 py-4 first:border-t-0", linked && "bg-selected")} aria-current={linked || undefined}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -1115,6 +1271,8 @@ function MandateRow({
               <Badge tone="neutral">agent revoked</Badge>
             ) : spentOut ? (
               <Badge tone="danger">budget spent</Badge>
+            ) : windowFull ? (
+              <Badge tone="warning">at most reached</Badge>
             ) : (
               <Badge tone="success">in force</Badge>
             )}
@@ -1125,6 +1283,7 @@ function MandateRow({
             <span className="font-medium">{agentName}</span> {ended ? "could have" : "may have"}{" "}
             <span className="font-mono text-[12.5px]">{actionsText(mandate.actions)}</span> carried out without a person, up to{" "}
             <span className="font-medium">{riskLabel[mandate.maxRisk]?.toLowerCase()} risk</span>
+            {atMostClause(mandate.atMost)}
             {mandate.condition ? (
               <>
                 , only when <code className="font-mono text-[12.5px]">{mandate.condition}</code>
@@ -1188,7 +1347,26 @@ function MandateRow({
             {!ended ? <span className="text-muted"> · {countOf(daysLeft, "day", "days")} left</span> : null}
           </dd>
         </div>
+        {/* How much of each "at most" is used within its window now, beside the budget's use. */}
+        {!ended && mandate.atMost.length > 0 ? (
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-[12px] text-muted">At most, within the window up to now</dt>
+            <dd className="mt-1">
+              <ul className="flex flex-col gap-0.5 font-mono text-[12px] tabular-nums text-muted">
+                {mandate.atMost.map((a, i) => (
+                  <li key={i}>{atMostUseText(a, mandate.spentWithin[i])}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
       </dl>
+      {windowFull && !spentOut ? (
+        <p className="mt-2 text-[13px] text-muted">
+          An &ldquo;at most&rdquo; is used up, so what it covers waits for a person until its window has room again. Room comes back as the window moves
+          on, not at the start of a month.
+        </p>
+      ) : null}
       {spentOut ? (
         <p className="mt-2 text-[13px]">
           <span className="text-muted">
@@ -1234,6 +1412,7 @@ export function MandatesPage() {
           budget: params.get("budget") ?? undefined,
           condition: params.get("condition") ?? undefined,
           department: params.get("department") ?? undefined,
+          atMost: params.get("at_most") ?? undefined,
           policy: params.get("policy") ?? undefined,
           replaces: params.get("replaces") ?? undefined,
         }

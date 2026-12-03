@@ -237,8 +237,9 @@ func (d *Desk) ProposeWatchlist(ctx context.Context, symbol, title, rationale, r
 	return answer.Proposal, err
 }
 
-// Read reads a proposal again, waiting up to wait for a decision and its
-// delivery.
+// Read reads a proposal again, waiting at pgmandate up to wait, in whole
+// seconds, for what comes next: why it waits for a person, while that is
+// not known yet, and after that a decision and its delivery.
 func (d *Desk) Read(ctx context.Context, proposalId string, wait time.Duration) (Proposal, error) {
 	var answer struct {
 		Proposal Proposal `json:"proposal"`
@@ -256,24 +257,31 @@ func (d *Desk) Withdraw(ctx context.Context, proposalId, reason string) (Proposa
 	return answer.Proposal, err
 }
 
-// Await reads a proposal until done says so, or the time is up.
+// longestWait is the longest pgmandate lets one read wait.
+const longestWait = 50 * time.Second
+
+// Await reads a proposal until done says so, or the time is up. It does
+// not read again and again: when the first read is not enough, the next
+// waits at pgmandate, which answers when it has said why the proposal
+// waits, or when the proposal is decided and delivered. Only a wait that
+// ran out is followed by another.
 func (d *Desk) Await(ctx context.Context, proposalId string, done func(Proposal) bool, within time.Duration) (Proposal, error) {
 	deadline := time.Now().Add(within)
+	wait := time.Duration(0)
 	for {
-		p, err := d.Read(ctx, proposalId, 0)
+		p, err := d.Read(ctx, proposalId, wait)
 		if err != nil {
 			return Proposal{}, err
 		}
 		if done(p) {
 			return p, nil
 		}
-		if time.Now().After(deadline) {
+		left := time.Until(deadline)
+		if left <= 0 {
 			return p, fmt.Errorf("agent: proposal %s (%s) did not settle in %s: status %s, skipped %q, facts %q", p.ProposalId, p.Title, within, p.Status, p.Skipped, p.Facts)
 		}
-		select {
-		case <-ctx.Done():
-			return Proposal{}, ctx.Err()
-		default:
-		}
+		// Whole seconds, as pgmandate counts them: the time left, and never
+		// longer than it waits.
+		wait = min(max(left.Truncate(time.Second), time.Second), longestWait)
 	}
 }

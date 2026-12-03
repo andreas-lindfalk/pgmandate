@@ -302,6 +302,7 @@ func (k *Kernel) merge(defined actions.Action, code Action, hasCode bool) (Actio
 	case actions.ConnectorNone:
 		action.NotConnected = true
 	}
+	action.KeyField, action.PerKey = defined.KeyField, defined.PerKey
 	if len(defined.FactsSchema) > 0 {
 		action.Facts = &proposals.FactsSpec{
 			Schema: defined.FactsSchema, CheckUrl: defined.CheckUrl, Audience: defined.CheckAudience, KeyIds: defined.KeyIds(),
@@ -440,6 +441,11 @@ func (k *Kernel) LiveMandates(ctx context.Context) ([]Mandate, error) {
 // SpentCount, DeliveryOf and DeliveriesOf implement agentapi.Host.
 func (k *Kernel) SpentCount(ctx context.Context, mandateIds []uuid.UUID) (map[uuid.UUID]int64, error) {
 	return k.Mandates.SpentFor(ctx, mandateIds)
+}
+
+// WithinCount implements agentapi.Host.
+func (k *Kernel) WithinCount(ctx context.Context, mandateIds []uuid.UUID) (map[uuid.UUID][]int64, error) {
+	return k.Mandates.WithinFor(ctx, mandateIds)
 }
 
 func (k *Kernel) DeliveryOf(ctx context.Context, proposalId uuid.UUID) (deliveries.Delivery, bool, error) {
@@ -945,7 +951,7 @@ func (k *Kernel) TryMandate(ctx context.Context, draft mandates.Draft, window Tr
 	// The draft is checked in the try's own snapshot: an agent revoked or a
 	// schema changed meanwhile is either seen by both or by neither.
 	return k.Proposals.Try(ctx, proposals.TryInput{
-		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount,
+		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, AtMost: draft.AtMost,
 		Since: window.Since, Until: window.Until,
 		Check: func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error) {
 			return k.Mandates.CheckDraftIn(ctx, tx, draft)

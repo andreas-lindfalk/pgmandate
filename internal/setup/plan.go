@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -143,8 +144,10 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 		}
 		switch lines := actionDiff(existing, want); {
 		case !defined:
-			plan.Changes = append(plan.Changes, Change{Kind: KindAction, Op: Add, Name: a.Key, Lines: []string{"defined; " + actionSummary(want)}, parts: one(stepAction, define)})
+			lines = append([]string{"defined; " + actionSummary(want)}, keyNotes(existing, want)...)
+			plan.Changes = append(plan.Changes, Change{Kind: KindAction, Op: Add, Name: a.Key, Lines: lines, parts: one(stepAction, define)})
 		case len(lines) > 0:
+			lines = append(lines, keyNotes(existing, want)...)
 			plan.Changes = append(plan.Changes, Change{Kind: KindAction, Op: Alter, Name: a.Key, Lines: lines, parts: one(stepAction, define)})
 		}
 	}
@@ -390,6 +393,9 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 			change.Lines = append(held.terms.diff(w.terms),
 				"A mandate is never edited: this one is revoked and a new one granted in its place; between the two, what it covers waits for a person",
 				"The new one's budget counts from zero this month")
+			if len(w.terms.AtMost) > 0 {
+				change.Lines = append(change.Lines, "The new one's \"at most\" counts from zero too")
+			}
 			change.Counts = []string{fmt.Sprintf("The old one has allowed %d of %d this month", held.spent, held.terms.Budget)}
 			change.parts = []part{{step: stepRevoke, do: func(ctx context.Context, r *run) ([]string, error) {
 				return nil, r.k.Mandates.Revoke(ctx, held.id)
@@ -503,7 +509,7 @@ func read(ctx context.Context, k *pgmandate.Kernel) (state, error) {
 	for _, m := range held {
 		h := heldMandate{id: m.Id, matchable: true, terms: terms{
 			Actions: sorted(m.Actions), MaxRisk: m.MaxRisk, Budget: m.BudgetCount, Condition: strings.TrimSpace(m.Condition),
-			Policy: m.PolicyRef, Department: m.Department, Until: DateOf(m.ValidUntil),
+			Policy: m.PolicyRef, Department: m.Department, Until: DateOf(m.ValidUntil), AtMost: inOrder(m.AtMost),
 		}}
 		if m.AgentId != nil {
 			a := byId[*m.AgentId]
@@ -540,6 +546,9 @@ type terms struct {
 	Policy     string
 	Department string
 	Until      Date
+	// AtMost are its "at most", the shortest window first: the order they
+	// are written in changes nothing about what they allow.
+	AtMost []mandates.AtMost
 }
 
 func termsOf(m Mandate) terms {
@@ -549,13 +558,54 @@ func termsOf(m Mandate) terms {
 	}
 	return terms{
 		Agent: m.Agent, Actions: sorted(m.Actions), MaxRisk: risk, Budget: m.Budget, Condition: strings.TrimSpace(m.Condition),
-		Policy: strings.TrimSpace(m.Policy), Department: strings.TrimSpace(m.Department), Until: m.Until,
+		Policy: strings.TrimSpace(m.Policy), Department: strings.TrimSpace(m.Department), Until: m.Until, AtMost: inOrder(m.atMost()),
 	}
+}
+
+// atMost are a file's "at most" as the services take them, in the order
+// they are written.
+func (m Mandate) atMost() []mandates.AtMost {
+	if len(m.AtMost) == 0 {
+		return nil
+	}
+	out := make([]mandates.AtMost, 0, len(m.AtMost))
+	for _, a := range m.AtMost {
+		out = append(out, atMost(a.Count, a.Window))
+	}
+	return out
+}
+
+// inOrder is a copy of a mandate's "at most" with the shortest window
+// first, and nil for none.
+func inOrder(list []mandates.AtMost) []mandates.AtMost {
+	if len(list) == 0 {
+		return nil
+	}
+	out := slices.Clone(list)
+	slices.SortFunc(out, func(a, b mandates.AtMost) int {
+		return cmp.Or(cmp.Compare(a.WindowSeconds, b.WindowSeconds), cmp.Compare(a.Count, b.Count))
+	})
+	return out
+}
+
+// atMostText says a mandate's "at most" in words: 20 in 1h and 100 in 1d.
+func atMostText(list []mandates.AtMost) string {
+	parts := make([]string, 0, len(list))
+	for _, a := range list {
+		parts = append(parts, within(a))
+	}
+	return strings.Join(parts, " and ")
+}
+
+// within says a count and its window: 20 in 1h.
+func within(a mandates.AtMost) string {
+	return fmt.Sprintf("%d in %s", a.Count, mandates.FormatWindow(a.Window()))
 }
 
 func (t terms) equal(o terms) bool {
 	return t.Agent == o.Agent && slices.Equal(t.Actions, o.Actions) && t.MaxRisk == o.MaxRisk && t.Budget == o.Budget &&
-		t.Condition == o.Condition && t.Policy == o.Policy && t.Department == o.Department && t.Until == o.Until
+		t.Condition == o.Condition && t.Policy == o.Policy && t.Department == o.Department && t.Until == o.Until &&
+		slices.Equal(t.AtMost, o.AtMost)
 }
 
 // sentence says what the mandate lets happen, as the mandates page does.
@@ -566,6 +616,9 @@ func (t terms) sentence() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s may have %s carried out without a person, up to %s risk, %d a month", who, strings.Join(t.Actions, ", "), t.MaxRisk, t.Budget)
+	if len(t.AtMost) > 0 {
+		fmt.Fprintf(&b, ", at most %s", atMostText(t.AtMost))
+	}
 	if t.Condition != "" {
 		fmt.Fprintf(&b, ", only when %s", t.Condition)
 	}
@@ -584,6 +637,9 @@ func (t terms) diff(o terms) []string {
 	}
 	if t.Budget != o.Budget {
 		lines = append(lines, fmt.Sprintf("budget %d → %d a month", t.Budget, o.Budget))
+	}
+	if !slices.Equal(t.AtMost, o.AtMost) {
+		lines = append(lines, fmt.Sprintf("at most %s → %s", orNone(atMostText(t.AtMost)), orNone(atMostText(o.AtMost))))
 	}
 	if t.Condition != o.Condition {
 		lines = append(lines, fmt.Sprintf("condition %s → %s", orNone(t.Condition), orNone(o.Condition)))
@@ -624,7 +680,7 @@ func (w wantedMandate) input(have state, inFile map[string]Agent, now time.Time)
 	}
 	in := mandates.Input{
 		Actions: w.file.Actions, MaxRisk: w.terms.MaxRisk, BudgetCount: w.terms.Budget, PolicyRef: w.terms.Policy, Days: days,
-		Department: w.terms.Department, Condition: w.terms.Condition,
+		Department: w.terms.Department, Condition: w.terms.Condition, AtMost: w.file.atMost(),
 	}
 	if w.file.Agent == "" {
 		return in, nil, ""
@@ -709,7 +765,62 @@ func actionSummary(a actions.Action) string {
 	if a.CheckUrl != "" {
 		parts = append(parts, "facts checked at "+hostOf(a.CheckUrl)+", which must be told its audience")
 	}
+	if a.KeyField != "" {
+		parts = append(parts, "a proposal is for its "+a.KeyField)
+	}
+	if a.PerKey != nil {
+		parts = append(parts, capText(a.KeyField, *a.PerKey))
+	}
 	return strings.Join(parts, "; ")
+}
+
+// capText says what an action's cap per key means.
+func capText(field string, perKey mandates.AtMost) string {
+	return fmt.Sprintf("at most %s is carried out for one %s without a person, whoever allowed the earlier ones: the next for it waits for a person", within(perKey), field)
+}
+
+// keyNotes are what defining an action would say of its key field that it
+// does not say of the action as it is: a key that can be written in more
+// than one way, or one that is only the agent's claim.
+func keyNotes(have, want actions.Action) []string {
+	var notes []string
+	said := have.KeyNotes()
+	for _, note := range want.KeyNotes() {
+		if !slices.Contains(said, note) {
+			notes = append(notes, "note: "+note)
+		}
+	}
+	return notes
+}
+
+// keyDiff says what differs in an action's key field and its cap per key,
+// and what the difference means (docs/design-limits-per-key.md).
+func keyDiff(have, want actions.Action) []string {
+	var lines []string
+	switch {
+	case have.KeyField == want.KeyField:
+	case have.KeyField == "":
+		lines = append(lines, fmt.Sprintf("key field %s: a proposal made from now on is for its %s; one made before has no key", want.KeyField, want.KeyField))
+	case want.KeyField == "":
+		lines = append(lines, fmt.Sprintf("key field %s removed: a proposal made from now on has no key", have.KeyField))
+	default:
+		lines = append(lines, fmt.Sprintf("key field %s → %s: a proposal made from now on is for its %s", have.KeyField, want.KeyField, want.KeyField))
+	}
+	switch {
+	case have.PerKey == nil && want.PerKey == nil:
+	case have.PerKey == nil:
+		lines = append(lines, "cap per key: "+capText(want.KeyField, *want.PerKey)+", and so does a proposal without a key")
+	case want.PerKey == nil:
+		lines = append(lines, fmt.Sprintf("cap per key removed: at most %s no longer holds, and a mandate may allow any number for one key within its own limits", within(*have.PerKey)))
+	case *have.PerKey != *want.PerKey:
+		lines = append(lines, fmt.Sprintf("cap per key: at most %s → %s", within(*have.PerKey), within(*want.PerKey)))
+	}
+	// A count is of one field's values: under another field, or none, what
+	// was carried out before is not what the cap counts.
+	if have.KeyField != "" && have.KeyField != want.KeyField && (have.PerKey != nil || want.PerKey != nil) {
+		lines = append(lines, fmt.Sprintf("What was carried out before is named by %s, so the counts per key start again", have.KeyField))
+	}
+	return lines
 }
 
 // actionDiff says what differs between an action as it is stored and as
@@ -751,6 +862,7 @@ func actionDiff(have, want actions.Action) []string {
 	if !slices.Equal(have.Fields, want.Fields) {
 		lines = append(lines, "the fields a reviewer is shown change")
 	}
+	lines = append(lines, keyDiff(have, want)...)
 	// What a checker attests, only where either side declares facts.
 	if len(have.FactsSchema) == 0 && len(want.FactsSchema) == 0 {
 		return lines

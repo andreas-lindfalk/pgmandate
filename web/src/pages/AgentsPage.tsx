@@ -411,9 +411,11 @@ function WithoutAPerson({ explained, isOwner }: { explained: ExplainedAgent; isO
         <ChevronRight className="size-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
         Without a person:{" "}
         {runs.length === 0
-          ? explained.actions.some((a) => a.autonomous && a.budgetSpent)
+          ? explained.actions.some((a) => a.autonomous && a.budgetSpent && !a.windowFull)
             ? "nothing runs: the budget is spent this month"
-            : "nothing runs"
+            : explained.actions.some((a) => a.autonomous && a.windowFull)
+              ? "nothing runs until a mandate’s window has room again"
+              : "nothing runs"
           : `${runs.length} of ${explained.actions.length} actions run`}
         {explained.dryRun ? " once it is live" : ""}
       </summary>

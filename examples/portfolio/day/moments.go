@@ -250,11 +250,11 @@ func (d *Day) trust(ctx context.Context, m portfolio.Moment) error {
 		if err != nil {
 			return err
 		}
-		d.record.Tries = append(d.record.Tries, TryRecord{Judged: int64(result.Judged), Allowed: int64(result.Allowed), Objected: int64(result.Objected)})
+		d.record.Tries = append(d.record.Tries, TryRecord{Judged: result.Judged, Allowed: result.Allowed, Objected: result.Objected})
 		text := fmt.Sprintf("Tried, with nothing granted: it would have allowed %d of the %d practice buys.", result.Allowed, result.Judged)
 		switch {
 		case result.Objected > 0:
-			text += fmt.Sprintf(" %s of them Maya had said no to.", capital(number(int64(result.Objected))))
+			text += fmt.Sprintf(" %s of them Maya had said no to.", capital(number(result.Objected)))
 		default:
 			text += " None of them is one Maya had said no to."
 		}

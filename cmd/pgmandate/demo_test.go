@@ -299,7 +299,7 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.Regexp(t, `^pgm:`, whole["audience"])
 	require.Contains(t, whole, "deliverWithinSeconds")
 	require.Contains(t, whole, "department")
-	require.ErrorContains(t, run(ctx, "mandates", []string{"-tenant", tenantId, "-json"}, &out), "-json is for actions and explain")
+	require.ErrorContains(t, run(ctx, "mandates", []string{"-tenant", tenantId, "-json"}, &out), "-json is for actions, explain, tenant create, agent create, agent token, sign-in-link and try")
 
 	// Defining it again changes only what is named: a new description keeps
 	// its risk, delegation, address and schema.

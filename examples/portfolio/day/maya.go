@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,8 +17,8 @@ import (
 
 // maya is Maya's two ways into pgmandate, used as she would use them: the
 // command line, for what an operator does (the tenant, the setup file,
-// the agent's token), and the people's API, for what she does in the UI
-// (decisions, verdicts, the try). The example holds no door she lacks.
+// the agent's token, the try), and the people's API, for what she does in
+// the UI (decisions and verdicts). The example holds no door she lacks.
 type maya struct {
 	binary string
 	env    []string
@@ -41,6 +40,25 @@ func (m *maya) cli(ctx context.Context, args ...string) (string, error) {
 		return out.String(), fmt.Errorf("pgmandate %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(out.String()))
 	}
 	return out.String(), nil
+}
+
+// ask runs a pgmandate command with -json and reads its answer: one object
+// on one line of standard output, as the command prints for a program. What
+// it printed is never repeated in an error, since an answer may hold a
+// token.
+func (m *maya) ask(ctx context.Context, into any, args ...string) error {
+	args = append(args, "-json")
+	command := exec.CommandContext(ctx, m.binary, args...) //nolint:gosec // the pgmandate command its operator configured, with arguments the day writes
+	command.Env = append(os.Environ(), m.env...)
+	var out, problems bytes.Buffer
+	command.Stdout, command.Stderr = &out, &problems
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("pgmandate %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(problems.String()))
+	}
+	if err := json.Unmarshal(out.Bytes(), into); err != nil {
+		return fmt.Errorf("pgmandate %s did not print one JSON object: %w", strings.Join(args, " "), err)
+	}
+	return nil
 }
 
 // api calls the people's API as Maya: a Connect call in JSON.
@@ -78,37 +96,33 @@ func (m *maya) api(ctx context.Context, path string, body, into any) error {
 	return json.Unmarshal(answer, into)
 }
 
-var (
-	tenantLine = regexp.MustCompile(`(?m)^tenant ([0-9a-f-]{36}) `)
-	tokenLine  = regexp.MustCompile(`(?m)^token (mnd_\S+)`)
-	linkLine   = regexp.MustCompile(`(?m)^(https?://\S+/sign-in#\S+)$`)
-)
-
 // createTenant makes Maya's organisation, with her as its owner.
 func (m *maya) createTenant(ctx context.Context, name, ownerName string) error {
-	out, err := m.cli(ctx, "tenant", "create", "-name", name, "-owner", m.email, "-owner-name", ownerName)
-	if err != nil {
+	var created struct {
+		TenantId string `json:"tenantId"`
+	}
+	if err := m.ask(ctx, &created, "tenant", "create", "-name", name, "-owner", m.email, "-owner-name", ownerName); err != nil {
 		return err
 	}
-	found := tenantLine.FindStringSubmatch(out)
-	if found == nil {
-		return fmt.Errorf("pgmandate tenant create printed no tenant: %s", out)
+	if created.TenantId == "" {
+		return errors.New("pgmandate tenant create named no tenant")
 	}
-	m.tenant = found[1]
+	m.tenant = created.TenantId
 	return nil
 }
 
 // signInLink asks for a single-use link that signs Maya in to a tenant.
 func (m *maya) signInLink(ctx context.Context, tenant string) (string, error) {
-	out, err := m.cli(ctx, "sign-in-link", "-tenant", tenant, "-email", m.email)
-	if err != nil {
+	var made struct {
+		Link string `json:"link"`
+	}
+	if err := m.ask(ctx, &made, "sign-in-link", "-tenant", tenant, "-email", m.email); err != nil {
 		return "", err
 	}
-	found := linkLine.FindStringSubmatch(out)
-	if found == nil {
-		return "", fmt.Errorf("pgmandate sign-in-link printed no link: %s", out)
+	if made.Link == "" {
+		return "", errors.New("pgmandate sign-in-link gave no link")
 	}
-	return found[1], nil
+	return made.Link, nil
 }
 
 // signIn opens Maya's session at the people's API with such a link.
@@ -133,15 +147,16 @@ func (m *maya) signIn(ctx context.Context) error {
 
 // agentToken issues the agent's token: all the agent will hold.
 func (m *maya) agentToken(ctx context.Context, agent string) (string, error) {
-	out, err := m.cli(ctx, "agent", "token", "-tenant", m.tenant, "-as", m.email, "-agent", agent, "-days", "2")
-	if err != nil {
+	var issued struct {
+		Token string `json:"token"`
+	}
+	if err := m.ask(ctx, &issued, "agent", "token", "-tenant", m.tenant, "-as", m.email, "-agent", agent, "-days", "2"); err != nil {
 		return "", err
 	}
-	found := tokenLine.FindStringSubmatch(out)
-	if found == nil {
-		return "", errors.New("pgmandate agent token printed no token")
+	if issued.Token == "" {
+		return "", errors.New("pgmandate agent token gave no token")
 	}
-	return found[1], nil
+	return issued.Token, nil
 }
 
 // audiences reads, per action, the audience its receiver is told and the
@@ -225,21 +240,20 @@ func (m *maya) agentId(ctx context.Context, name string) (string, error) {
 }
 
 // tried is what a draft of a mandate would have done with the practice
-// runs, against what Maya said of each.
+// runs, against what Maya said of each, as try -json prints it.
 type tried struct {
-	Judged   count `json:"judged"`
-	Allowed  count `json:"allowed"`
-	Left     count `json:"left"`
-	Objected count `json:"objectedCount"`
-	Passed   count `json:"passedCount"`
+	Judged   int64 `json:"judged"`
+	Allowed  int64 `json:"allowed"`
+	Left     int64 `json:"left"`
+	Objected int64 `json:"objectedCount"`
+	Passed   int64 `json:"passedCount"`
 }
 
-// try asks what a draft would have allowed.
+// try asks what a draft would have allowed, from the command line.
 func (m *maya) try(ctx context.Context, agentId, action, condition string, budget int64) (tried, error) {
 	var answer tried
-	err := m.api(ctx, "/mandate.v1.MandateService/TryMandate", map[string]any{
-		"agentId": agentId, "actions": []string{action}, "maxRisk": "medium", "budgetCount": budget, "condition": condition,
-	}, &answer)
+	err := m.ask(ctx, &answer, "try", "-tenant", m.tenant, "-as", m.email, "-agent", agentId, "-actions", action,
+		"-max-risk", "medium", "-budget", strconv.FormatInt(budget, 10), "-condition", condition)
 	return answer, err
 }
 

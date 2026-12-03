@@ -15,7 +15,9 @@ const (
 	// FamilyNoMandate: no mandate allows it: none covers it, at its risk, or
 	// for this payload.
 	FamilyNoMandate = "no_mandate"
-	// FamilyBudgetSpent: a mandate would allow it, and its budget is spent.
+	// FamilyBudgetSpent: a mandate would allow it, and a limit is reached:
+	// its month's budget, one of its windows, or the action's cap for the
+	// proposal's key. The family's code keeps its first name.
 	FamilyBudgetSpent = "budget_spent"
 	// FamilyFacts: the facts the action is decided on were not confirmed.
 	FamilyFacts = "facts"
@@ -34,7 +36,7 @@ func FamilyLabel(family string) string {
 	case FamilyNoMandate:
 		return "No mandate allows it"
 	case FamilyBudgetSpent:
-		return "Budget spent"
+		return "Limit reached"
 	case FamilyFacts:
 		return "Facts not confirmed"
 	case FamilyAttention:
@@ -71,6 +73,13 @@ var reasons = map[string]Reason{
 
 	mandates.SkipBudgetSpent: {Family: FamilyBudgetSpent, Person: "The mandate's budget for this month is spent.",
 		Agent: "your mandate's budget for this month is spent; it starts again on the first of the month (UTC)"},
+
+	mandates.SkipLimitReached: {Family: FamilyBudgetSpent, Person: "The mandate has allowed as many as it may within its window.",
+		Agent: "your mandate has allowed as many as it may within a window of time, so a person must decide this one"},
+	SkipKeyLimitReached: {Family: FamilyBudgetSpent, Person: "As many as the action allows without a person were already carried out for this key within the window.",
+		Agent: "as many as this action allows without a person were already carried out for this proposal's key, the one its key field names, so a person must decide this one. Do not propose it again"},
+	SkipKeyMissing: {Family: FamilyPersonDecides, Person: "The action limits how many are carried out per key, and this proposal has no key.",
+		Agent: "this action counts what is carried out per key, and this proposal has no key it can count by, so a person must decide it"},
 
 	SkipFactsMissing: {Family: FamilyFacts, Person: "The facts could not be confirmed with the system that holds them.",
 		Agent: "the facts this action is checked against could not be had from the system that holds them, so a person must look at it"},

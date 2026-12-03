@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/actions.proto.
  */
 export const file_mandate_v1_actions: GenFile = /*@__PURE__*/
-  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEi4gUKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDEiEKBmZpZWxkcxgRIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSEgoKcHJvcG9zYWJsZRgSIAEoCBIZChFmYWN0c19zY2hlbWFfanNvbhgTIAEoCRIRCgljaGVja191cmwYFCABKAkSFgoOY2hlY2tfYXVkaWVuY2UYFSABKAkSJgoJZmFjdF9rZXlzGBYgAygLMhMubWFuZGF0ZS52MS5GYWN0S2V5EigKCmZhY3RfcGFpcnMYFyADKAsyFC5tYW5kYXRlLnYxLkZhY3RQYWlyEhsKE2ZhY3RzX3ZhbGlkX3NlY29uZHMYGCABKAMSHAoUY2hlY2tfd2l0aGluX3NlY29uZHMYGSABKAMSEgoKZmFjdHNfb25seRgaIAEoCBIUCgxjbGFpbV9maWVsZHMYGyADKAkSGQoRZmFjdHNfZnJvbV9yZWNvcmQYHCABKAgiJgoHRmFjdEtleRILCgNraWQYASABKAkSDgoGcHVibGljGAIgASgJIicKCEZhY3RQYWlyEg0KBWNsYWltGAEgASgJEgwKBGZhY3QYAiABKAkiMgoFRmllbGQSDAoEcGF0aBgBIAEoCRINCgVsYWJlbBgCIAEoCRIMCgRsaW5rGAMgASgJIi0KEkxpc3RBY3Rpb25zUmVxdWVzdBIXCg9pbmNsdWRlX3JlbW92ZWQYASABKAgiOgoTTGlzdEFjdGlvbnNSZXNwb25zZRIjCgdhY3Rpb25zGAEgAygLMhIubWFuZGF0ZS52MS5BY3Rpb24i6gMKE0RlZmluZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEgwKBHJpc2sYAyABKAkSFAoMd2FpdF9zZWNvbmRzGAQgASgDEhMKC21heV9leGVjdXRlGAUgASgIEhMKC3NjaGVtYV9qc29uGAYgASgJEhEKCWNvbm5lY3RvchgHIAEoCRIVCg1jb25uZWN0b3JfdXJsGAggASgJEhIKCmRlcGFydG1lbnQYCiABKAkSFwoPZGVsaXZlcl9zZWNvbmRzGAsgASgDEiEKBmZpZWxkcxgMIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSGQoRZmFjdHNfc2NoZW1hX2pzb24YDSABKAkSEQoJY2hlY2tfdXJsGA4gASgJEhEKCWZhY3Rfa2V5cxgPIAMoCRIoCgpmYWN0X3BhaXJzGBAgAygLMhQubWFuZGF0ZS52MS5GYWN0UGFpchIbChNmYWN0c192YWxpZF9zZWNvbmRzGBEgASgDEhwKFGNoZWNrX3dpdGhpbl9zZWNvbmRzGBIgASgDEhIKCmZhY3RzX29ubHkYEyABKAgSFAoMY2xhaW1fZmllbGRzGBQgAygJEhkKEWZhY3RzX2Zyb21fcmVjb3JkGBUgASgIIjoKFERlZmluZUFjdGlvblJlc3BvbnNlEiIKBmFjdGlvbhgBIAEoCzISLm1hbmRhdGUudjEuQWN0aW9uIiIKE1JlbW92ZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJIhYKFFJlbW92ZUFjdGlvblJlc3BvbnNlMoUCCg1BY3Rpb25TZXJ2aWNlEk4KC0xpc3RBY3Rpb25zEh4ubWFuZGF0ZS52MS5MaXN0QWN0aW9uc1JlcXVlc3QaHy5tYW5kYXRlLnYxLkxpc3RBY3Rpb25zUmVzcG9uc2USUQoMRGVmaW5lQWN0aW9uEh8ubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXF1ZXN0GiAubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXNwb25zZRJRCgxSZW1vdmVBY3Rpb24SHy5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlcXVlc3QaIC5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChhtYW5kYXRlL3YxL2FjdGlvbnMucHJvdG8SCm1hbmRhdGUudjEirQYKBkFjdGlvbhIKCgJpZBgBIAEoCRILCgNrZXkYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEcmlzaxgEIAEoCRIUCgx3YWl0X3NlY29uZHMYBSABKAMSEwoLbWF5X2V4ZWN1dGUYBiABKAgSEwoLc2NoZW1hX2pzb24YByABKAkSEQoJY29ubmVjdG9yGAggASgJEhUKDWNvbm5lY3Rvcl91cmwYCSABKAkSEAoIYXVkaWVuY2UYCiABKAkSEgoKZGVwYXJ0bWVudBgLIAEoCRIuCgpjcmVhdGVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZW1vdmVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxidWlsdGluX29ubHkYDyABKAgSFwoPZGVsaXZlcl9zZWNvbmRzGBAgASgDEiEKBmZpZWxkcxgRIAMoCzIRLm1hbmRhdGUudjEuRmllbGQSEgoKcHJvcG9zYWJsZRgSIAEoCBIZChFmYWN0c19zY2hlbWFfanNvbhgTIAEoCRIRCgljaGVja191cmwYFCABKAkSFgoOY2hlY2tfYXVkaWVuY2UYFSABKAkSJgoJZmFjdF9rZXlzGBYgAygLMhMubWFuZGF0ZS52MS5GYWN0S2V5EigKCmZhY3RfcGFpcnMYFyADKAsyFC5tYW5kYXRlLnYxLkZhY3RQYWlyEhsKE2ZhY3RzX3ZhbGlkX3NlY29uZHMYGCABKAMSHAoUY2hlY2tfd2l0aGluX3NlY29uZHMYGSABKAMSEgoKZmFjdHNfb25seRgaIAEoCBIUCgxjbGFpbV9maWVsZHMYGyADKAkSGQoRZmFjdHNfZnJvbV9yZWNvcmQYHCABKAgSEQoJa2V5X2ZpZWxkGB0gASgJEiMKB3Blcl9rZXkYHiABKAsyEi5tYW5kYXRlLnYxLkF0TW9zdBIRCglrZXlfbm90ZXMYHyADKAkiLwoGQXRNb3N0Eg0KBWNvdW50GAEgASgDEhYKDndpbmRvd19zZWNvbmRzGAIgASgDIiYKB0ZhY3RLZXkSCwoDa2lkGAEgASgJEg4KBnB1YmxpYxgCIAEoCSInCghGYWN0UGFpchINCgVjbGFpbRgBIAEoCRIMCgRmYWN0GAIgASgJIjIKBUZpZWxkEgwKBHBhdGgYASABKAkSDQoFbGFiZWwYAiABKAkSDAoEbGluaxgDIAEoCSItChJMaXN0QWN0aW9uc1JlcXVlc3QSFwoPaW5jbHVkZV9yZW1vdmVkGAEgASgIIjoKE0xpc3RBY3Rpb25zUmVzcG9uc2USIwoHYWN0aW9ucxgBIAMoCzISLm1hbmRhdGUudjEuQWN0aW9uIqIEChNEZWZpbmVBY3Rpb25SZXF1ZXN0EgsKA2tleRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIMCgRyaXNrGAMgASgJEhQKDHdhaXRfc2Vjb25kcxgEIAEoAxITCgttYXlfZXhlY3V0ZRgFIAEoCBITCgtzY2hlbWFfanNvbhgGIAEoCRIRCgljb25uZWN0b3IYByABKAkSFQoNY29ubmVjdG9yX3VybBgIIAEoCRISCgpkZXBhcnRtZW50GAogASgJEhcKD2RlbGl2ZXJfc2Vjb25kcxgLIAEoAxIhCgZmaWVsZHMYDCADKAsyES5tYW5kYXRlLnYxLkZpZWxkEhkKEWZhY3RzX3NjaGVtYV9qc29uGA0gASgJEhEKCWNoZWNrX3VybBgOIAEoCRIRCglmYWN0X2tleXMYDyADKAkSKAoKZmFjdF9wYWlycxgQIAMoCzIULm1hbmRhdGUudjEuRmFjdFBhaXISGwoTZmFjdHNfdmFsaWRfc2Vjb25kcxgRIAEoAxIcChRjaGVja193aXRoaW5fc2Vjb25kcxgSIAEoAxISCgpmYWN0c19vbmx5GBMgASgIEhQKDGNsYWltX2ZpZWxkcxgUIAMoCRIZChFmYWN0c19mcm9tX3JlY29yZBgVIAEoCBIRCglrZXlfZmllbGQYFiABKAkSIwoHcGVyX2tleRgXIAEoCzISLm1hbmRhdGUudjEuQXRNb3N0IkkKFERlZmluZUFjdGlvblJlc3BvbnNlEiIKBmFjdGlvbhgBIAEoCzISLm1hbmRhdGUudjEuQWN0aW9uEg0KBW5vdGVzGAIgAygJIiIKE1JlbW92ZUFjdGlvblJlcXVlc3QSCwoDa2V5GAEgASgJIhYKFFJlbW92ZUFjdGlvblJlc3BvbnNlMoUCCg1BY3Rpb25TZXJ2aWNlEk4KC0xpc3RBY3Rpb25zEh4ubWFuZGF0ZS52MS5MaXN0QWN0aW9uc1JlcXVlc3QaHy5tYW5kYXRlLnYxLkxpc3RBY3Rpb25zUmVzcG9uc2USUQoMRGVmaW5lQWN0aW9uEh8ubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXF1ZXN0GiAubWFuZGF0ZS52MS5EZWZpbmVBY3Rpb25SZXNwb25zZRJRCgxSZW1vdmVBY3Rpb24SHy5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlcXVlc3QaIC5tYW5kYXRlLnYxLlJlbW92ZUFjdGlvblJlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message mandate.v1.Action
@@ -195,6 +195,33 @@ export type Action = Message<"mandate.v1.Action"> & {
    * @generated from field: bool facts_from_record = 28;
    */
   factsFromRecord: boolean;
+
+  /**
+   * The payload field that says whom or what a proposal is for, as a
+   * dotted path, such as customer_id; empty for none
+   * (docs/design-limits-per-key.md).
+   *
+   * @generated from field: string key_field = 29;
+   */
+  keyField: string;
+
+  /**
+   * The cap per key: how many of the action may be carried out for one key
+   * within a window before the next waits for a person. It binds every
+   * mandate, and counts what people approved too. Unset for none.
+   *
+   * @generated from field: mandate.v1.AtMost per_key = 30;
+   */
+  perKey?: AtMost | undefined;
+
+  /**
+   * What an owner should know about the key field as it is defined, none
+   * of it a refusal: a text key with no pattern, or one that is neither
+   * paired with a fact nor what the receiver acts on.
+   *
+   * @generated from field: repeated string key_notes = 31;
+   */
+  keyNotes: string[];
 };
 
 /**
@@ -203,6 +230,35 @@ export type Action = Message<"mandate.v1.Action"> & {
  */
 export const ActionSchema: GenMessage<Action> = /*@__PURE__*/
   messageDesc(file_mandate_v1_actions, 0);
+
+/**
+ * A count within a rolling window: an action's cap per key, or a
+ * mandate's bound over another time than the month.
+ *
+ * @generated from message mandate.v1.AtMost
+ */
+export type AtMost = Message<"mandate.v1.AtMost"> & {
+  /**
+   * 1 to 1000000000.
+   *
+   * @generated from field: int64 count = 1;
+   */
+  count: bigint;
+
+  /**
+   * The window's length in seconds: 60 to 31622400, 366 days of 24 hours.
+   *
+   * @generated from field: int64 window_seconds = 2;
+   */
+  windowSeconds: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.AtMost.
+ * Use `create(AtMostSchema)` to create a new message.
+ */
+export const AtMostSchema: GenMessage<AtMost> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_actions, 1);
 
 /**
  * A key whose signature on facts an action accepts.
@@ -230,7 +286,7 @@ export type FactKey = Message<"mandate.v1.FactKey"> & {
  * Use `create(FactKeySchema)` to create a new message.
  */
 export const FactKeySchema: GenMessage<FactKey> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 1);
+  messageDesc(file_mandate_v1_actions, 2);
 
 /**
  * A claim in the payload paired with a fact: a proposal whose claim
@@ -259,7 +315,7 @@ export type FactPair = Message<"mandate.v1.FactPair"> & {
  * Use `create(FactPairSchema)` to create a new message.
  */
 export const FactPairSchema: GenMessage<FactPair> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 2);
+  messageDesc(file_mandate_v1_actions, 3);
 
 /**
  * A value of the payload a reviewer is shown: where it is, what a person
@@ -297,7 +353,7 @@ export type Field = Message<"mandate.v1.Field"> & {
  * Use `create(FieldSchema)` to create a new message.
  */
 export const FieldSchema: GenMessage<Field> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 3);
+  messageDesc(file_mandate_v1_actions, 4);
 
 /**
  * @generated from message mandate.v1.ListActionsRequest
@@ -314,7 +370,7 @@ export type ListActionsRequest = Message<"mandate.v1.ListActionsRequest"> & {
  * Use `create(ListActionsRequestSchema)` to create a new message.
  */
 export const ListActionsRequestSchema: GenMessage<ListActionsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 4);
+  messageDesc(file_mandate_v1_actions, 5);
 
 /**
  * @generated from message mandate.v1.ListActionsResponse
@@ -331,7 +387,7 @@ export type ListActionsResponse = Message<"mandate.v1.ListActionsResponse"> & {
  * Use `create(ListActionsResponseSchema)` to create a new message.
  */
 export const ListActionsResponseSchema: GenMessage<ListActionsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 5);
+  messageDesc(file_mandate_v1_actions, 6);
 
 /**
  * @generated from message mandate.v1.DefineActionRequest
@@ -460,6 +516,21 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
    * @generated from field: bool facts_from_record = 21;
    */
   factsFromRecord: boolean;
+
+  /**
+   * The key field: a payload path the schema requires, as a string or an
+   * integer, on every object on its way; empty for none. And the cap per
+   * key, only with a key field; unset for none. As every other setting,
+   * both are replaced: left out, the action has neither.
+   *
+   * @generated from field: string key_field = 22;
+   */
+  keyField: string;
+
+  /**
+   * @generated from field: mandate.v1.AtMost per_key = 23;
+   */
+  perKey?: AtMost | undefined;
 };
 
 /**
@@ -467,7 +538,7 @@ export type DefineActionRequest = Message<"mandate.v1.DefineActionRequest"> & {
  * Use `create(DefineActionRequestSchema)` to create a new message.
  */
 export const DefineActionRequestSchema: GenMessage<DefineActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 6);
+  messageDesc(file_mandate_v1_actions, 7);
 
 /**
  * @generated from message mandate.v1.DefineActionResponse
@@ -477,6 +548,15 @@ export type DefineActionResponse = Message<"mandate.v1.DefineActionResponse"> & 
    * @generated from field: mandate.v1.Action action = 1;
    */
   action?: Action | undefined;
+
+  /**
+   * What to know about the change that did not stop it: a key field that
+   * changed starts the counts per key again, since what was carried out
+   * before is named by the old field.
+   *
+   * @generated from field: repeated string notes = 2;
+   */
+  notes: string[];
 };
 
 /**
@@ -484,7 +564,7 @@ export type DefineActionResponse = Message<"mandate.v1.DefineActionResponse"> & 
  * Use `create(DefineActionResponseSchema)` to create a new message.
  */
 export const DefineActionResponseSchema: GenMessage<DefineActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 7);
+  messageDesc(file_mandate_v1_actions, 8);
 
 /**
  * @generated from message mandate.v1.RemoveActionRequest
@@ -501,7 +581,7 @@ export type RemoveActionRequest = Message<"mandate.v1.RemoveActionRequest"> & {
  * Use `create(RemoveActionRequestSchema)` to create a new message.
  */
 export const RemoveActionRequestSchema: GenMessage<RemoveActionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 8);
+  messageDesc(file_mandate_v1_actions, 9);
 
 /**
  * @generated from message mandate.v1.RemoveActionResponse
@@ -514,7 +594,7 @@ export type RemoveActionResponse = Message<"mandate.v1.RemoveActionResponse"> & 
  * Use `create(RemoveActionResponseSchema)` to create a new message.
  */
 export const RemoveActionResponseSchema: GenMessage<RemoveActionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_actions, 9);
+  messageDesc(file_mandate_v1_actions, 10);
 
 /**
  * @generated from service mandate.v1.ActionService

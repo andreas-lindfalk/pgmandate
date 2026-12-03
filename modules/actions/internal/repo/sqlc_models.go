@@ -12,35 +12,38 @@ import (
 )
 
 type MandateAction struct {
-	Id                uuid.UUID
-	TenantId          uuid.UUID
-	Key               string
-	Description       string
-	Risk              string
-	WaitLimit         pgtype.Interval
-	DeliverWithin     pgtype.Interval
-	MayExecute        bool
-	Schema            []byte
-	ConnectorKind     string
-	ConnectorUrl      *string
-	ConnectorAudience *string
-	Department        *string
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	UpdatedBy         *uuid.UUID
-	UpdatedAt         time.Time
-	RemovedAt         *time.Time
-	Fields            []byte
-	FactsSchema       []byte
-	CheckUrl          *string
-	CheckAudience     *string
-	FactKeys          []byte
-	FactPairs         []byte
-	FactsValidFor     pgtype.Interval
-	CheckWithin       pgtype.Interval
-	FactsOnly         bool
-	ClaimFields       []byte
-	FactsFromRecord   bool
+	Id                  uuid.UUID
+	TenantId            uuid.UUID
+	Key                 string
+	Description         string
+	Risk                string
+	WaitLimit           pgtype.Interval
+	DeliverWithin       pgtype.Interval
+	MayExecute          bool
+	Schema              []byte
+	ConnectorKind       string
+	ConnectorUrl        *string
+	ConnectorAudience   *string
+	Department          *string
+	CreatedBy           *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedBy           *uuid.UUID
+	UpdatedAt           time.Time
+	RemovedAt           *time.Time
+	Fields              []byte
+	FactsSchema         []byte
+	CheckUrl            *string
+	CheckAudience       *string
+	FactKeys            []byte
+	FactPairs           []byte
+	FactsValidFor       pgtype.Interval
+	CheckWithin         pgtype.Interval
+	FactsOnly           bool
+	ClaimFields         []byte
+	FactsFromRecord     bool
+	KeyField            *string
+	PerKeyCount         *int64
+	PerKeyWindowSeconds *int64
 }
 
 type MandateAgent struct {
@@ -148,6 +151,7 @@ type MandateMandate struct {
 	Condition     *string
 	ConditionPlan []byte
 	CreatedAt     time.Time
+	AtMost        []byte
 }
 
 type MandateNotifier struct {
@@ -203,6 +207,8 @@ type MandateProposal struct {
 	Kind            string
 	NoActionReason  *string
 	AsOf            *time.Time
+	KeyField        *string
+	KeyValue        []byte
 }
 
 type MandateSession struct {
