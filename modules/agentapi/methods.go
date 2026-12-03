@@ -45,9 +45,22 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 	if err != nil {
 		return nil, err
 	}
-	remaining := make(map[uuid.UUID]int64, len(live))
+	within, err := s.host.WithinCount(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	// remaining is what is left of each mandate's month, which the agent is
+	// told; room is what it can allow now, nothing while one of its windows
+	// is full, which decides what is said to run.
+	remaining, room := make(map[uuid.UUID]int64, len(live)), make(map[uuid.UUID]int64, len(live))
 	for _, m := range live {
 		remaining[m.Id] = max(m.BudgetCount-spent[m.Id], 0)
+		room[m.Id] = remaining[m.Id]
+		for i, atMost := range m.AtMost {
+			if i < len(within[m.Id]) && within[m.Id][i] >= atMost.Count {
+				room[m.Id] = 0
+			}
+		}
 	}
 	resp := &agentv1.ListActionsResponse{
 		// A fresh run id, for an agent whose host gave it none: a headless
@@ -61,6 +74,10 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 			Key: action.Key, Description: action.Description, Risk: action.Risk,
 			WaitSeconds: int32(waitLimit(action) / time.Second), //nolint:gosec // at most 30 days
 			SchemaJson:  string(action.Schema),
+			KeyField:    action.KeyField,
+		}
+		if action.PerKey != nil {
+			view.PerKeyCount, view.PerKeyWindowSeconds = int32(action.PerKey.Count), int32(action.PerKey.WindowSeconds) //nolint:gosec // at most 10^9, and 366 days of seconds
 		}
 		for _, m := range live {
 			if !m.Covers(action.Key) {
@@ -70,9 +87,13 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 				Id: m.Id.String(), MaxRisk: m.MaxRisk, BudgetCount: int32(m.BudgetCount), //nolint:gosec // at most 10^9 by the schema
 				Remaining: proto.Int32(int32(max(m.BudgetCount-spent[m.Id], 0))), PolicyRef: m.PolicyRef, //nolint:gosec // within the budget
 				ValidUntil: timestamppb.New(m.ValidUntil), Condition: m.Condition, SharedWithOtherAgents: m.AgentId == nil,
+				AtMost: atMostWords(m.AtMost),
 			})
 		}
-		view.Autonomy = autonomyText(proposals.AutonomyOf(action, live, remaining, s.host.Executes()), action.Risk)
+		autonomy := proposals.AutonomyOf(action, live, room, s.host.Executes())
+		// A window alone is why when the months would still allow it.
+		windowFull := autonomy.BudgetSpent && !proposals.AutonomyOf(action, live, remaining, s.host.Executes()).BudgetSpent
+		view.Autonomy = autonomyText(autonomy, action, windowFull)
 		resp.Actions = append(resp.Actions, view)
 	}
 	// Said always, false included, as the contract promises.
@@ -93,34 +114,61 @@ func (s *Service) listActions(ctx context.Context) (*agentv1.ListActionsResponse
 	return resp, nil
 }
 
+// atMostWords is a mandate's bounds within rolling windows as the agent
+// reads them, such as "20 in 1h"; nil for a mandate without any.
+func atMostWords(list []mandates.AtMost) []string {
+	var words []string
+	for _, a := range list {
+		words = append(words, fmt.Sprintf("%d in %s", a.Count, mandates.FormatWindow(a.Window())))
+	}
+	return words
+}
+
+// spentOwnCount says whether a proposal waits because a mandate has
+// allowed its number: the month's budget, or an "at most" within its
+// window. Both count the mandate's own executions, whichever agent they
+// were for. The action's cap per key (key_limit_reached) is in the same
+// family and is not one of them: it is no mandate's count, and who carried
+// out the earlier ones for a key is not the agent's to know.
+func spentOwnCount(reason string) bool {
+	return reason == mandates.SkipBudgetSpent || reason == mandates.SkipLimitReached
+}
+
 // liveIfSpent reads the agent's mandates in force when a proposal waits on
-// a spent budget, for noteShared; otherwise nothing.
+// a mandate's spent budget or reached "at most", for noteShared; otherwise
+// nothing.
 func (s *Service) liveIfSpent(ctx context.Context, reasons map[uuid.UUID]string) ([]mandates.Mandate, error) {
 	for _, reason := range reasons {
-		if reason == mandates.SkipBudgetSpent {
+		if spentOwnCount(reason) {
 			return s.host.LiveMandates(ctx)
 		}
 	}
 	return nil, nil
 }
 
-// noteShared tells the agent, of a proposal waiting on a spent budget, when
-// a mandate that would allow it is one every agent of the tenant shares:
-// others' executions spent it too.
+// noteShared tells the agent, of a proposal waiting on a mandate's spent
+// budget or reached "at most", when a mandate that would allow it is one
+// every agent of the tenant shares: others' executions count in it too.
+// For an "at most", only a shared mandate that has one says so.
 func noteShared(view *agentv1.Proposal, p proposals.Proposal, reason string, live []mandates.Mandate) {
-	if reason != mandates.SkipBudgetSpent || p.Status != proposals.StatusPending {
+	if !spentOwnCount(reason) || p.Status != proposals.StatusPending {
 		return
 	}
 	for _, m := range live {
-		if m.AgentId == nil && m.Covers(p.Action) && m.Allows(p.ShownRisk()) {
-			view.Outcome += "; it is a mandate every agent of the tenant shares, so their executions count too"
-			return
+		if m.AgentId != nil || !m.Covers(p.Action) || !m.Allows(p.ShownRisk()) {
+			continue
 		}
+		if reason == mandates.SkipLimitReached && len(m.AtMost) == 0 {
+			continue
+		}
+		view.Outcome += "; it is a mandate every agent of the tenant shares, so their executions count too"
+		return
 	}
 }
 
 // autonomyText is an action's autonomy as the agent reads it.
-func autonomyText(a proposals.Autonomy, risk string) string {
+func autonomyText(a proposals.Autonomy, action proposals.Action, windowFull bool) string {
+	risk := action.Risk
 	var text string
 	switch {
 	case a.Why == proposals.SkipNotConnected:
@@ -150,10 +198,27 @@ func autonomyText(a proposals.Autonomy, risk string) string {
 	if a.FactsRequired {
 		text += "; only when the system that holds the data confirms the facts"
 	}
-	if a.BudgetSpent {
+	if a.Autonomous && action.PerKey != nil {
+		text += perKeyText(action.KeyField, *action.PerKey)
+	}
+	switch {
+	case windowFull:
+		text += "; a mandate that would allow it has allowed as many as it may within a window of time, so a person decides until the window has room again"
+	case a.BudgetSpent:
 		text += "; the budget of every mandate that would allow it is spent this month, so a person decides until it starts again"
 	}
 	return text
+}
+
+// perKeyText is an action's cap per key as the agent reads it. It says the
+// rule, never how much of it is used for any key.
+func perKeyText(field string, perKey mandates.AtMost) string {
+	verb := "are"
+	if perKey.Count == 1 {
+		verb = "is"
+	}
+	return fmt.Sprintf("; at most %d per %s %s carried out without a person within %s, whoever allowed the earlier ones: the next for the same %s waits for a person",
+		perKey.Count, field, verb, mandates.FormatWindow(perKey.Window()), field)
 }
 
 func (s *Service) Propose(ctx context.Context, req *agentv1.ProposeRequest) (*agentv1.ProposeResponse, error) {
@@ -467,9 +532,23 @@ func (s *Service) WithdrawProposal(ctx context.Context, req *agentv1.WithdrawPro
 // settled reads a proposal's state, waiting up to wait for it to settle:
 // decided and no longer on its way to the connector. For a proposal that
 // was just made, a recorded reason why it waits for a person settles it too.
+//
+// A read (get_proposal) of a pending proposal also ends when the proposal
+// is told why it waits, if it had not been when the read started: a reason
+// is recorded, or, for a proposal no execution will be tried for, the
+// check of its facts ends (unanswered). So an agent whose action has a
+// checker waits once where it would read again and again. A read that
+// starts after that waits for a decision. Nobody decides a dry run, so a
+// read of one waits only for that answer (would_allow, or the reason), and
+// one that has it returns at once.
 func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration, justProposed bool) (*agentv1.Proposal, error) {
 	service := s.host.ProposalsService()
 	deadline := time.Now().Add(wait)
+	// What a read found still to come when it started: an execution's
+	// answer (comes), or the end of a check of facts (checking). open says
+	// that either was.
+	first := true
+	var open, comes, checking bool
 	for {
 		p, err := service.Get(ctx, id)
 		if err != nil {
@@ -483,11 +562,34 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 			if reason, recorded, err = service.SkipReason(ctx, id); err != nil {
 				return nil, err
 			}
-			// Nobody can decide a proposal past its deadline any more, so
-			// waiting would change nothing. Nobody decides a dry run, so a
-			// read does not wait for one; a proposal just made waits for
-			// its mandates' answer.
-			done = p.PastDeadline || (justProposed && recorded) || (p.DryRun && !justProposed)
+			switch {
+			case justProposed || recorded || p.PastDeadline || wait <= 0:
+			case first:
+				if comes, checking, err = s.unanswered(ctx, p); err != nil {
+					return nil, err
+				}
+				open = comes || checking
+			case checking:
+				if checking, err = s.factsChecking(ctx, p); err != nil {
+					return nil, err
+				}
+			}
+			answered := recorded || (!comes && !checking)
+			switch {
+			case p.PastDeadline:
+				// Nobody can decide it any more, so waiting would change
+				// nothing.
+				done = true
+			case justProposed:
+				// A proposal just made waits for its mandates' answer.
+				done = recorded
+			case p.DryRun:
+				done = answered
+			default:
+				// Live: told now what it was not when the read started.
+				// Otherwise it waits for a decision.
+				done = open && answered
+			}
 		} else {
 			d, found, err := s.host.DeliveryOf(ctx, id)
 			if err != nil {
@@ -544,12 +646,44 @@ func (s *Service) settled(ctx context.Context, id uuid.UUID, wait time.Duration,
 			}
 			return view, nil
 		}
+		first = false
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(outcomePoll):
 		}
 	}
+}
+
+// unanswered says what a pending proposal with no reason recorded still has
+// to come before it is told why it waits: an execution's answer (comes),
+// when it is a candidate and executions run here; otherwise the end of a
+// check of its facts (checking), which is all that changes for a proposal
+// no execution is tried for. Neither for a record of no action, whose
+// action is not read.
+func (s *Service) unanswered(ctx context.Context, p proposals.Proposal) (comes, checking bool, err error) {
+	if p.Kind == proposals.KindNoAction {
+		return false, false, nil
+	}
+	action, found, err := s.host.Lookup(ctx, p.Action)
+	if err != nil {
+		return false, false, err
+	}
+	if found && s.host.Executes() && proposals.Candidate(action, p) {
+		return true, false, nil
+	}
+	checking, err = s.factsChecking(ctx, p)
+	return false, checking, err
+}
+
+// factsChecking says whether a check of a pending proposal's facts may
+// still be under way.
+func (s *Service) factsChecking(ctx context.Context, p proposals.Proposal) (bool, error) {
+	checked, err := s.host.FactsOf(ctx, []proposals.Proposal{p})
+	if err != nil {
+		return false, err
+	}
+	return factsState(checked, p, "", time.Now()) == FactsChecking, nil
 }
 
 func (s *Service) history(ctx context.Context, subjectId uuid.UUID) ([]*agentv1.Event, error) {
@@ -559,13 +693,43 @@ func (s *Service) history(ctx context.Context, subjectId uuid.UUID) ([]*agentv1.
 	}
 	out := make([]*agentv1.Event, 0, len(list))
 	for _, e := range list {
-		event := &agentv1.Event{Seq: e.Seq, Type: e.Type, ActorKind: e.ActorKind, PayloadJson: string(e.Payload), CreatedAt: timestamppb.New(e.CreatedAt)}
+		event := &agentv1.Event{Seq: e.Seq, Type: e.Type, ActorKind: e.ActorKind, PayloadJson: withoutPerKey(e.Payload), CreatedAt: timestamppb.New(e.CreatedAt)}
 		if e.RunId != nil {
 			event.RunId = *e.RunId
 		}
 		out = append(out, event)
 	}
 	return out, nil
+}
+
+// withoutPerKey is an event's payload as an agent reads it: without the
+// basis's count of what was carried out for the proposal's key. That count
+// is of what every agent and person did for one key, and a dry run, which
+// spends nothing, could ask it of any key (docs/design-limits-per-key.md).
+// The log keeps it; the agent's view of the log leaves it out.
+func withoutPerKey(payload json.RawMessage) string {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil || len(fields["basis"]) == 0 {
+		return string(payload)
+	}
+	var basis map[string]json.RawMessage
+	if err := json.Unmarshal(fields["basis"], &basis); err != nil {
+		return string(payload)
+	}
+	if _, has := basis["perKey"]; !has {
+		return string(payload)
+	}
+	delete(basis, "perKey")
+	trimmed, err := json.Marshal(basis)
+	if err != nil {
+		return string(payload)
+	}
+	fields["basis"] = trimmed
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return string(payload)
+	}
+	return string(out)
 }
 
 // waitLimit is how long a proposal for the action waits: its definition's,

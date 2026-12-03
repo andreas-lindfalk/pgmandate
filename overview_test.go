@@ -126,7 +126,7 @@ func (s *OverviewSuite) Test_WhatHappenedInOnePlace() {
 	s.Require().EqualValues(3, o.WaitingTotal)
 	s.Require().Equal([]pgmandate.WaitingFamily{
 		{Family: proposals.FamilyFacts, Label: "Facts not confirmed", Count: 2},
-		{Family: proposals.FamilyBudgetSpent, Label: "Budget spent", Count: 1},
+		{Family: proposals.FamilyBudgetSpent, Label: "Limit reached", Count: 1},
 	}, o.Waiting)
 
 	// What a person must follow up: the delivery never sent, which may still

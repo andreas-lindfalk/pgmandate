@@ -28,6 +28,8 @@ type TryInput struct {
 	Actions     []string
 	MaxRisk     string
 	BudgetCount int64
+	// AtMost are the draft's bounds within rolling windows, as a grant's.
+	AtMost []mandates.AtMost
 	// Plan is the condition compiled, or nil for none.
 	Plan json.RawMessage
 	// Since and Until bound when the proposals were made, from Since and
@@ -62,6 +64,9 @@ type TriedProposal struct {
 	// payload is kept, or when the action declares facts: the payload a
 	// person approved was never checked, so the answer is unknown.
 	EditAllowed *bool
+	// Windowed says it was judged against a rolling window: an "at most"
+	// of the draft, or its action's cap per key.
+	Windowed bool
 	// FactsKeyRemoved says its facts were signed by a key the action no
 	// longer trusts. It is judged on them all the same: a key rotation is
 	// not a reason a rule would have refused.
@@ -138,6 +143,14 @@ type TryResult struct {
 	// agent chose, and AsOfAllowed those of them allowed: the figures rest
 	// on that time being the case's own.
 	AsOfJudged, AsOfAllowed int64
+	// Windowed counts the proposals judged against a rolling window: an
+	// "at most" of the draft, or the cap per key of their action. Their
+	// figures rest on when each proposal was made, so a replay of past
+	// cases counts when it was replayed, and on this try's part of the
+	// record alone: the count starts empty where the try's window starts,
+	// and what other agents had carried out for a key is not in it when
+	// the draft names one agent.
+	Windowed int64
 	// ReplicaJudged counts the dry runs of actions that require facts from
 	// the system of record judged on a replica's facts, and ReplicaAllowed
 	// those of them allowed: live, they would have waited.
@@ -208,6 +221,9 @@ func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 		if tried.FactsKeyRemoved {
 			result.FactsKeyRemoved++
 		}
+		if tried.Windowed {
+			result.Windowed++
+		}
 		if tried.FactsAsOf {
 			result.AsOfJudged++
 			if tried.Allowed {
@@ -277,6 +293,10 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 	}
 	actionsSeen := map[string]found{}
 	spent := map[time.Time]int64{}
+	// What the draft would have allowed, by when each was made, for its
+	// "at most"; and what was carried out per action and key, for a cap.
+	allowedAt := make([]tryWindow, len(input.AtMost))
+	carried := map[string]*tryWindow{}
 	var missed int64
 	err = db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if input.Check != nil {
@@ -358,8 +378,30 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 				case spent[period] >= input.BudgetCount:
 					tried.Reason = mandates.SkipBudgetSpent
 				default:
-					tried.Allowed = true
-					spent[period]++
+					// As an execution: the draft's windows after its month,
+					// and the action's cap per key last.
+					tried.Windowed = len(input.AtMost) > 0 || seen.action.PerKey != nil
+					tried.Reason = tryWindows(input.AtMost, allowedAt, row.CreatedAt)
+					if tried.Reason == "" {
+						tried.Reason = tryCap(seen.action, carried, row.Action, row.KeyField, row.ProposedKey, row.CreatedAt)
+					}
+					if tried.Reason == "" {
+						tried.Allowed = true
+						spent[period]++
+						for i := range allowedAt {
+							allowedAt[i].add(row.CreatedAt)
+						}
+						if seen.action.PerKey != nil {
+							capOf(carried, row.Action, row.KeyField, row.ProposedKey).add(row.CreatedAt)
+						}
+					}
+				}
+				// What the draft leaves and a person in fact approved was
+				// carried out all the same, and counts for its key from
+				// when it was decided, under the key approved.
+				if !tried.Allowed && row.Status == StatusApproved && row.DecidedAt != nil && seen.ok && seen.action.PerKey != nil &&
+					row.DecidedKey != "" && row.KeyField == seen.action.KeyField {
+					capOf(carried, row.Action, row.KeyField, row.DecidedKey).add(*row.DecidedAt)
 				}
 				if err := fn(tried); err != nil {
 					return err
@@ -401,4 +443,73 @@ func newestFirst(list []TriedProposal) {
 	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
 		list[i], list[j] = list[j], list[i]
 	}
+}
+
+// tryWindow is the times of what counts within a rolling window, for a
+// try: what a draft would have allowed, or what was carried out for a key.
+type tryWindow struct {
+	at []time.Time
+}
+
+func (w *tryWindow) add(at time.Time) { w.at = append(w.at, at) }
+
+// within counts the times in the window that ends at now, now included,
+// and forgets those before it. The proposals are judged in the order made,
+// so no later one reaches back before this window's start; a person's
+// approval is added with the time it was decided, which may lie ahead, and
+// counts once the proposals judged have reached it.
+func (w *tryWindow) within(now time.Time, window time.Duration) int64 {
+	from := now.Add(-window)
+	kept := w.at[:0]
+	var n int64
+	for _, at := range w.at {
+		if !at.After(from) {
+			continue
+		}
+		kept = append(kept, at)
+		if !at.After(now) {
+			n++
+		}
+	}
+	w.at = kept
+	return n
+}
+
+// tryWindows says whether a draft's "at most" leave room for a proposal
+// made at the time: limit_reached when one does not.
+func tryWindows(atMost []mandates.AtMost, allowedAt []tryWindow, at time.Time) string {
+	reason := ""
+	for i, a := range atMost {
+		if allowedAt[i].within(at, a.Window()) >= a.Count {
+			reason = mandates.SkipLimitReached
+		}
+	}
+	return reason
+}
+
+// capOf is the window of what was carried out of an action for a key.
+func capOf(carried map[string]*tryWindow, action, field, key string) *tryWindow {
+	name := action + "\x00" + field + "\x00" + key
+	w, ok := carried[name]
+	if !ok {
+		w = &tryWindow{}
+		carried[name] = w
+	}
+	return w
+}
+
+// tryCap holds a proposal to its action's cap per key as it is now, as an
+// execution does: key_missing without the action's key, key_limit_reached
+// when the cap's number was carried out for it within the window.
+func tryCap(action Action, carried map[string]*tryWindow, key, field, proposedKey string, at time.Time) string {
+	if action.PerKey == nil {
+		return ""
+	}
+	if proposedKey == "" || field != action.KeyField {
+		return SkipKeyMissing
+	}
+	if capOf(carried, key, field, proposedKey).within(at, action.PerKey.Window()) >= action.PerKey.Count {
+		return SkipKeyLimitReached
+	}
+	return ""
 }

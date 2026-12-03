@@ -10,7 +10,7 @@ Think of pull requests for agent actions: a proposal is the pull request, a mand
 
 It is a service with a web UI and a Postgres of its own, not a Postgres extension. Your agents and your systems can use any language and any database.
 
-> **Status: early (0.3.0, Apache-2.0).** One maintainer, no production users and no outside security review. It runs, and it is tested against a real Postgres, including the rules with the service bypassed. Read [the threat model](docs/threat-model.md) before relying on it.
+> **Status: early (0.3.1, Apache-2.0).** One maintainer, no production users and no outside security review. It runs, and it is tested against a real Postgres, including the rules with the service bypassed. Read [the threat model](docs/threat-model.md) before relying on it.
 
 ## What it looks like
 
@@ -31,7 +31,7 @@ It is a service with a web UI and a Postgres of its own, not a Postgres extensio
 Four nouns. [docs/model.md](docs/model.md) is the whole model on one page.
 
 - **An agent** proposes. It holds a token for pgmandate and no credential for your systems. A new agent starts in *dry run*: what it proposes is recorded and never carried out, until you make it live.
-- **An action** is what an agent may ask for, such as `refunds.issue`: a payload schema, a risk, and the **receiver** that carries a decision out.
+- **An action** is what an agent may ask for, such as `refunds.issue`: a payload schema, a risk, and the **receiver** that carries a decision out. It may cap how many run without a person for one customer, such as one refund in 90 days.
 - **A mandate** is a person's standing permission: these actions, for this agent, up to low or medium risk, so many times a month, until this date, and optionally only when a **condition** holds, such as `amount_paid <= 50`. High risk always waits for a person. A budget counts executions, not amounts, so a condition is what limits each one.
 - **The inbox** is where a person approves, edits or rejects what no mandate allows.
 
@@ -114,6 +114,6 @@ How it was decided, by date, with the feedback behind it: [docs/decisions.md](do
 
 ## Contributing
 
-`modules/` holds the domain, `pkg/` the shared plumbing, `schema/` the migrations, `api/` the people's API, `modules/agentapi` the agent contract with `mcp/` as its MCP door, and `web/` the UI. [AGENTS.md](AGENTS.md) has the conventions. Questions and pilots start with an issue; security reports go through [SECURITY.md](SECURITY.md).
+`modules/` holds the domain, `pkg/` the shared plumbing, `schema/` the migrations, `api/` the people's API, `modules/agentapi` the agent contract with `mcp/` as its MCP door, and `web/` the UI. [AGENTS.md](AGENTS.md) has the conventions, and [docs/schema.md](docs/schema.md) how to change the schema without stopping a tenant. Questions and pilots start with an issue; security reports go through [SECURITY.md](SECURITY.md).
 
 Andreas Lindfalk. Apache-2.0, see [LICENSE](LICENSE).

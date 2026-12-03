@@ -35,9 +35,9 @@ func TestDefineActionNeverSendsAnEmptyTimeAsZero(t *testing.T) {
 
 	require.Regexp(t, `<Input id="action-wait" type="number" required `, dialog)
 	require.Regexp(t, `<Input id="action-deliver" type="number" required `, dialog)
-	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem || factsProblem) return;", "a submit with a problem time sends nothing")
-	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
-	require.Contains(t, dialog, `aria-describedby={!key.trim() || fieldsProblem ? "action-save-reason" : timesProblem ? "action-times-problem" : factsProblem ? "action-facts-problem" : undefined}`, "Save points at what holds it back")
+	require.Contains(t, dialog, "if (schemaError || timesProblem || fieldsProblem || factsProblem || keyProblem) return;", "a submit with a problem time sends nothing")
+	require.Contains(t, dialog, "disabled={!key.trim() || !!timesProblem || fieldsProblem || !!factsProblem || !!keyProblem || (schemaTouched && !!schemaError)}", "Save waits for both times")
+	require.Contains(t, dialog, `aria-describedby={!key.trim() || fieldsProblem ? "action-save-reason" : timesProblem ? "action-times-problem" : keyProblem ? "action-key-problem" : factsProblem ? "action-facts-problem" : undefined}`, "Save points at what holds it back")
 	require.Contains(t, dialog, `{!key.trim() ? "Give the action a key." : "Finish or remove the field that is not complete."}`)
 	// The facts' times likewise, when the action declares facts.
 	require.Contains(t, dialog, "const factsValidSeconds = seconds(factsMinutes, 60);")

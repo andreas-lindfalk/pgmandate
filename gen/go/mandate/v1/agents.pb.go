@@ -191,8 +191,17 @@ type ExplainedAction struct {
 	// Autonomous, and every mandate that allows it has spent its budget.
 	BudgetSpent bool `protobuf:"varint,8,opt,name=budget_spent,json=budgetSpent,proto3" json:"budget_spent,omitempty"`
 	// The answer in a sentence.
-	Text          string             `protobuf:"bytes,9,opt,name=text,proto3" json:"text,omitempty"`
-	Mandates      []*CoveringMandate `protobuf:"bytes,10,rep,name=mandates,proto3" json:"mandates,omitempty"`
+	Text     string             `protobuf:"bytes,9,opt,name=text,proto3" json:"text,omitempty"`
+	Mandates []*CoveringMandate `protobuf:"bytes,10,rep,name=mandates,proto3" json:"mandates,omitempty"`
+	// With budget_spent: a mandate that allows it has room in its month,
+	// and none within a rolling window it says "at most" for. Room comes
+	// back as the window moves on.
+	WindowFull bool `protobuf:"varint,11,opt,name=window_full,json=windowFull,proto3" json:"window_full,omitempty"`
+	// The action's key field and its cap per key, when it has them: past
+	// the cap a proposal for the same key waits for a person, whatever the
+	// mandates say.
+	KeyField      string  `protobuf:"bytes,12,opt,name=key_field,json=keyField,proto3" json:"key_field,omitempty"`
+	PerKey        *AtMost `protobuf:"bytes,13,opt,name=per_key,json=perKey,proto3" json:"per_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -297,6 +306,27 @@ func (x *ExplainedAction) GetMandates() []*CoveringMandate {
 	return nil
 }
 
+func (x *ExplainedAction) GetWindowFull() bool {
+	if x != nil {
+		return x.WindowFull
+	}
+	return false
+}
+
+func (x *ExplainedAction) GetKeyField() string {
+	if x != nil {
+		return x.KeyField
+	}
+	return ""
+}
+
+func (x *ExplainedAction) GetPerKey() *AtMost {
+	if x != nil {
+		return x.PerKey
+	}
+	return nil
+}
+
 // A mandate in force that covers the action, with its budget left this
 // month.
 type CoveringMandate struct {
@@ -308,7 +338,11 @@ type CoveringMandate struct {
 	BudgetCount int64                  `protobuf:"varint,5,opt,name=budget_count,json=budgetCount,proto3" json:"budget_count,omitempty"`
 	Remaining   int64                  `protobuf:"varint,6,opt,name=remaining,proto3" json:"remaining,omitempty"`
 	// Granted for every agent of the tenant, so its budget is shared.
-	EveryAgent    bool `protobuf:"varint,7,opt,name=every_agent,json=everyAgent,proto3" json:"every_agent,omitempty"`
+	EveryAgent bool `protobuf:"varint,7,opt,name=every_agent,json=everyAgent,proto3" json:"every_agent,omitempty"`
+	// Its bounds within rolling windows, and how many it has allowed
+	// within each now.
+	AtMost        []*AtMost `protobuf:"bytes,8,rep,name=at_most,json=atMost,proto3" json:"at_most,omitempty"`
+	SpentWithin   []int64   `protobuf:"varint,9,rep,packed,name=spent_within,json=spentWithin,proto3" json:"spent_within,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -390,6 +424,20 @@ func (x *CoveringMandate) GetEveryAgent() bool {
 		return x.EveryAgent
 	}
 	return false
+}
+
+func (x *CoveringMandate) GetAtMost() []*AtMost {
+	if x != nil {
+		return x.AtMost
+	}
+	return nil
+}
+
+func (x *CoveringMandate) GetSpentWithin() []int64 {
+	if x != nil {
+		return x.SpentWithin
+	}
+	return nil
 }
 
 type Agent struct {
@@ -1361,7 +1409,7 @@ var File_mandate_v1_agents_proto protoreflect.FileDescriptor
 const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\n" +
 	"\x17mandate/v1/agents.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"1\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18mandate/v1/actions.proto\"1\n" +
 	"\x14ExplainAgentsRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"K\n" +
 	"\x15ExplainAgentsResponse\x122\n" +
@@ -1369,7 +1417,7 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\x0eExplainedAgent\x12'\n" +
 	"\x05agent\x18\x01 \x01(\v2\x11.mandate.v1.AgentR\x05agent\x12\x17\n" +
 	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x125\n" +
-	"\aactions\x18\x03 \x03(\v2\x1b.mandate.v1.ExplainedActionR\aactions\"\xb4\x02\n" +
+	"\aactions\x18\x03 \x03(\v2\x1b.mandate.v1.ExplainedActionR\aactions\"\x9f\x03\n" +
 	"\x0fExplainedAction\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x12\n" +
 	"\x04risk\x18\x02 \x01(\tR\x04risk\x12\x1e\n" +
@@ -1383,7 +1431,11 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\fbudget_spent\x18\b \x01(\bR\vbudgetSpent\x12\x12\n" +
 	"\x04text\x18\t \x01(\tR\x04text\x127\n" +
 	"\bmandates\x18\n" +
-	" \x03(\v2\x1b.mandate.v1.CoveringMandateR\bmandates\"\xdb\x01\n" +
+	" \x03(\v2\x1b.mandate.v1.CoveringMandateR\bmandates\x12\x1f\n" +
+	"\vwindow_full\x18\v \x01(\bR\n" +
+	"windowFull\x12\x1b\n" +
+	"\tkey_field\x18\f \x01(\tR\bkeyField\x12+\n" +
+	"\aper_key\x18\r \x01(\v2\x12.mandate.v1.AtMostR\x06perKey\"\xab\x02\n" +
 	"\x0fCoveringMandate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1393,7 +1445,9 @@ const file_mandate_v1_agents_proto_rawDesc = "" +
 	"\fbudget_count\x18\x05 \x01(\x03R\vbudgetCount\x12\x1c\n" +
 	"\tremaining\x18\x06 \x01(\x03R\tremaining\x12\x1f\n" +
 	"\vevery_agent\x18\a \x01(\bR\n" +
-	"everyAgent\"\xc2\x02\n" +
+	"everyAgent\x12+\n" +
+	"\aat_most\x18\b \x03(\v2\x12.mandate.v1.AtMostR\x06atMost\x12!\n" +
+	"\fspent_within\x18\t \x03(\x03R\vspentWithin\"\xc2\x02\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +
@@ -1514,48 +1568,51 @@ var file_mandate_v1_agents_proto_goTypes = []any{
 	(*ListTokensResponse)(nil),     // 20: mandate.v1.ListTokensResponse
 	(*RevokeTokenRequest)(nil),     // 21: mandate.v1.RevokeTokenRequest
 	(*RevokeTokenResponse)(nil),    // 22: mandate.v1.RevokeTokenResponse
-	(*timestamppb.Timestamp)(nil),  // 23: google.protobuf.Timestamp
+	(*AtMost)(nil),                 // 23: mandate.v1.AtMost
+	(*timestamppb.Timestamp)(nil),  // 24: google.protobuf.Timestamp
 }
 var file_mandate_v1_agents_proto_depIdxs = []int32{
 	2,  // 0: mandate.v1.ExplainAgentsResponse.agents:type_name -> mandate.v1.ExplainedAgent
 	5,  // 1: mandate.v1.ExplainedAgent.agent:type_name -> mandate.v1.Agent
 	3,  // 2: mandate.v1.ExplainedAgent.actions:type_name -> mandate.v1.ExplainedAction
 	4,  // 3: mandate.v1.ExplainedAction.mandates:type_name -> mandate.v1.CoveringMandate
-	23, // 4: mandate.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
-	23, // 5: mandate.v1.Agent.revoked_at:type_name -> google.protobuf.Timestamp
-	23, // 6: mandate.v1.Token.created_at:type_name -> google.protobuf.Timestamp
-	23, // 7: mandate.v1.Token.expires_at:type_name -> google.protobuf.Timestamp
-	23, // 8: mandate.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
-	23, // 9: mandate.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
-	5,  // 10: mandate.v1.ListAgentsResponse.agents:type_name -> mandate.v1.Agent
-	5,  // 11: mandate.v1.CreateAgentResponse.agent:type_name -> mandate.v1.Agent
-	5,  // 12: mandate.v1.SetAgentLimitsResponse.agent:type_name -> mandate.v1.Agent
-	5,  // 13: mandate.v1.SetAgentModeResponse.agent:type_name -> mandate.v1.Agent
-	6,  // 14: mandate.v1.IssueTokenResponse.token:type_name -> mandate.v1.Token
-	6,  // 15: mandate.v1.ListTokensResponse.tokens:type_name -> mandate.v1.Token
-	7,  // 16: mandate.v1.AgentService.ListAgents:input_type -> mandate.v1.ListAgentsRequest
-	9,  // 17: mandate.v1.AgentService.CreateAgent:input_type -> mandate.v1.CreateAgentRequest
-	11, // 18: mandate.v1.AgentService.RevokeAgent:input_type -> mandate.v1.RevokeAgentRequest
-	13, // 19: mandate.v1.AgentService.SetAgentLimits:input_type -> mandate.v1.SetAgentLimitsRequest
-	15, // 20: mandate.v1.AgentService.SetAgentMode:input_type -> mandate.v1.SetAgentModeRequest
-	17, // 21: mandate.v1.AgentService.IssueToken:input_type -> mandate.v1.IssueTokenRequest
-	19, // 22: mandate.v1.AgentService.ListTokens:input_type -> mandate.v1.ListTokensRequest
-	21, // 23: mandate.v1.AgentService.RevokeToken:input_type -> mandate.v1.RevokeTokenRequest
-	0,  // 24: mandate.v1.AgentService.ExplainAgents:input_type -> mandate.v1.ExplainAgentsRequest
-	8,  // 25: mandate.v1.AgentService.ListAgents:output_type -> mandate.v1.ListAgentsResponse
-	10, // 26: mandate.v1.AgentService.CreateAgent:output_type -> mandate.v1.CreateAgentResponse
-	12, // 27: mandate.v1.AgentService.RevokeAgent:output_type -> mandate.v1.RevokeAgentResponse
-	14, // 28: mandate.v1.AgentService.SetAgentLimits:output_type -> mandate.v1.SetAgentLimitsResponse
-	16, // 29: mandate.v1.AgentService.SetAgentMode:output_type -> mandate.v1.SetAgentModeResponse
-	18, // 30: mandate.v1.AgentService.IssueToken:output_type -> mandate.v1.IssueTokenResponse
-	20, // 31: mandate.v1.AgentService.ListTokens:output_type -> mandate.v1.ListTokensResponse
-	22, // 32: mandate.v1.AgentService.RevokeToken:output_type -> mandate.v1.RevokeTokenResponse
-	1,  // 33: mandate.v1.AgentService.ExplainAgents:output_type -> mandate.v1.ExplainAgentsResponse
-	25, // [25:34] is the sub-list for method output_type
-	16, // [16:25] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	23, // 4: mandate.v1.ExplainedAction.per_key:type_name -> mandate.v1.AtMost
+	23, // 5: mandate.v1.CoveringMandate.at_most:type_name -> mandate.v1.AtMost
+	24, // 6: mandate.v1.Agent.created_at:type_name -> google.protobuf.Timestamp
+	24, // 7: mandate.v1.Agent.revoked_at:type_name -> google.protobuf.Timestamp
+	24, // 8: mandate.v1.Token.created_at:type_name -> google.protobuf.Timestamp
+	24, // 9: mandate.v1.Token.expires_at:type_name -> google.protobuf.Timestamp
+	24, // 10: mandate.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
+	24, // 11: mandate.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
+	5,  // 12: mandate.v1.ListAgentsResponse.agents:type_name -> mandate.v1.Agent
+	5,  // 13: mandate.v1.CreateAgentResponse.agent:type_name -> mandate.v1.Agent
+	5,  // 14: mandate.v1.SetAgentLimitsResponse.agent:type_name -> mandate.v1.Agent
+	5,  // 15: mandate.v1.SetAgentModeResponse.agent:type_name -> mandate.v1.Agent
+	6,  // 16: mandate.v1.IssueTokenResponse.token:type_name -> mandate.v1.Token
+	6,  // 17: mandate.v1.ListTokensResponse.tokens:type_name -> mandate.v1.Token
+	7,  // 18: mandate.v1.AgentService.ListAgents:input_type -> mandate.v1.ListAgentsRequest
+	9,  // 19: mandate.v1.AgentService.CreateAgent:input_type -> mandate.v1.CreateAgentRequest
+	11, // 20: mandate.v1.AgentService.RevokeAgent:input_type -> mandate.v1.RevokeAgentRequest
+	13, // 21: mandate.v1.AgentService.SetAgentLimits:input_type -> mandate.v1.SetAgentLimitsRequest
+	15, // 22: mandate.v1.AgentService.SetAgentMode:input_type -> mandate.v1.SetAgentModeRequest
+	17, // 23: mandate.v1.AgentService.IssueToken:input_type -> mandate.v1.IssueTokenRequest
+	19, // 24: mandate.v1.AgentService.ListTokens:input_type -> mandate.v1.ListTokensRequest
+	21, // 25: mandate.v1.AgentService.RevokeToken:input_type -> mandate.v1.RevokeTokenRequest
+	0,  // 26: mandate.v1.AgentService.ExplainAgents:input_type -> mandate.v1.ExplainAgentsRequest
+	8,  // 27: mandate.v1.AgentService.ListAgents:output_type -> mandate.v1.ListAgentsResponse
+	10, // 28: mandate.v1.AgentService.CreateAgent:output_type -> mandate.v1.CreateAgentResponse
+	12, // 29: mandate.v1.AgentService.RevokeAgent:output_type -> mandate.v1.RevokeAgentResponse
+	14, // 30: mandate.v1.AgentService.SetAgentLimits:output_type -> mandate.v1.SetAgentLimitsResponse
+	16, // 31: mandate.v1.AgentService.SetAgentMode:output_type -> mandate.v1.SetAgentModeResponse
+	18, // 32: mandate.v1.AgentService.IssueToken:output_type -> mandate.v1.IssueTokenResponse
+	20, // 33: mandate.v1.AgentService.ListTokens:output_type -> mandate.v1.ListTokensResponse
+	22, // 34: mandate.v1.AgentService.RevokeToken:output_type -> mandate.v1.RevokeTokenResponse
+	1,  // 35: mandate.v1.AgentService.ExplainAgents:output_type -> mandate.v1.ExplainAgentsResponse
+	27, // [27:36] is the sub-list for method output_type
+	18, // [18:27] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_agents_proto_init() }
@@ -1563,6 +1620,7 @@ func file_mandate_v1_agents_proto_init() {
 	if File_mandate_v1_agents_proto != nil {
 		return
 	}
+	file_mandate_v1_actions_proto_init()
 	file_mandate_v1_agents_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

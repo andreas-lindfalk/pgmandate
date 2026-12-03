@@ -194,7 +194,7 @@ func (q *Queries) ExpireProposal(ctx context.Context, id uuid.UUID) (int64, erro
 }
 
 const getByIdempotencyKey = `-- name: GetByIdempotencyKey :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
 `
 
 type GetByIdempotencyKeyParams struct {
@@ -234,12 +234,14 @@ func (q *Queries) GetByIdempotencyKey(ctx context.Context, arg GetByIdempotencyK
 		&i.Kind,
 		&i.NoActionReason,
 		&i.AsOf,
+		&i.KeyField,
+		&i.KeyValue,
 	)
 	return i, err
 }
 
 const getProposal = `-- name: GetProposal :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals WHERE id = $1
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE id = $1
 `
 
 func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -274,12 +276,14 @@ func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposa
 		&i.Kind,
 		&i.NoActionReason,
 		&i.AsOf,
+		&i.KeyField,
+		&i.KeyValue,
 	)
 	return i, err
 }
 
 const getProposalForUpdate = `-- name: GetProposalForUpdate :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -314,6 +318,8 @@ func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (Manda
 		&i.Kind,
 		&i.NoActionReason,
 		&i.AsOf,
+		&i.KeyField,
+		&i.KeyValue,
 	)
 	return i, err
 }
@@ -409,6 +415,68 @@ func (q *Queries) InsertVerdict(ctx context.Context, arg InsertVerdictParams) er
 	return err
 }
 
+const keyCount = `-- name: KeyCount :one
+SELECT mandate.key_count(mandate.current_tenant(), $1::text, $2::text, $3::jsonb, $4::bigint)::bigint
+`
+
+type KeyCountParams struct {
+	Action        string
+	KeyField      string
+	KeyValue      []byte
+	WindowSeconds int64
+}
+
+// How many of an action were carried out for a key within the window that
+// ends now, as the database counts it for the action's cap: executions
+// under any mandate and approvals by a person. Read after the tenant's log
+// lock, so it counts every decision made before this one.
+func (q *Queries) KeyCount(ctx context.Context, arg KeyCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, keyCount,
+		arg.Action,
+		arg.KeyField,
+		arg.KeyValue,
+		arg.WindowSeconds,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const keyRoomAt = `-- name: KeyRoomAt :one
+SELECT (p.decided_at + make_interval(secs => $1::bigint))::timestamptz AS room_at
+FROM mandate.proposals p
+WHERE p.tenant_id = mandate.current_tenant() AND p.action = $2::text
+    AND p.key_field = $3::text AND p.key_value = $4::jsonb
+    AND p.status IN ('executed', 'approved')
+    AND p.decided_at > now() - make_interval(secs => $1::bigint)
+ORDER BY p.decided_at DESC
+OFFSET $5::bigint LIMIT 1
+`
+
+type KeyRoomAtParams struct {
+	WindowSeconds int64
+	Action        string
+	KeyField      string
+	KeyValue      []byte
+	Nth           int64
+}
+
+// When an action's cap per key next has room for a key: the time the
+// oldest of the newest @count carried out within the window leaves it.
+// No row when fewer than @count are within the window.
+func (q *Queries) KeyRoomAt(ctx context.Context, arg KeyRoomAtParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, keyRoomAt,
+		arg.WindowSeconds,
+		arg.Action,
+		arg.KeyField,
+		arg.KeyValue,
+		arg.Nth,
+	)
+	var room_at time.Time
+	err := row.Scan(&room_at)
+	return room_at, err
+}
+
 const lastSkips = `-- name: LastSkips :many
 SELECT DISTINCT ON (subject_id) subject_id::uuid AS subject_id, coalesce(payload->>'reason', '')::text AS reason
 FROM mandate.events
@@ -443,7 +511,7 @@ func (q *Queries) LastSkips(ctx context.Context, subjectIds []uuid.UUID) ([]Last
 }
 
 const listDecided = `-- name: ListDecided :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals p
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals p
 WHERE (p.kind = 'action' OR $1::boolean)
     AND ((NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
         OR (p.dry_run AND $2::text = 'all')
@@ -498,6 +566,8 @@ func (q *Queries) ListDecided(ctx context.Context, arg ListDecidedParams) ([]Man
 			&i.Kind,
 			&i.NoActionReason,
 			&i.AsOf,
+			&i.KeyField,
+			&i.KeyValue,
 		); err != nil {
 			return nil, err
 		}
@@ -539,7 +609,7 @@ func (q *Queries) ListDueForExpiry(ctx context.Context, maxRows int32) ([]uuid.U
 }
 
 const listProposals = `-- name: ListProposals :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
@@ -661,6 +731,8 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 			&i.Kind,
 			&i.NoActionReason,
 			&i.AsOf,
+			&i.KeyField,
+			&i.KeyValue,
 		); err != nil {
 			return nil, err
 		}
@@ -673,7 +745,7 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 }
 
 const listProposalsOldestFirst = `-- name: ListProposalsOldestFirst :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of FROM mandate.proposals
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
@@ -793,6 +865,8 @@ func (q *Queries) ListProposalsOldestFirst(ctx context.Context, arg ListProposal
 			&i.Kind,
 			&i.NoActionReason,
 			&i.AsOf,
+			&i.KeyField,
+			&i.KeyValue,
 		); err != nil {
 			return nil, err
 		}
@@ -895,6 +969,12 @@ func (q *Queries) TryMissed(ctx context.Context, arg TryMissedParams) (int64, er
 
 const tryPage = `-- name: TryPage :many
 SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at, p.as_of,
+    -- The key, for an action's cap: the field fixed on the proposal, the
+    -- key of the payload as proposed, which the draft judges, and the key
+    -- of the payload decided, which a person's approval counts under.
+    coalesce(p.key_field, '')::text AS key_field,
+    coalesce(mandate.key_of(p.key_field, p.proposed_payload)::text, '')::text AS proposed_key,
+    coalesce(p.key_value::text, '')::text AS decided_key, p.decided_at,
     v.verdict, v.reason AS verdict_reason,
     coalesce(f.outcome, '')::text AS first_check_outcome, f.facts AS first_check_facts, f.key_id AS first_check_key_id,
     coalesce(f.payload_sha256, '')::text AS first_check_payload_sha256, f.as_of AS first_check_as_of,
@@ -954,6 +1034,10 @@ type TryPageRow struct {
 	Kind                    string
 	CreatedAt               time.Time
 	AsOf                    *time.Time
+	KeyField                string
+	ProposedKey             string
+	DecidedKey              string
+	DecidedAt               *time.Time
 	Verdict                 *string
 	VerdictReason           *string
 	FirstCheckOutcome       string
@@ -1010,6 +1094,10 @@ func (q *Queries) TryPage(ctx context.Context, arg TryPageParams) ([]TryPageRow,
 			&i.Kind,
 			&i.CreatedAt,
 			&i.AsOf,
+			&i.KeyField,
+			&i.ProposedKey,
+			&i.DecidedKey,
+			&i.DecidedAt,
 			&i.Verdict,
 			&i.VerdictReason,
 			&i.FirstCheckOutcome,

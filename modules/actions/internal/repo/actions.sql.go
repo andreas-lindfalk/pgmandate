@@ -18,40 +18,43 @@ SELECT id, tenant_id, key, description, risk,
     department, fields, created_by, created_at, updated_by, updated_at, removed_at,
     facts_schema, check_url, check_audience, fact_keys, fact_pairs,
     extract(epoch FROM facts_valid_for)::bigint AS facts_valid_seconds, extract(epoch FROM check_within)::bigint AS check_within_seconds,
-    facts_only, claim_fields, facts_from_record
+    facts_only, claim_fields, facts_from_record, key_field, per_key_count, per_key_window_seconds
 FROM mandate.actions WHERE key = $1
 `
 
 type GetActionByKeyRow struct {
-	Id                 uuid.UUID
-	TenantId           uuid.UUID
-	Key                string
-	Description        string
-	Risk               string
-	WaitSeconds        int64
-	DeliverSeconds     int64
-	MayExecute         bool
-	Schema             []byte
-	ConnectorKind      string
-	ConnectorUrl       *string
-	ConnectorAudience  *string
-	Department         *string
-	Fields             []byte
-	CreatedBy          *uuid.UUID
-	CreatedAt          time.Time
-	UpdatedBy          *uuid.UUID
-	UpdatedAt          time.Time
-	RemovedAt          *time.Time
-	FactsSchema        []byte
-	CheckUrl           *string
-	CheckAudience      *string
-	FactKeys           []byte
-	FactPairs          []byte
-	FactsValidSeconds  int64
-	CheckWithinSeconds int64
-	FactsOnly          bool
-	ClaimFields        []byte
-	FactsFromRecord    bool
+	Id                  uuid.UUID
+	TenantId            uuid.UUID
+	Key                 string
+	Description         string
+	Risk                string
+	WaitSeconds         int64
+	DeliverSeconds      int64
+	MayExecute          bool
+	Schema              []byte
+	ConnectorKind       string
+	ConnectorUrl        *string
+	ConnectorAudience   *string
+	Department          *string
+	Fields              []byte
+	CreatedBy           *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedBy           *uuid.UUID
+	UpdatedAt           time.Time
+	RemovedAt           *time.Time
+	FactsSchema         []byte
+	CheckUrl            *string
+	CheckAudience       *string
+	FactKeys            []byte
+	FactPairs           []byte
+	FactsValidSeconds   int64
+	CheckWithinSeconds  int64
+	FactsOnly           bool
+	ClaimFields         []byte
+	FactsFromRecord     bool
+	KeyField            *string
+	PerKeyCount         *int64
+	PerKeyWindowSeconds *int64
 }
 
 func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKeyRow, error) {
@@ -87,6 +90,9 @@ func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKe
 		&i.FactsOnly,
 		&i.ClaimFields,
 		&i.FactsFromRecord,
+		&i.KeyField,
+		&i.PerKeyCount,
+		&i.PerKeyWindowSeconds,
 	)
 	return i, err
 }
@@ -94,37 +100,42 @@ func (q *Queries) GetActionByKey(ctx context.Context, key string) (GetActionByKe
 const insertAction = `-- name: InsertAction :exec
 
 INSERT INTO mandate.actions (id, tenant_id, key, description, risk, wait_limit, deliver_within, may_execute, schema, connector_kind, connector_url, department, fields,
-    facts_schema, check_url, fact_keys, fact_pairs, facts_valid_for, check_within, facts_only, claim_fields, facts_from_record)
+    facts_schema, check_url, fact_keys, fact_pairs, facts_valid_for, check_within, facts_only, claim_fields, facts_from_record,
+    key_field, per_key_count, per_key_window_seconds)
 VALUES ($1, $2, $3, $4, $5, make_interval(secs => $6::bigint), make_interval(secs => $7::bigint), $8, $9, $10,
         $11, $12, $13::jsonb,
         $14, $15, $16::jsonb, $17::jsonb,
         make_interval(secs => $18::bigint), make_interval(secs => $19::bigint),
-        $20, $21::jsonb, $22)
+        $20, $21::jsonb, $22,
+        $23, $24, $25)
 `
 
 type InsertActionParams struct {
-	Id                 uuid.UUID
-	TenantId           uuid.UUID
-	Key                string
-	Description        string
-	Risk               string
-	WaitSeconds        int64
-	DeliverSeconds     int64
-	MayExecute         bool
-	Schema             []byte
-	ConnectorKind      string
-	ConnectorUrl       *string
-	Department         *string
-	Fields             []byte
-	FactsSchema        []byte
-	CheckUrl           *string
-	FactKeys           []byte
-	FactPairs          []byte
-	FactsValidSeconds  int64
-	CheckWithinSeconds int64
-	FactsOnly          bool
-	ClaimFields        []byte
-	FactsFromRecord    bool
+	Id                  uuid.UUID
+	TenantId            uuid.UUID
+	Key                 string
+	Description         string
+	Risk                string
+	WaitSeconds         int64
+	DeliverSeconds      int64
+	MayExecute          bool
+	Schema              []byte
+	ConnectorKind       string
+	ConnectorUrl        *string
+	Department          *string
+	Fields              []byte
+	FactsSchema         []byte
+	CheckUrl            *string
+	FactKeys            []byte
+	FactPairs           []byte
+	FactsValidSeconds   int64
+	CheckWithinSeconds  int64
+	FactsOnly           bool
+	ClaimFields         []byte
+	FactsFromRecord     bool
+	KeyField            *string
+	PerKeyCount         *int64
+	PerKeyWindowSeconds *int64
 }
 
 // The audiences are the database's to draw (see actions_guard): they are
@@ -153,6 +164,9 @@ func (q *Queries) InsertAction(ctx context.Context, arg InsertActionParams) erro
 		arg.FactsOnly,
 		arg.ClaimFields,
 		arg.FactsFromRecord,
+		arg.KeyField,
+		arg.PerKeyCount,
+		arg.PerKeyWindowSeconds,
 	)
 	return err
 }
@@ -163,42 +177,45 @@ SELECT id, tenant_id, key, description, risk,
     department, fields, created_by, created_at, updated_by, updated_at, removed_at,
     facts_schema, check_url, check_audience, fact_keys, fact_pairs,
     extract(epoch FROM facts_valid_for)::bigint AS facts_valid_seconds, extract(epoch FROM check_within)::bigint AS check_within_seconds,
-    facts_only, claim_fields, facts_from_record
+    facts_only, claim_fields, facts_from_record, key_field, per_key_count, per_key_window_seconds
 FROM mandate.actions
 WHERE $1::boolean OR removed_at IS NULL
 ORDER BY key
 `
 
 type ListActionsRow struct {
-	Id                 uuid.UUID
-	TenantId           uuid.UUID
-	Key                string
-	Description        string
-	Risk               string
-	WaitSeconds        int64
-	DeliverSeconds     int64
-	MayExecute         bool
-	Schema             []byte
-	ConnectorKind      string
-	ConnectorUrl       *string
-	ConnectorAudience  *string
-	Department         *string
-	Fields             []byte
-	CreatedBy          *uuid.UUID
-	CreatedAt          time.Time
-	UpdatedBy          *uuid.UUID
-	UpdatedAt          time.Time
-	RemovedAt          *time.Time
-	FactsSchema        []byte
-	CheckUrl           *string
-	CheckAudience      *string
-	FactKeys           []byte
-	FactPairs          []byte
-	FactsValidSeconds  int64
-	CheckWithinSeconds int64
-	FactsOnly          bool
-	ClaimFields        []byte
-	FactsFromRecord    bool
+	Id                  uuid.UUID
+	TenantId            uuid.UUID
+	Key                 string
+	Description         string
+	Risk                string
+	WaitSeconds         int64
+	DeliverSeconds      int64
+	MayExecute          bool
+	Schema              []byte
+	ConnectorKind       string
+	ConnectorUrl        *string
+	ConnectorAudience   *string
+	Department          *string
+	Fields              []byte
+	CreatedBy           *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedBy           *uuid.UUID
+	UpdatedAt           time.Time
+	RemovedAt           *time.Time
+	FactsSchema         []byte
+	CheckUrl            *string
+	CheckAudience       *string
+	FactKeys            []byte
+	FactPairs           []byte
+	FactsValidSeconds   int64
+	CheckWithinSeconds  int64
+	FactsOnly           bool
+	ClaimFields         []byte
+	FactsFromRecord     bool
+	KeyField            *string
+	PerKeyCount         *int64
+	PerKeyWindowSeconds *int64
 }
 
 func (q *Queries) ListActions(ctx context.Context, includeRemoved bool) ([]ListActionsRow, error) {
@@ -240,6 +257,9 @@ func (q *Queries) ListActions(ctx context.Context, includeRemoved bool) ([]ListA
 			&i.FactsOnly,
 			&i.ClaimFields,
 			&i.FactsFromRecord,
+			&i.KeyField,
+			&i.PerKeyCount,
+			&i.PerKeyWindowSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -271,31 +291,35 @@ SET description = $1, risk = $2, wait_limit = make_interval(secs => $3::bigint),
     fact_keys = $13::jsonb, fact_pairs = $14::jsonb,
     facts_valid_for = make_interval(secs => $15::bigint), check_within = make_interval(secs => $16::bigint),
     facts_only = $17, claim_fields = $18::jsonb, facts_from_record = $19,
+    key_field = $20, per_key_count = $21, per_key_window_seconds = $22,
     removed_at = NULL
-WHERE id = $20
+WHERE id = $23
 `
 
 type UpdateActionParams struct {
-	Description        string
-	Risk               string
-	WaitSeconds        int64
-	DeliverSeconds     int64
-	MayExecute         bool
-	Schema             []byte
-	ConnectorKind      string
-	ConnectorUrl       *string
-	Department         *string
-	Fields             []byte
-	FactsSchema        []byte
-	CheckUrl           *string
-	FactKeys           []byte
-	FactPairs          []byte
-	FactsValidSeconds  int64
-	CheckWithinSeconds int64
-	FactsOnly          bool
-	ClaimFields        []byte
-	FactsFromRecord    bool
-	Id                 uuid.UUID
+	Description         string
+	Risk                string
+	WaitSeconds         int64
+	DeliverSeconds      int64
+	MayExecute          bool
+	Schema              []byte
+	ConnectorKind       string
+	ConnectorUrl        *string
+	Department          *string
+	Fields              []byte
+	FactsSchema         []byte
+	CheckUrl            *string
+	FactKeys            []byte
+	FactPairs           []byte
+	FactsValidSeconds   int64
+	CheckWithinSeconds  int64
+	FactsOnly           bool
+	ClaimFields         []byte
+	FactsFromRecord     bool
+	KeyField            *string
+	PerKeyCount         *int64
+	PerKeyWindowSeconds *int64
+	Id                  uuid.UUID
 }
 
 func (q *Queries) UpdateAction(ctx context.Context, arg UpdateActionParams) error {
@@ -319,6 +343,9 @@ func (q *Queries) UpdateAction(ctx context.Context, arg UpdateActionParams) erro
 		arg.FactsOnly,
 		arg.ClaimFields,
 		arg.FactsFromRecord,
+		arg.KeyField,
+		arg.PerKeyCount,
+		arg.PerKeyWindowSeconds,
 		arg.Id,
 	)
 	return err

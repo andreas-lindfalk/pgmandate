@@ -37,7 +37,10 @@ func toBasis(b *proposals.ExecutionBasis) *mandatev1.ExecutionBasis {
 	}
 	out := &mandatev1.ExecutionBasis{MandateId: b.MandateId.String(), PolicyRef: b.PolicyRef, MaxRisk: b.MaxRisk, Condition: b.Condition}
 	for _, budget := range b.Budgets {
-		out.Budgets = append(out.Budgets, &mandatev1.Budget{Kind: budget.Kind, Limit: budget.Limit, Spent: budget.Spent})
+		out.Budgets = append(out.Budgets, &mandatev1.Budget{Kind: budget.Kind, Limit: budget.Limit, Spent: budget.Spent, WindowSeconds: budget.WindowSeconds})
+	}
+	if k := b.PerKey; k != nil {
+		out.PerKey = &mandatev1.PerKeyBasis{Field: k.Field, Limit: k.Limit, WindowSeconds: k.WindowSeconds, Spent: k.Spent}
 	}
 	if f := b.Facts; f != nil {
 		out.Facts = &mandatev1.BasisFacts{AttestationId: f.AttestationId.String(), Sha256: f.Sha256, KeyId: f.KeyId, CheckedAt: ts(f.CheckedAt), Source: f.Source, AsOf: tsPtr(f.AsOf)}
@@ -85,6 +88,17 @@ func toFacts(checks []facts.Check, p proposals.Proposal, spec *proposals.FactsSp
 	return out
 }
 
+// toKeyUse is what was carried out for a waiting proposal's key under its
+// action's cap; nil where there is no cap, or no key to count by.
+func toKeyUse(use *proposals.KeyUse) *mandatev1.PerKeyUse {
+	if use == nil {
+		return nil
+	}
+	return &mandatev1.PerKeyUse{
+		Field: use.Field, KeyJson: string(use.Key), Cap: toAtMost(use.Cap), CarriedOut: use.CarriedOut, RoomAt: tsPtr(use.RoomAt),
+	}
+}
+
 func toDelivery(d deliveries.Delivery) *mandatev1.Delivery {
 	return &mandatev1.Delivery{
 		Id: d.Id.String(), Status: d.Status, Attempts: int32(d.AttemptsStarted), AttemptsUnsent: int32(d.AttemptsUnsent), //nolint:gosec // small counts
@@ -113,6 +127,7 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		DecidedAt: tsText(p.DecidedAt), DecisionNote: p.DecisionNote, CreatedAt: tsText(&p.CreatedAt), ExecutionBasis: toBasis(p.ExecutionBasis),
 		SkipReason: skipReason, ProposedPayloadJson: string(p.ProposedPayload), Rationale: p.Rationale, DryRun: p.DryRun,
 		Kind: p.Kind, NoActionReason: p.NoActionReason, AsOf: tsPtr(p.AsOf),
+		KeyField: p.KeyField, KeyJson: string(p.KeyValue),
 		Provenance: &mandatev1.Provenance{
 			Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		},
@@ -404,6 +419,13 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		}
 		if found {
 			resp.Proposal.ApprovalRisk = proposals.RiskAtApproval(action, p)
+			// What was carried out for its key, for the person who decides:
+			// a person is not held to the cap, and sees what it counts.
+			use, err := h.kernel.Proposals.KeyUse(ctx, action, p)
+			if err != nil {
+				return nil, fault.ToConnect(err)
+			}
+			resp.Proposal.PerKey = toKeyUse(use)
 		}
 		if mandates.Explained(resp.Proposal.SkipReason) {
 			if resp.Proposal.UnmetConditions, err = h.kernel.UnmetOf(ctx, p, true); err != nil {

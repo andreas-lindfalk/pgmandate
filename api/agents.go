@@ -143,11 +143,16 @@ func (h *agentHandler) ExplainAgents(ctx context.Context, req *mandatev1.Explain
 			action := &mandatev1.ExplainedAction{
 				Action: x.Action, Risk: x.Risk, Autonomous: x.Autonomy.Autonomous, Conditional: x.Autonomy.Conditional,
 				Family: x.Autonomy.Family, Why: x.Autonomy.Why, MaxRisk: x.Autonomy.MaxRisk, BudgetSpent: x.BudgetSpent, Text: x.Text,
+				WindowFull: x.WindowFull, KeyField: x.KeyField,
+			}
+			if x.PerKey != nil {
+				action.PerKey = toAtMost(*x.PerKey)
 			}
 			for _, c := range x.Mandates {
 				action.Mandates = append(action.Mandates, &mandatev1.CoveringMandate{
 					Id: c.Mandate.Id.String(), PolicyRef: c.Mandate.PolicyRef, MaxRisk: c.Mandate.MaxRisk, Condition: c.Mandate.Condition,
 					BudgetCount: c.Mandate.BudgetCount, Remaining: c.Remaining, EveryAgent: c.Mandate.AgentId == nil,
+					AtMost: toAtMosts(c.Mandate.AtMost), SpentWithin: c.Within,
 				})
 			}
 			agent.Actions = append(agent.Actions, action)

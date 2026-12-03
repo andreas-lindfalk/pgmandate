@@ -17,6 +17,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 )
 
 // run is one apply: the kernel, the database's clock, and the agents by
@@ -162,7 +163,8 @@ func Lock(ctx context.Context, k *pgmandate.Kernel, tenantId uuid.UUID) (release
 // Describe is the tenant's setup as a file: what a plan of it against the
 // same tenant finds nothing to change in. Mandates a file cannot name, one
 // of a revoked agent among them, are returned apart: applying the file
-// revokes them, since it does not have them.
+// revokes them, since it does not have them. So is a mandate with an "at
+// most" whose window a file cannot write.
 func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) {
 	have, err := read(ctx, k)
 	if err != nil {
@@ -194,7 +196,8 @@ func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) 
 		// either: twice, it would be read as a mistake. Applying the file
 		// keeps one and revokes the other.
 		same := func(t terms) bool { return t.equal(h.terms) }
-		if !h.matchable || slices.ContainsFunc(written, same) {
+		odd := func(a mandates.AtMost) bool { return !writable(a) }
+		if !h.matchable || slices.ContainsFunc(h.terms.AtMost, odd) || slices.ContainsFunc(written, same) {
 			unnamed = append(unnamed, capital(h.terms.sentence()))
 			continue
 		}
@@ -202,7 +205,7 @@ func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) 
 		t := h.terms
 		file.Mandates = append(file.Mandates, Mandate{
 			Agent: t.Agent, Actions: t.Actions, MaxRisk: t.MaxRisk, Budget: t.Budget, Condition: t.Condition, Policy: t.Policy,
-			Department: t.Department, Until: t.Until,
+			Department: t.Department, Until: t.Until, AtMost: atMostOf(t.AtMost),
 		})
 	}
 	// A steady order: by agent, then policy reference, then what it covers.
@@ -224,7 +227,14 @@ func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) 
 func actionOf(a actions.Action) (Action, error) {
 	out := Action{
 		Key: a.Key, Description: a.Description, Risk: a.Risk, WithoutAPerson: a.MayExecute, Connector: a.ConnectorKind, Url: a.ConnectorUrl,
-		Department: a.Department,
+		Department: a.Department, KeyField: a.KeyField,
+	}
+	if a.PerKey != nil {
+		if !writable(*a.PerKey) {
+			return Action{}, fmt.Errorf("action %s: its cap per key has a window of %s, and a file writes a window in whole minutes, hours or days: define it with such a window first",
+				a.Key, mandates.FormatWindow(a.PerKey.Window()))
+		}
+		out.PerKey = &PerKey{AtMost: a.PerKey.Count, Window: Window(a.PerKey.Window())}
 	}
 	if a.WaitLimit != actions.DefaultWaitLimit {
 		out.Wait = Duration(a.WaitLimit)
@@ -257,6 +267,25 @@ func actionOf(a actions.Action) (Action, error) {
 	}
 	out.Facts = facts
 	return out, nil
+}
+
+// writable says whether a file can write a window: the services take one
+// in whole seconds, and a file says whole minutes, hours or days. One of
+// odd seconds would be written as a window the file itself does not read.
+func writable(a mandates.AtMost) bool {
+	return a.Window() >= time.Minute && a.Window()%time.Minute == 0
+}
+
+// atMostOf are a mandate's "at most" as a file writes them.
+func atMostOf(list []mandates.AtMost) []AtMost {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]AtMost, 0, len(list))
+	for _, a := range list {
+		out = append(out, AtMost{Count: a.Count, Window: Window(a.Window())})
+	}
+	return out
 }
 
 // yamlOf reads JSON into values YAML writes as a person would: a number as

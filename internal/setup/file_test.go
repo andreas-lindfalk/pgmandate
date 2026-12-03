@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 )
 
 const whole = `
@@ -25,12 +26,17 @@ actions:
       schema: {type: object}
       valid_for: 30m
       check_within: 45s
+    key_field: customer_id
+    per_key: {at_most: 1, window: 90d}
 agents:
   - {name: billing-bot, mode: dry_run, only_proposes: true}
 mandates:
   - agent: billing-bot
     actions: [refunds.issue]
     budget: 20
+    at_most:
+      - {count: 5, window: 1h}
+      - {count: 2, window: 30m}
     policy: "P-1 §2"
     until: 2027-03-01
 `
@@ -49,6 +55,11 @@ func TestAFileIsReadAsItIsWritten(t *testing.T) {
 	require.JSONEq(t, `{"type":"object","properties":{"amount":{"type":"number","maximum":4000}}}`, string(in.Schema))
 	require.Equal(t, "webhook", in.Connector, "a url makes it a webhook")
 	require.Equal(t, 30*time.Minute, in.FactsValidFor)
+	require.Equal(t, "customer_id", in.KeyField)
+	require.Equal(t, &mandates.AtMost{Count: 1, WindowSeconds: 90 * 24 * 3600}, in.PerKey, "a day is 24 hours")
+	require.Equal(t, []AtMost{{Count: 5, Window: Window(time.Hour)}, {Count: 2, Window: Window(30 * time.Minute)}}, file.Mandates[0].AtMost)
+	require.Equal(t, []mandates.AtMost{{Count: 5, WindowSeconds: 3600}, {Count: 2, WindowSeconds: 1800}}, file.Mandates[0].atMost(), "as written, for the grant")
+	require.Equal(t, []mandates.AtMost{{Count: 2, WindowSeconds: 1800}, {Count: 5, WindowSeconds: 3600}}, termsOf(file.Mandates[0]).AtMost, "the shortest window first, as a term")
 	require.Equal(t, Date{2027, 3, 1}, file.Mandates[0].Until)
 	require.Equal(t, "2027-03-01", file.Mandates[0].Until.String())
 	require.True(t, file.Agents[0].OnlyProposes)
@@ -59,6 +70,9 @@ func TestAFileIsReadAsItIsWritten(t *testing.T) {
 	in, err = asJson.Actions[0].input()
 	require.NoError(t, err)
 	require.Equal(t, "none", in.Connector, "without a url it is not connected yet")
+	require.Empty(t, in.KeyField)
+	require.Nil(t, in.PerKey, "no cap unless the file says one")
+	require.Nil(t, asJson.Mandates[0].atMost())
 }
 
 // A file that is not what the version reads is refused with why: a key it
@@ -66,6 +80,7 @@ func TestAFileIsReadAsItIsWritten(t *testing.T) {
 // grant a mandate without one.
 func TestAFileIsReadStrictly(t *testing.T) {
 	mandate := "version: 1\nmandates:\n  - actions: [a.b]\n    budget: 1\n    policy: P\n    until: 2027-03-01\n"
+	keyed := "version: 1\nactions:\n  - key: a.b\n    risk: low\n    key_field: customer_id\n"
 	for text, why := range map[string]string{
 		``:                                     "the file is empty",
 		`actions: []`:                          "version: 1 is required",
@@ -135,6 +150,54 @@ func TestAFileIsReadStrictly(t *testing.T) {
 		mandate + "  - actions: [a.b]\n    policy: P\n    budget: 1\n    until: 2027-03-01\n": "mandates 1 and 2 (P) say the same",
 		// A name is the same with space around it.
 		"version: 1\nagents: [{name: 'bot ', mode: live}, {name: bot, mode: live}]\n": "the agent bot is in the file twice",
+		// A cap per key and an "at most" are held to the same: a key that is
+		// not known is refused with its line, never read as no cap.
+		keyed + "    per_key: {at_most: 1, window: 90d, per: customer}\n":   "line 6: field per not found in type setup.PerKey",
+		keyed + "    per_key: {count: 1, window: 90d}\n":                    "line 6: field count not found in type setup.PerKey",
+		keyed + "    per_key:\n      at_most: 1\n      windows: 90d\n":      "line 8: field windows not found in type setup.PerKey",
+		mandate + "    at_most:\n      - {count: 20, window: 1h, per: x}\n": "line 8: field per not found in type setup.AtMost",
+		mandate + "    at_most: [{at_most: 20, window: 1h}]\n":              "line 7: field at_most not found in type setup.AtMost",
+		mandate + "    atmost: [{count: 20, window: 1h}]\n":                 "line 7: field atmost not found in type setup.Mandate",
+		mandate + "    at_most: 20/1h\n":                                    "cannot unmarshal",
+		// A cap counts per key, so it needs the field that names one.
+		"version: 1\nactions: [{key: a.b, risk: low, per_key: {at_most: 1, window: 90d}}]\n": "action a.b: per_key needs a key_field: the payload field that says whom or what a proposal is for",
+		// A window is a whole number and m, h or d, and nothing else.
+		keyed + "    per_key: {at_most: 1, window: soon}\n":                `line 6: "soon" is not a window: a whole number and m, h or d, such as 30m, 1h or 90d`,
+		keyed + "    per_key: {at_most: 1, window: 90}\n":                  `"90" is not a window: a whole number and m, h or d`,
+		keyed + "    per_key: {at_most: 1, window: 1.5h}\n":                `"1.5h" is not a window`,
+		keyed + "    per_key: {at_most: 1, window: 90s}\n":                 `"90s" is not a window`,
+		keyed + "    per_key: {at_most: 1, window: 2w}\n":                  `"2w" is not a window`,
+		keyed + "    per_key: {at_most: 1, window: 0d}\n":                  `"0d" is not a window`,
+		keyed + "    per_key: {at_most: 1, window: [90d]}\n":               "line 6: a window is a whole number and m, h or d, such as 30m, 1h or 90d",
+		mandate + "    at_most: [{count: 20, window: an hour}]\n":          `line 7: "an hour" is not a window: a whole number and m, h or d, such as 30m, 1h or 90d`,
+		mandate + "    at_most:\n      - count: 20\n        window: -1h\n": `line 9: "-1h" is not a window`,
+		// Both are always said, and with nothing after them they are not
+		// read as no cap.
+		keyed + "    per_key: {window: 90d}\n":                        "action a.b: per_key says how many and within which window, such as {at_most: 1, window: 90d}",
+		keyed + "    per_key: {at_most: 1}\n":                         "action a.b: per_key says how many and within which window",
+		keyed + "    per_key: {}\n":                                   "action a.b: per_key says how many and within which window",
+		keyed + "    per_key:\n":                                      "per_key is there with nothing after it: give it a value, or leave the line out (left out, nothing caps what is carried out per key)",
+		keyed + "    per_key: {at_most: 1, window: }\n":               "window is there with nothing after it",
+		"version: 1\nactions: [{key: a.b, risk: low, key_field: }]\n": "key_field is there with nothing after it",
+		mandate + "    at_most: [{window: 1h}]\n":                     "mandate 1 (P): each at_most says how many and within which window, such as {count: 20, window: 1h}",
+		mandate + "    at_most: [{count: 20}]\n":                      "mandate 1 (P): each at_most says how many and within which window",
+		mandate + "    at_most:\n      -\n":                           "line 8: an entry of at_most is there with nothing in it: give it a value, or leave the line out",
+		mandate + "    at_most:\n      - # {count: 20, window: 1h}\n": "line 8: an entry of at_most is there with nothing in it",
+		mandate + "    at_most: [{count: 20, window: 1h}, ~]\n":       "line 7: an entry of at_most is there with nothing in it",
+		mandate + "    at_most: [{}]\n":                               "mandate 1 (P): each at_most says how many and within which window",
+		"version: 1\nmandates:\n  - actions: [a.b, '']\n    budget: 1\n    policy: P\n    until: 2027-03-01\n": "line 3: an entry of actions is there with nothing in it",
+		mandate + "    at_most:\n": "at_most is there with nothing after it",
+		// A count is a whole number in plain digits, as a budget is.
+		keyed + "    per_key: {at_most: 1.5, window: 90d}\n":     "at_most is a whole number in plain digits, and this says 1.5",
+		keyed + "    per_key: {at_most: 0x1, window: 90d}\n":     "at_most is a whole number in plain digits, and this says 0x1",
+		mandate + "    at_most: [{count: 2.9, window: 1h}]\n":    "count is a whole number in plain digits, and this says 2.9",
+		mandate + "    at_most: [{count: 1_000, window: 1h}]\n":  "count is a whole number in plain digits, and this says 1_000",
+		mandate + "    at_most: [{count: twenty, window: 1h}]\n": "cannot unmarshal",
+		// Up to three "at most": a fourth is refused, not dropped.
+		mandate + "    at_most: [{count: 1, window: 1m}, {count: 2, window: 1h}, {count: 3, window: 1d}, {count: 4, window: 7d}]\n": `mandate 1 (P): at_most has 4 entries, and a mandate says "at most" up to three times`,
+		// A mandate twice is one mandate twice, whatever order its "at most"
+		// are written in.
+		mandate + "    at_most: [{count: 1, window: 1m}, {count: 2, window: 1h}]\n  - actions: [a.b]\n    policy: P\n    budget: 1\n    until: 2027-03-01\n    at_most: [{count: 2, window: 60m}, {count: 1, window: 1m}]\n": "mandates 1 and 2 (P) say the same",
 	} {
 		_, err := Parse([]byte(text))
 		require.Error(t, err, "input %q", text)
@@ -152,6 +215,19 @@ func TestAFileIsReadStrictly(t *testing.T) {
 	exact, err := file.Actions[0].input()
 	require.NoError(t, err)
 	require.JSONEq(t, `{"default":null,"const":"2027-03-01","enum":["",null]}`, string(exact.Schema), "a date in a schema stays the text it is")
+	// Three "at most" are read, and the same mandate with another "at most"
+	// is another mandate: both are granted, as two budgets would be.
+	file, err = Parse([]byte(mandate + "    at_most: [{count: 1, window: 1m}, {count: 2, window: 1h}, {count: 3, window: 366d}]\n  - actions: [a.b]\n    policy: P\n    budget: 1\n    until: 2027-03-01\n"))
+	require.NoError(t, err)
+	require.Len(t, file.Mandates[0].AtMost, 3)
+	require.Empty(t, file.Mandates[1].AtMost)
+	// A key field without a cap is a key and nothing more; an empty list
+	// of "at most" is written, and asks for none.
+	file, err = Parse([]byte(keyed + "mandates: [{actions: [a.b], budget: 1, policy: P, until: 2027-03-01, at_most: []}]\n"))
+	require.NoError(t, err)
+	require.Equal(t, "customer_id", file.Actions[0].KeyField)
+	require.Nil(t, file.Actions[0].PerKey)
+	require.Empty(t, file.Mandates[0].AtMost)
 	// A name is trimmed, as the services store it.
 	file, err = Parse([]byte("version: 1\nagents: [{name: ' bot ', mode: live}]\nmandates: [{agent: ' bot', actions: [a.b], budget: 1, policy: P, until: 2027-03-01}]\n"))
 	require.NoError(t, err)
@@ -236,9 +312,25 @@ func TestAFileIsWrittenAsAPersonWritesIt(t *testing.T) {
 	require.Contains(t, text, "deliver_within: 90m\n")
 	require.Contains(t, text, "check_within: 45s\n")
 	require.Contains(t, text, "maximum: 4000\n")
+	require.Contains(t, text, "    key_field: customer_id\n    per_key:\n      at_most: 1\n      window: 90d\n")
+	require.Contains(t, text, "    budget: 20\n    at_most:\n      - count: 5\n        window: 1h\n      - count: 2\n        window: 30m\n")
 	again, err := Parse(written)
 	require.NoError(t, err)
 	require.Equal(t, file, again)
+
+	// A window is written in the largest unit that holds it whole, and
+	// read back as the same window.
+	for window, want := range map[time.Duration]string{
+		time.Minute: "1m", 90 * time.Minute: "90m", 60 * time.Minute: "1h", 36 * time.Hour: "36h", 48 * time.Hour: "2d",
+		90 * 24 * time.Hour: "90d", 366 * 24 * time.Hour: "366d",
+	} {
+		out, err := File{Version: 1, Mandates: []Mandate{{Actions: []string{"a.b"}, Budget: 1, Policy: "P", Until: Date{2027, 3, 1}, AtMost: []AtMost{{Count: 3, Window: Window(window)}}}}}.Marshal()
+		require.NoError(t, err)
+		require.Contains(t, string(out), "window: "+want+"\n")
+		back, err := Parse(out)
+		require.NoError(t, err, string(out))
+		require.Equal(t, Window(window), back.Mandates[0].AtMost[0].Window, "%s read back", want)
+	}
 
 	// A schema's numbers are written as their digits, and read back the same.
 	stored := `{"maxLength": 4000, "multipleOf": 0.5, "big": 12345678901234567890123, "list": [1, {"n": 2}], "const": "2027-03-01"}`

@@ -85,6 +85,16 @@ A periodic River job, `mandate.sweep`, runs every minute on River's leader. It a
 
 Each agent may make at most so many proposals a minute and an hour, 30 and 300 unless an owner sets others. A trigger counts the agent's recent proposals under a lock per agent, so two at once cannot both take the last place, and refuses the rest with SQLSTATE MD429, pgmandate's own code, which reaches the agent as `rate_limited`. A repeat of a request inserts nothing and is not counted, also when it waited while its first copy took the last place.
 
+## Limits per key
+
+An action may name its key field, the payload field that says whom or what a proposal is for, and cap how many are carried out for one key within a rolling window without a person ([design-limits-per-key.md](design-limits-per-key.md)). A mandate may say "at most" within a rolling window, up to three times, beside its month's budget.
+
+The key is the database's to read. The insert trigger takes the action's key field and the key the payload holds there, a string of up to 200 characters or a whole number in one form, and nothing after it changes the field; a person's edit that changes the value changes the key with it.
+
+A mandate's "at most" is counted where its budget is, after the mandate's row lock, over its own executions. The cap is counted over everything carried out of the action for the key, executed under any mandate or approved by a person, after the tenant's log lock: an execution and a person's approval of an action with a cap take that lock before the status changes, so the count an execution makes is of every decision before it. The basis lists each count, and the trigger holds it to its own.
+
+Locks are taken in one order: the proposal, the action, the agent, the mandates, the log.
+
 ## Enforcement
 
 Every transaction declares its scope: tenant, actor kind, actor id, the agent's run id, and, for an execution, the one proposal being executed. Row level security and triggers read that scope. The service checks the rules first and gives readable errors; the database checks them again. Which rules live where is listed in the threat model.
@@ -102,7 +112,7 @@ Deliveries are signed with an Ed25519 key from the environment, never stored in 
 **Why Postgres, and not MySQL, Spanner or SQLite.** The second gate is built from features that Postgres has together and the others lack:
 
 - **Row level security.** Thirteen policies keep each tenant's rows apart from the server's own role, not only in its queries. MySQL and SQLite have no row level security.
-- **Triggers that can refuse.** Thirty-six triggers in PL/pgSQL check each proposal, decision, mandate, check of facts and log entry, and refuse with their own message. They read who is acting from a scope the transaction declares with `set_config`, which lasts for that transaction and no longer. Spanner has no triggers.
+- **Triggers that can refuse.** Thirty-eight triggers in PL/pgSQL check each proposal, decision, mandate, check of facts and log entry, and refuse with their own message. They read who is acting from a scope the transaction declares with `set_config`, which lasts for that transaction and no longer. Spanner has no triggers.
 - **The rule, in the database.** A mandate's condition is kept as a plan in `jsonb`. Postgres checks the plan when the mandate is granted, and evaluates it on the payload actually executed and the facts the decision cites.
 - **The job queue in the same transaction.** Deliveries are jobs in [River](https://riverqueue.com), a queue built on Postgres, so a delivery's job commits with its decision or not at all.
 - **It runs everywhere.** Every cloud offers it managed, setup needs no superuser, and it runs on-premise and in a test container, with no licence to buy.

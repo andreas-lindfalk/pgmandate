@@ -2,6 +2,32 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-03: 0.3.1
+
+- **0.3.1 is cut with limits per key,** the entry below, a day after 0.3.0: the last of the items that decide whether pgmandate is the right layer for an agent's writes, and the fix for a deadlock between a replaced mandate and an execution under it, which 0.3.0 has.
+- **A patch release, since nothing a client or a receiver relies on changes shape.** What is added: fields in the people's API and the agent contract, three reasons a proposal waits, a budget kind and the cap in a delivery's basis, and `-json` on five commands. An agent's `get_proposal` wait may now end sooner than at a decision, when the reason a proposal waits becomes known.
+- **Four migrations since 0.3.0** (`0019` to `0022`). A database is upgraded when the server starts. Two of them build an index without blocking writes; [running.md](running.md#upgrading) says what to do if one is interrupted.
+- **Set a cap or an "at most" once every server runs 0.3.1.** A 0.3.0 server beside the new schema works as before, except that an execution it makes under one of them is refused by the database and waits for a person.
+- **A check, or a delivery, whose deadline had just passed was ended minutes late.** Its job asked to be retried at the deadline; when the last attempt ended a few milliseconds after it, the queue took no retry time behind it and backed off as it does by default, about four minutes after four errors. The retry is now set a second ahead, where the job finds its time up and ends. In 0.3.0 too; found when CI's large demo timed out waiting for one such check.
+- **The README's three pictures stand:** none of them shows what changed.
+
+## 2026-12-03: limits per key
+
+Built as [design-limits-per-key.md](design-limits-per-key.md) sets out, after two reviews of its first version. Migrations `0019` to `0022`.
+
+- **An action names its key field,** the payload field that says whom or what a proposal is for, and may cap how many are carried out for one key within a rolling window without a person. The database reads the key itself and fixes it on the proposal.
+- **The cap is the action's, not a mandate's,** where the roadmap's item had it on a mandate. On one mandate it would be passed by any other mandate that covers the action, such as one for every agent beside an agent's own. On the action it binds them all, and it outlives a mandate that is replaced.
+- **The cap counts what people approved too.** After anything was carried out for a customer, the next for that customer within the window reaches a person, whoever allowed the first. A person is not held to it.
+- **A mandate may say "at most"** within a rolling window, up to three times, beside the month's budget: an hour for a burst, or its whole life for a total. It counts the mandate's own executions, under the mandate's lock, as the budget does.
+- **The cap is counted under the tenant's log lock,** which every decision takes anyway. An execution and a person's approval of an action with a cap take it before the status changes. The locks are taken in one order: the proposal, the action, the agent, the mandates, the log.
+- **A grant that replaces a mandate could deadlock with an execution under it,** on `main` until now: it wrote to the log before it locked the old mandate. It locks the mandate first now. An execution that meets a replacement then reads the mandates again, and where the grant began after the execution did, is run again in a new transaction: a mandate holds from its grant's start, and the database's clock in a transaction is that transaction's start. A proposal is not left to a person for having been executed while its mandate was replaced.
+- **The delivery contract's basis gained a budget of kind `window` and the cap per key, within version 2** ([delivery-v2.schema.json](delivery-v2.schema.json)). Fields were added and one list of values grew; nothing a receiver must read changed. A receiver that validates deliveries against the schema takes this release's schema before its tenant sets an "at most".
+- **A dry run is held to both and spends nothing,** as with the budget. The roadmap's tally of their own for dry runs is not built: a tally per key cannot tell a second replay of the same cases from a second request for the same customer. It moves to roadmap item 5, with the case reference.
+- **The try counts them,** in the order the proposals were made. It says where its figures differ from an execution's: a replay counts when it was replayed, the counts start empty where its window starts, and with one agent named it does not see what other agents had carried out.
+- **Three small things from the showcase:** an agent's `get_proposal` wait ends when the reason its proposal waits is known; `tenant create`, `agent create`, `agent token`, `sign-in-link` and `try` print JSON with `-json`; and the showcase's README says what its model interface is.
+- **An index on a table that exists is built without blocking, in a file of its own.** [schema.md](schema.md) is the guide to changing the schema without stopping a tenant, and [AGENTS.md](../AGENTS.md) points to it.
+- **One migration that had reached `main` was changed,** against the rule, on the maintainer's word: `0018` built an index on the log inside its transaction, which held every write to the log until it was done. The index moved to `0019`, built `CONCURRENTLY`. No database but the maintainer's own and the pre-pilot's had run `0018`, and one that had keeps its index. The rule stands for every other migration.
+
 ## 2026-12-02: 0.3.0
 
 - **0.3.0 is cut** now that taking pgmandate into use is done as a whole, as decided below. It holds everything since 0.2.0: checks that hold up against slow checkers, a plain setup (one model page, reasons in plain words, `explain`), the overview and the operational minimum, the web UI overhaul, a stand-in checker on the command line, a tenant's setup as a file with `plan` and `apply`, the README as one page with the quickstart held to CI, and the showcase example.

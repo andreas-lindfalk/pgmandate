@@ -102,6 +102,8 @@ The code, the UI and the documents use these words.
 | **Mandate** | A person's standing permission for an agent. It sets which actions, up to which risk, under which condition on the payload or the facts, within which budget, resting on which policy reference, and until when. It is a row a named person granted. |
 | **Condition** | An expression on the payload, or on the facts, that narrows a mandate, such as `payload.amount <= 200` or `facts.amount_paid <= 200`. It is written in a subset of CEL (see [Rules on the payload](#rules-on-the-payload) and [design](design.md#conditions)). The service and the database evaluate the same compiled plan. |
 | **Budget** | How many executions a mandate may allow per UTC calendar month. An amount of money as a second limit beside the count is planned ([roadmap](roadmap.md)). |
+| **At most** | A mandate's bound within a rolling window, beside the month: at most so many executions in an hour, or over its whole life. Up to three. |
+| **Key and cap per key** | An action's *key field* is the payload field that says whom or what a proposal is for, such as `customer_id`. Its *cap per key* is how many may be carried out for one key within a rolling window without a person. It is the action's, so it binds every mandate; it counts what people approved too; and a person is not held to it ([design-limits-per-key.md](design-limits-per-key.md)). |
 | **Policy reference** | The name of the document a mandate rests on, such as `AI-POLICY-2026-01 §4`. It is recorded with every decision the mandate allows. pgmandate neither stores nor checks the document. |
 | **Decision** | A person's approval, edit or rejection, or a mandate's allowance. An allowance records its *basis*: the mandate, the policy reference, the risk limit, the condition and the budget at that moment. |
 | **Connector, receiver** | Where a decision goes to be carried out. The connector is the signed webhook address defined on the action. The receiver is the service that answers there. A Go service that embeds pgmandate can instead carry an action out in its own code, in the same database transaction that decides it (a *builtin* action). An action may also be defined before it is connected (connector *none*): only dry runs propose it, and nothing of it is approved or carried out. |
@@ -351,7 +353,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.3.0. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and [the quickstart](quickstart.md) walks the core loop, as CI does on every change.
+Version 0.3.1. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and [the quickstart](quickstart.md) walks the core loop, as CI does on every change.
 
 - No production users.
 - No external security review.

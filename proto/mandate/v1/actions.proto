@@ -78,6 +78,27 @@ message Action {
   bool facts_only = 26;
   repeated string claim_fields = 27;
   bool facts_from_record = 28;
+  // The payload field that says whom or what a proposal is for, as a
+  // dotted path, such as customer_id; empty for none
+  // (docs/design-limits-per-key.md).
+  string key_field = 29;
+  // The cap per key: how many of the action may be carried out for one key
+  // within a window before the next waits for a person. It binds every
+  // mandate, and counts what people approved too. Unset for none.
+  AtMost per_key = 30;
+  // What an owner should know about the key field as it is defined, none
+  // of it a refusal: a text key with no pattern, or one that is neither
+  // paired with a fact nor what the receiver acts on.
+  repeated string key_notes = 31;
+}
+
+// A count within a rolling window: an action's cap per key, or a
+// mandate's bound over another time than the month.
+message AtMost {
+  // 1 to 1000000000.
+  int64 count = 1;
+  // The window's length in seconds: 60 to 31622400, 366 days of 24 hours.
+  int64 window_seconds = 2;
 }
 
 // A key whose signature on facts an action accepts.
@@ -156,10 +177,20 @@ message DefineActionRequest {
   bool facts_only = 19;
   repeated string claim_fields = 20;
   bool facts_from_record = 21;
+  // The key field: a payload path the schema requires, as a string or an
+  // integer, on every object on its way; empty for none. And the cap per
+  // key, only with a key field; unset for none. As every other setting,
+  // both are replaced: left out, the action has neither.
+  string key_field = 22;
+  AtMost per_key = 23;
 }
 
 message DefineActionResponse {
   Action action = 1;
+  // What to know about the change that did not stop it: a key field that
+  // changed starts the counts per key again, since what was carried out
+  // before is named by the old field.
+  repeated string notes = 2;
 }
 
 message RemoveActionRequest {

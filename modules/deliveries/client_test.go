@@ -207,8 +207,18 @@ func TestNextRetryStopsAtTheLastMomentAnAttemptMayOpen(t *testing.T) {
 	// the delivery finishes, rather than looping at once.
 	near := time.Now().Add(RequestTimeout + RequestTimeout/2)
 	require.Equal(t, Delivery{NotAfter: near}.SendAgainBefore(), w.NextRetry(job(near)), "past the final try, the retry finishes the delivery")
+	// A deadline already passed is retried a moment ahead, never at a time
+	// behind: River takes none, and would back off for minutes, where the
+	// retry should find the time up and finish the delivery at once.
 	gone := time.Now().Add(-time.Minute)
-	require.Equal(t, Delivery{NotAfter: gone}.SendAgainBefore(), w.NextRetry(job(gone)), "a passed deadline finishes the delivery")
+	before = time.Now()
+	next = w.NextRetry(job(gone))
+	require.True(t, next.After(before), "a retry is never set behind now")
+	require.False(t, next.After(time.Now().Add(2*time.Second)), "a passed deadline finishes the delivery at once, not after a backoff")
+	justGone := Delivery{NotAfter: time.Now().Add(RequestTimeout - 2*time.Millisecond)}
+	next = w.NextRetry(job(justGone.NotAfter))
+	require.True(t, next.After(time.Now()), "a last moment passed by milliseconds is still retried ahead")
+	require.False(t, next.After(time.Now().Add(2*time.Second)))
 
 	later := time.Now().Add(24 * time.Hour)
 	before = time.Now()

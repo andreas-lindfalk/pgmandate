@@ -115,6 +115,12 @@ type Action struct {
 	// Facts is what the action declares about facts a checker attests, or
 	// nil when it declares none.
 	Facts *FactsSpec
+	// KeyField is the payload field that says whom or what a proposal is
+	// for, and PerKey the action's cap: how many may be carried out for one
+	// key within a window before the next waits for a person
+	// (docs/design-limits-per-key.md). No cap without a key field.
+	KeyField string
+	PerKey   *mandates.AtMost
 }
 
 // Webhook is where a decided proposal is delivered.
@@ -203,6 +209,11 @@ type Proposal struct {
 	// AsOf is the time a dry run's proposal asks the facts as of, as the
 	// agent stated it, or nil for now.
 	AsOf *time.Time
+	// KeyField is its action's key field when it was made, and KeyValue the
+	// key its payload holds there, as JSON: a string, or a whole number.
+	// Both are the database's to set; empty and nil when it has no key.
+	KeyField string
+	KeyValue json.RawMessage
 }
 
 // ExecutionBasis is what allowed a proposal to be executed without a
@@ -213,23 +224,45 @@ type ExecutionBasis struct {
 	MandateId uuid.UUID `json:"mandateId"`
 	PolicyRef string    `json:"policyRef"`
 	MaxRisk   string    `json:"maxRisk"`
-	// Budgets are the mandate's budgets: today one, a count.
+	// Budgets are the mandate's budgets: the month's count first, then one
+	// for each of its "at most", in the mandate's order.
 	Budgets []Budget `json:"budgets"`
 	// Condition is the mandate's condition, which held for the payload.
 	Condition string `json:"condition,omitempty"`
 	// Facts are the facts it rested on, for an action that declares them.
 	Facts *FactsBasis `json:"facts,omitempty"`
+	// PerKey is the action's cap per key as it was counted, for an action
+	// that has one.
+	PerKey *PerKeyBasis `json:"perKey,omitempty"`
 }
 
-// BudgetCount is the kind of budget that counts executions.
-const BudgetCount = "count"
+// PerKeyBasis is an action's cap per key as an execution saw it: the key's
+// field, the cap and its window, and how many had been carried out for the
+// proposal's key within the window before this one. It names the field,
+// never the key: that is in the payload.
+type PerKeyBasis struct {
+	Field         string `json:"field"`
+	Limit         int64  `json:"limit"`
+	WindowSeconds int64  `json:"windowSeconds"`
+	Spent         int64  `json:"spent"`
+}
+
+// The kinds of budget: BudgetCount counts executions in the calendar month,
+// BudgetWindow within a rolling window.
+const (
+	BudgetCount  = "count"
+	BudgetWindow = "window"
+)
 
 // Budget is one of a mandate's budgets as an execution saw it: its kind,
-// its limit per calendar month, and what was spent before this execution.
+// its limit, per calendar month or within its window, and what was spent
+// before this execution.
 type Budget struct {
 	Kind  string `json:"kind"`
 	Limit int64  `json:"limit"`
 	Spent int64  `json:"spent"`
+	// WindowSeconds is the window of a BudgetWindow.
+	WindowSeconds int64 `json:"windowSeconds,omitempty"`
 }
 
 type Input struct {
@@ -1455,6 +1488,13 @@ const (
 	// the agent proposed.
 	SkipActionChanged = "action_changed"
 	SkipFlagged       = "flagged"
+	// SkipKeyLimitReached: the action caps what is carried out per key, and
+	// that many were carried out for this proposal's key within the window.
+	SkipKeyLimitReached = "key_limit_reached"
+	// SkipKeyMissing: the action caps what is carried out per key, and the
+	// proposal has no key: it was made before the action named its key
+	// field, or under another one.
+	SkipKeyMissing = "key_missing"
 	// SkipAgentRevoked is written when the proposing agent is revoked, so its
 	// proposals wait for a person whatever its mandates say.
 	SkipAgentRevoked = "agent_revoked"
@@ -1578,6 +1618,16 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		if check != nil {
 			basis.Facts = basisFacts(*check)
 		}
+		// The action's cap per key is asked last, so its reason says that
+		// everything else would have let the proposal through.
+		perKey, reason, err := perKeyBasis(ctx, tx, q, action, proposal)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return skip(reason)
+		}
+		basis.PerKey = perKey
 		basisJson, err := json.Marshal(basis)
 		if err != nil {
 			return err
@@ -1618,6 +1668,84 @@ func (s *Service) Execute(ctx context.Context, id uuid.UUID, basisFor BasisFor) 
 		return Proposal{}, "", fault.FromDb(err)
 	}
 	return result, skipped, nil
+}
+
+// KeyUse is what was carried out for a proposal's key under its action's
+// cap, for the person who decides it.
+type KeyUse struct {
+	Field string
+	// Key is the key as JSON: a string in quotes, or a whole number.
+	Key json.RawMessage
+	Cap mandates.AtMost
+	// CarriedOut is how many of the action were executed or approved for
+	// the key within the window that ends now.
+	CarriedOut int64
+	// RoomAt is when fewer than the cap will be within the window; nil
+	// when there is room now.
+	RoomAt *time.Time
+}
+
+// KeyUse reads, for a proposal with its action's key, how many of the
+// action were carried out for that key within the cap's window, and when
+// the window next has room. It decides nothing and takes no lock: the
+// figure is for a person to read. Nil for an action without a cap, and for
+// a proposal without the action's key.
+func (s *Service) KeyUse(ctx context.Context, action Action, proposal Proposal) (*KeyUse, error) {
+	if action.PerKey == nil || len(proposal.KeyValue) == 0 || proposal.KeyField != action.KeyField {
+		return nil, nil
+	}
+	use := &KeyUse{Field: proposal.KeyField, Key: proposal.KeyValue, Cap: *action.PerKey}
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := repo.New(tx)
+		var err error
+		use.CarriedOut, err = q.KeyCount(ctx, repo.KeyCountParams{
+			Action: proposal.Action, KeyField: proposal.KeyField, KeyValue: proposal.KeyValue, WindowSeconds: action.PerKey.WindowSeconds,
+		})
+		if err != nil || use.CarriedOut < action.PerKey.Count {
+			return err
+		}
+		roomAt, err := q.KeyRoomAt(ctx, repo.KeyRoomAtParams{
+			Action: proposal.Action, KeyField: proposal.KeyField, KeyValue: proposal.KeyValue,
+			WindowSeconds: action.PerKey.WindowSeconds, Nth: action.PerKey.Count - 1,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		use.RoomAt = &roomAt
+		return err
+	})
+	if err != nil {
+		return nil, fault.FromDb(err)
+	}
+	return use, nil
+}
+
+// perKeyBasis holds a proposal to its action's cap per key, inside the
+// execution's transaction: nil and no reason for an action without one. It
+// takes the tenant's log lock before it counts, which every decision that
+// counts takes before its status changes (mandate.proposals_per_key), so
+// the count is of everything carried out for the key before this one. The
+// database counts again, and holds the basis to its own figure.
+func perKeyBasis(ctx context.Context, tx pgx.Tx, q *repo.Queries, action Action, proposal Proposal) (*PerKeyBasis, string, error) {
+	if action.PerKey == nil {
+		return nil, "", nil
+	}
+	if len(proposal.KeyValue) == 0 || proposal.KeyField != action.KeyField {
+		return nil, SkipKeyMissing, nil
+	}
+	if err := events.Lock(ctx, tx); err != nil {
+		return nil, "", err
+	}
+	spent, err := q.KeyCount(ctx, repo.KeyCountParams{
+		Action: proposal.Action, KeyField: proposal.KeyField, KeyValue: proposal.KeyValue, WindowSeconds: action.PerKey.WindowSeconds,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	if spent >= action.PerKey.Count {
+		return nil, SkipKeyLimitReached, nil
+	}
+	return &PerKeyBasis{Field: action.KeyField, Limit: action.PerKey.Count, WindowSeconds: action.PerKey.WindowSeconds, Spent: spent}, "", nil
 }
 
 // executionGate is what an execution checks of a proposal before it asks
@@ -1898,6 +2026,10 @@ func toProposal(row repo.MandateProposal) Proposal {
 		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), created: row.CreatedAt,
 		ExpiresAt: row.ExpiresAt, DeliverWithin: intervalDuration(row.DeliverWithin), DryRun: row.DryRun,
 		Kind: row.Kind, NoActionReason: deref(row.NoActionReason), AsOf: row.AsOf,
+		KeyField: deref(row.KeyField),
+	}
+	if len(row.KeyValue) > 0 {
+		result.KeyValue = json.RawMessage(row.KeyValue)
 	}
 	if result.Flags == nil {
 		result.Flags = []string{}

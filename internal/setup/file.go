@@ -57,6 +57,17 @@ type Action struct {
 	Department    string   `yaml:"department,omitempty"`
 	Fields        []Field  `yaml:"fields,omitempty"`
 	Facts         *Facts   `yaml:"facts,omitempty"`
+	// KeyField is the payload field that says whom or what a proposal is
+	// for, and PerKey how many are carried out for one key before the next
+	// waits for a person (docs/design-limits-per-key.md).
+	KeyField string  `yaml:"key_field,omitempty"`
+	PerKey   *PerKey `yaml:"per_key,omitempty"`
+}
+
+// PerKey is an action's cap per key: {at_most: 1, window: 90d}.
+type PerKey struct {
+	AtMost int64  `yaml:"at_most"`
+	Window Window `yaml:"window"`
 }
 
 // Field is a payload value a reviewer is shown.
@@ -110,10 +121,13 @@ type Limits struct {
 // Mandate is what runs without a person.
 type Mandate struct {
 	// Agent is an agent's name; left out, every agent of the tenant.
-	Agent      string   `yaml:"agent,omitempty"`
-	Actions    []string `yaml:"actions"`
-	MaxRisk    string   `yaml:"max_risk,omitempty"`
-	Budget     int64    `yaml:"budget"`
+	Agent   string   `yaml:"agent,omitempty"`
+	Actions []string `yaml:"actions"`
+	MaxRisk string   `yaml:"max_risk,omitempty"`
+	Budget  int64    `yaml:"budget"`
+	// AtMost bounds its executions within rolling windows, beside the
+	// budget's month: up to three of {count: 20, window: 1h}.
+	AtMost     []AtMost `yaml:"at_most,omitempty"`
 	Condition  string   `yaml:"condition,omitempty"`
 	Policy     string   `yaml:"policy"`
 	Department string   `yaml:"department,omitempty"`
@@ -122,6 +136,12 @@ type Mandate struct {
 	// Anyway grants a mandate that would allow nothing as it is written,
 	// as the grant's own "anyway" does.
 	Anyway bool `yaml:"anyway,omitempty"`
+}
+
+// AtMost is one "at most" of a mandate: a count within a rolling window.
+type AtMost struct {
+	Count  int64  `yaml:"count"`
+	Window Window `yaml:"window"`
 }
 
 // Schema is a JSON Schema as the file writes it, in YAML or in JSON. Its
@@ -239,6 +259,32 @@ func durationText(d time.Duration) string {
 		return fmt.Sprintf("%dm", d/time.Minute)
 	}
 	return fmt.Sprintf("%ds", d/time.Second)
+}
+
+// Window is a rolling window as the file writes it: a whole number and m,
+// h or d, such as 30m, 1h or 90d, a day being 24 hours. It is read and
+// written as the command line does (mandates.ParseWindow, FormatWindow).
+type Window time.Duration
+
+func (w *Window) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode {
+		return fmt.Errorf("line %d: a window is a whole number and m, h or d, such as 30m, 1h or 90d", node.Line)
+	}
+	parsed, err := mandates.ParseWindow(node.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: %w", node.Line, err)
+	}
+	*w = Window(parsed)
+	return nil
+}
+
+// MarshalYAML writes it in the largest unit that holds it whole, so that
+// what is read back is the same window.
+func (w Window) MarshalYAML() (any, error) { return mandates.FormatWindow(time.Duration(w)), nil }
+
+// atMost is the count and window as the services take them.
+func atMost(count int64, window Window) mandates.AtMost {
+	return mandates.AtMost{Count: count, WindowSeconds: int64(time.Duration(window) / time.Second)}
 }
 
 // Date is a calendar day, UTC, as the file writes it: 2027-03-01.
@@ -390,12 +436,13 @@ func schemaFrom(dir, key, what string, inPlace Schema, file string) (Schema, err
 
 // integerKeys are the keys whose value is a whole number: a fraction would be
 // cut to one without a word.
-var integerKeys = map[string]bool{"version": true, "budget": true, "per_minute": true, "per_hour": true}
+var integerKeys = map[string]bool{"version": true, "budget": true, "per_minute": true, "per_hour": true, "at_most": true, "count": true}
 
 // leftOut says what leaving a key out means, where that is not nothing.
 var leftOut = map[string]string{
 	"agent":     " (left out, the mandate is for every agent of the tenant)",
 	"condition": " (left out, the mandate has no condition)",
+	"per_key":   " (left out, nothing caps what is carried out per key)",
 }
 
 // truths are the keys that are true or false, and written so: YAML also
@@ -445,8 +492,8 @@ func orKey(key string) string {
 // strict finds what a struct would read as something other than what is
 // written, outside a schema: a key inside an entry that is there with
 // nothing after it ("agent:" with its value commented out would otherwise
-// read as no agent, which is every agent), and a fraction where a whole
-// number goes.
+// read as no agent, which is every agent), an entry of a list with nothing
+// in it, and a fraction where a whole number goes.
 func strict(node *yaml.Node, depth int) error {
 	switch node.Kind {
 	case yaml.DocumentNode, yaml.SequenceNode:
@@ -477,6 +524,16 @@ func strict(node *yaml.Node, depth int) error {
 			if truths[key.Value] && value.Kind == yaml.ScalarNode && value.Value != "true" && value.Value != "false" {
 				return fmt.Errorf("line %d: %s is true or false, and this says %s", key.Line, key.Value, value.Value)
 			}
+			// An entry of a list with nothing in it is dropped by YAML, not
+			// read as empty: an "at most" commented away inside its dash
+			// would otherwise be a mandate without it.
+			if value.Kind == yaml.SequenceNode {
+				for _, item := range value.Content {
+					if item.Kind == yaml.ScalarNode && (item.ShortTag() == "!!null" || strings.TrimSpace(item.Value) == "") {
+						return fmt.Errorf("line %d: an entry of %s is there with nothing in it: give it a value, or leave the line out", item.Line, key.Value)
+					}
+				}
+			}
 			if err := strict(value, depth+1); err != nil {
 				return err
 			}
@@ -497,6 +554,10 @@ func (f File) check() error {
 			return fmt.Errorf("the action %s is in the file twice", a.Key)
 		case a.Risk == "":
 			return fmt.Errorf("action %s: risk is low, medium or high, and is always said", a.Key)
+		case a.PerKey != nil && a.KeyField == "":
+			return fmt.Errorf("action %s: per_key needs a key_field: the payload field that says whom or what a proposal is for", a.Key)
+		case a.PerKey != nil && (a.PerKey.AtMost == 0 || a.PerKey.Window == 0):
+			return fmt.Errorf("action %s: per_key says how many and within which window, such as {at_most: 1, window: 90d}", a.Key)
 		}
 		seen[a.Key] = true
 	}
@@ -522,6 +583,10 @@ func (f File) check() error {
 			return fmt.Errorf("mandate %d (%s) names an action twice", i+1, m.Policy)
 		case m.Until.IsZero():
 			return fmt.Errorf("mandate %d (%s): until is the last day it holds, such as 2027-03-01, and is always said", i+1, m.Policy)
+		case len(m.AtMost) > mandates.MaxAtMost:
+			return fmt.Errorf("mandate %d (%s): at_most has %d entries, and a mandate says \"at most\" up to three times", i+1, m.Policy, len(m.AtMost))
+		case slices.ContainsFunc(m.AtMost, func(a AtMost) bool { return a.Count == 0 || a.Window == 0 }):
+			return fmt.Errorf("mandate %d (%s): each at_most says how many and within which window, such as {count: 20, window: 1h}", i+1, m.Policy)
 		}
 		// The same mandate twice would be granted twice, and allow twice
 		// its budget.
@@ -562,6 +627,11 @@ func (a Action) input() (actions.Input, error) {
 	in := actions.Input{
 		Key: a.Key, Description: a.Description, Risk: a.Risk, WaitLimit: time.Duration(a.Wait), DeliverWithin: time.Duration(a.DeliverWithin),
 		MayExecute: a.WithoutAPerson, Schema: schema, Connector: connector, Url: a.Url, Department: a.Department,
+		KeyField: a.KeyField,
+	}
+	if a.PerKey != nil {
+		perKey := atMost(a.PerKey.AtMost, a.PerKey.Window)
+		in.PerKey = &perKey
 	}
 	for _, f := range a.Fields {
 		in.Fields = append(in.Fields, actions.Field{Path: f.Path, Label: f.Label, Link: f.Link})

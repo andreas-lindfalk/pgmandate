@@ -163,8 +163,42 @@ mandates:
     until: 2027-03-01               # the last day it holds
 ```
 
+Limits beside the budget are three more keys, each optional: `key_field` and `per_key` on an action, and `at_most` on a mandate. Here they are in a whole file, for at most one refund per customer in 90 days without a person, and at most 20 refunds in any hour under this mandate:
+
+```yaml
+version: 1
+actions:
+  - key: refunds.issue
+    risk: low
+    without_a_person: true
+    url: https://shop.example/hooks/pgmandate
+    schema:
+      type: object
+      required: [customer_id, order_id]     # the key field must be required
+      properties:
+        customer_id: {type: string, pattern: "^C-[0-9]+$"}   # a text key gets a pattern: keys are compared exactly
+        order_id: {type: string}
+    key_field: customer_id                  # whom a proposal is for
+    per_key: {at_most: 1, window: 90d}      # the action's cap: it binds every mandate, and a person can still approve
+agents:
+  - name: refund-bot
+    mode: live
+mandates:
+  - agent: refund-bot
+    actions: [refunds.issue]
+    budget: 200
+    at_most:
+      - {count: 20, window: 1h}             # this mandate's own executions, up to three of these
+    policy: AI policy v1
+    until: 2027-03-01                       # at most 366 days from the grant
+```
+
+The second refund for a customer within 90 days then waits for a person with `key_limit_reached`, whoever allowed the first, a person included; `pgmandate proposals -status pending` and the inbox say which customer and what was carried out for them. [model.md](model.md#terms) has the terms, and [design-limits-per-key.md](design-limits-per-key.md) what is counted and how.
+
+A window is a whole number and `m`, `h` or `d`, a day being 24 hours. On the command line they are `action define -key-field customer_id -per-key 1/90d`, `grant -at-most 20/1h` and `try -at-most 20/1h`.
+
 - **Every change is the one a person makes by hand:** the same checks, the same events, recorded as the person who applied. Only an owner applies.
-- **Mandates are exact.** A mandate in force that the file does not have is revoked. A mandate whose terms changed is revoked and granted anew, and the new one's budget counts from zero this month. The plan says both before anything is done.
+- **Mandates are exact.** A mandate in force that the file does not have is revoked. A mandate whose terms changed is revoked and granted anew, and the new one's budget and its "at most" count from zero. The plan says both before anything is done. An action's cap per key is not a mandate's, and what was carried out for a key stays counted.
 - **Actions and agents the file does not have are left,** and listed. `-prune` removes such actions and revokes such agents; a revoked agent is not brought back.
 - **The plan asks the grant's own checks,** over the actions as the file will leave them: a mandate that would allow nothing as written, or a condition its actions' schemas do not fit, stops the apply, unless the mandate says `anyway: true`.
 - **A key the file's version does not know is an error,** never ignored: a misspelt `condition` must not grant a mandate without one.
@@ -179,14 +213,14 @@ mandates:
 
 ## Running it
 
-One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.3.0`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.3.0 version` prints the release; without arguments it serves.
+One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.3.1`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.3.1 version` prints the release; without arguments it serves.
 
 The compose files run that image. A one-off `migrate` container holds the database owner's credentials; the server connects only as the application role:
 
 ```sh
 export MANDATE_APP_PASSWORD=$(openssl rand -hex 16) MANDATE_OWNER_PASSWORD=$(openssl rand -hex 16)
 export MANDATE_SIGNING_KEY=$(openssl rand -base64 32)
-export MANDATE_VERSION=v0.3.0                         # the release to run: the image's tag
+export MANDATE_VERSION=v0.3.1                         # the release to run: the image's tag
 export MANDATE_OIDC_ISSUER=... MANDATE_OIDC_CLIENT_ID=... MANDATE_OIDC_CLIENT_SECRET=...
 docker compose -f deploy/compose.yaml -f deploy/compose.server.yaml up -d   # --build builds this clone instead
 ```
@@ -257,7 +291,9 @@ What holds today, and what does not yet:
 
 **Migrate first, then deploy the new version.** `pgmandate migrate` says what it did in one line, such as `schema level 13 → 14` or `schema already at level 14`. A server refuses to start on a schema older than itself, since it would answer health checks and fail every write; it reads the schema's level, `mandate.schema_level()`, and says to run `pgmandate migrate`. A server one version older keeps working on the newer schema, so the old revision serves while the migration runs, and going back to it after migrating works. One thing can happen while both run: when an old and a new server write to the same tenant's log at the same moment, the old one's write is refused as breaking the chain, never written wrong, and the agent or person tries again.
 
-Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low. Migration `0017` does the same for deliveries and checks of facts: while its two indexes are built, deliveries and checks wait. Migration `0018` builds one on the log, for the filter by who on *Evidence*: while it is built, nothing is written to the log, so every decision, delivery and agent call waits.
+Before migrating, `migrate` checks the application role, and refuses before it changes anything when the role could get past the rules, naming what to revoke; the old servers keep running meanwhile. Migration `0009` builds an index on the proposals table, which blocks writes to proposals while it is built: on a pilot's database a moment, on a large one longer, so run it when traffic is low. Migration `0017` does the same for deliveries and checks of facts: while its two indexes are built, deliveries and checks wait.
+
+From `0019` on, an index on a table that already holds rows is built without blocking writes (`CREATE INDEX CONCURRENTLY`), in a migration of its own: `0019` builds the log's index for the filter by who on *Evidence*, which `0018` built while holding the log, and `0021` the index the cap per key counts over. Such a build that is interrupted leaves an index marked invalid, and the migration that built it marked as failed. Drop the index (`DROP INDEX CONCURRENTLY mandate.<name>`), set `version` in `schema_migrations_mandate` to the migration before it with `dirty` false, and run `pgmandate migrate` again. [schema.md](schema.md) has the rules a migration follows.
 
 ### Keeping the log's head
 
@@ -328,7 +364,7 @@ To run a commit that is not released, such as `main` beside a pilot, build its i
 make image REF=main TAG=pgmandate:main   # git archive main | docker build -f deploy/Dockerfile ...
 ```
 
-The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.3.0`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.3.0-3-g1a2b3c4`, so a build is never taken for the release.
+The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.3.1`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.3.1-3-g1a2b3c4`, so a build is never taken for the release.
 
 ## Releasing
 
@@ -339,7 +375,7 @@ When the web UI has changed what the README's three pictures show, take them aga
 Push a tag, or publish a release on GitHub with a new tag:
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
-The `release` workflow builds the image for amd64 and arm64, by cross-compiling on the runner, and publishes it as `ghcr.io/andreas-lindfalk/pgmandate:v0.3.0` and `:latest`, reporting `v0.3.0` as its version. The package takes the public repository's visibility, so anyone can pull it; its settings are under your profile's *Packages* tab, *pgmandate*, *Package settings*.
+The `release` workflow builds the image for amd64 and arm64, by cross-compiling on the runner, and publishes it as `ghcr.io/andreas-lindfalk/pgmandate:v0.3.1` and `:latest`, reporting `v0.3.1` as its version. The package takes the public repository's visibility, so anyone can pull it; its settings are under your profile's *Packages* tab, *pgmandate*, *Package settings*.

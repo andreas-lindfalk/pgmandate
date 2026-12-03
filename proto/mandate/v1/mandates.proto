@@ -3,6 +3,7 @@ syntax = "proto3";
 package mandate.v1;
 
 import "google/protobuf/timestamp.proto";
+import "mandate/v1/actions.proto";
 
 option go_package = "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;mandatev1";
 
@@ -45,6 +46,10 @@ message Mandate {
   // The CEL condition on the payload the mandate was granted with; empty
   // when it has none.
   string condition = 14;
+  // Its bounds within rolling windows, beside the month's budget, in the
+  // order granted, and how many it has allowed within each window now.
+  repeated AtMost at_most = 15;
+  repeated int64 spent_within = 16;
 }
 
 message ListMandatesRequest {
@@ -78,6 +83,10 @@ message GrantMandateRequest {
   // The replacement's budget counts from zero this month, as any new
   // mandate's does: a replace can give a spent budget a new start.
   string replaces = 10;
+  // Optional, up to three: at most so many executions under this mandate
+  // within a rolling window, such as 20 in an hour, or a total over its
+  // life. Counted as the budget is, the mandate's own.
+  repeated AtMost at_most = 11;
 }
 
 message GrantMandateResponse {
@@ -106,6 +115,8 @@ message TryMandateRequest {
   // until. Without them, the whole record.
   google.protobuf.Timestamp since = 6;
   google.protobuf.Timestamp until = 7;
+  // Optional bounds within rolling windows, as for a grant.
+  repeated AtMost at_most = 8;
 }
 
 message CheckConditionRequest {
@@ -197,4 +208,11 @@ message TryMandateResponse {
   // allowed: live, they would have waited.
   int64 replica_judged = 17;
   int64 replica_allowed = 18;
+  // Proposals judged against a rolling window: an "at most" of the draft,
+  // or the cap per key of their action. Their figures rest on when each
+  // proposal was made, so a replay of past cases counts when it was
+  // replayed; the counts start empty where the try's window starts; and
+  // with one agent named, what other agents had carried out for a key is
+  // not counted.
+  int64 windowed = 19;
 }

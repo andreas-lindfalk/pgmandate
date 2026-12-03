@@ -1,12 +1,8 @@
 -- Lists that hold up in daily use (docs/design-ui-overhaul.md).
-
--- Evidence's filter by who: the events of one person or agent, newest
--- first, a page at a time. Without it a person's events in a large log are
--- found only by reading the log back from the newest. It is the one index
--- the lists add to the log, and every write to the log pays for it. The
--- other filters need none: by subject, events_subject_idx; by type, read in
--- order of seq; by time, a range of seq (events.Page).
-CREATE INDEX events_actor_idx ON mandate.events (tenant_id, actor_id, seq) WHERE actor_id IS NOT NULL;
+--
+-- The index for Evidence's filter by who was built here, in one transaction
+-- with the rest, which held every write to the log until it was done. It is
+-- built in 0019 now, without blocking (docs/schema.md).
 
 -- What a person must act on for a delivery to end, said once for the
 -- overview, the inbox's Follow up and the alert: settle one whose outcome is

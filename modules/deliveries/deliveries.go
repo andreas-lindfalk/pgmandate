@@ -306,7 +306,9 @@ func (w *worker) NextRetry(job *river.Job[DeliverArgs]) time.Time {
 	if finalTry := last.Add(-RequestTimeout); time.Now().Before(finalTry) {
 		return finalTry
 	}
-	return last
+	// The last moment, or a moment ahead when it has passed: River takes
+	// no retry time behind it, and would back off for minutes instead.
+	return jobs.RetryAt(last)
 }
 
 func (w *worker) Work(ctx context.Context, job *river.Job[DeliverArgs]) error {

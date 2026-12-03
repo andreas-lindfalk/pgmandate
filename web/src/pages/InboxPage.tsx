@@ -36,6 +36,7 @@ import {
   verdictLabel,
 } from "@/lib/format";
 import { compactJson, rawValueAt, sameJson } from "@/lib/json";
+import { carriedOutText, keyHistoryLink, perKeyText, windowLabel } from "@/lib/limits";
 import { agentLabels } from "@/lib/names";
 import { whatRuns } from "@/lib/proposals";
 import { useSession } from "@/lib/session";
@@ -62,14 +63,14 @@ const deliveryFilterLabel: Record<string, string> = {
   unknown: "outcome unknown",
 };
 /** What a change of view clears: History's own filters, which mean nothing in the queues. */
-const viewReset = { status: "", q: "", window: "", delivery: "", decided: "", check: "", mandate: "", family: "", since: "" };
+const viewReset = { status: "", q: "", window: "", delivery: "", decided: "", check: "", mandate: "", family: "", since: "", span: "" };
 /** What a family of reasons is called, as the overview names it. */
 const familyLabel: Record<string, string> = {
   person_decides: "a person always decides",
   attention: "changed, failed or flagged",
   facts: "facts not confirmed",
   no_mandate: "no mandate allows it",
-  budget_spent: "budget spent",
+  budget_spent: "limit reached",
 };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const history: readonly { key: string; label: string; status: string; dryRun?: boolean; noActions?: boolean }[] = [
@@ -749,6 +750,45 @@ function waitedFor(p: Proposal): string {
   return made && until ? durationLabel(Math.round((until.getTime() - made.getTime()) / 1000)) : "its time";
 }
 
+/**
+ * What was carried out for a waiting proposal's key, under its action's cap
+ * per key (docs/design-limits-per-key.md, 6): the cap, how many within the
+ * window, when the window next has room, and where those proposals are. A
+ * person is not held to the cap, so nothing here stands in the way of an
+ * approval.
+ */
+function KeyUse({ proposal, now, dry }: { proposal: Proposal; now: number; dry: boolean }) {
+  const use = proposal.perKey;
+  if (!use?.cap) return null;
+  const span = windowLabel(use.cap.windowSeconds);
+  return (
+    <div className="flex flex-col gap-1 text-[12.5px]">
+      <p>
+        <span className="font-medium">{perKeyText(use.field, use.cap)}:</span> the action&rsquo;s cap per key.
+      </p>
+      {use.keyJson ? (
+        <p>
+          {carriedOutText(use.carriedOut)} for <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{use.keyJson}</code> in the last {span}
+          {use.roomAt ? `; the window next has room on ${formatDateTime(use.roomAt)} (${formatRelative(use.roomAt)}).` : "; the window has room now."}
+        </p>
+      ) : (
+        <p>This proposal names no {use.field}, so nothing is counted for it.</p>
+      )}
+      {dry ? null : <p>A person is not held to the cap: you can approve it as any other.</p>}
+      {use.keyJson ? (
+        <p>
+          <Link
+            to={keyHistoryLink(proposal.action, use.keyJson, use.cap.windowSeconds, now)}
+            className="inline-flex min-h-10 items-center font-medium underline underline-offset-2 [overflow-wrap:anywhere] sm:min-h-0"
+          >
+            Proposals of {proposal.action} that hold {use.keyJson}, made in the last {span}
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** What a person would have done, in words. */
 const wouldHave: Record<string, string> = { approve: "approved it", edit: "approved it with changes", reject: "rejected it" };
 
@@ -936,17 +976,27 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         : action
           ? "An approval is carried out by this server's own code."
           : "";
-  // What to do next, by why it waits.
+  // What to do next, by why it waits. The family "budget spent" holds
+  // three reasons with three ways out, so its codes are told apart: a
+  // month's budget starts again on the first, a window's room comes back
+  // as it moves on, and a cap per key is the action's, which no new
+  // mandate changes.
   const waitHint =
-    p.skipFamily === "no_mandate"
-      ? p.skipReason === "no_mandate"
-        ? "A mandate granted now applies to proposals made after it; this one waits for you."
-        : "A mandate covers this action but held it back, as its terms say: decide it here, or change the terms by granting a new mandate on purpose."
-      : p.skipFamily === "budget_spent"
-        ? "The mandate's budget is spent this month. A new mandate, or the next month, applies to proposals made after it; this one waits for you."
-        : p.skipFamily === "facts"
-          ? "Decide from your own look-up in the system that holds the data; the agent may propose it again once its checker answers."
-          : "";
+    p.skipReason === "limit_reached"
+      ? "Every mandate that would allow it has allowed its “at most” within a rolling window. Room comes back as the window moves on, not on the first of the month, for proposals made after that; this one waits for you."
+      : p.skipReason === "key_limit_reached"
+        ? "The cap is the action's and holds every mandate, so a new mandate changes nothing. The next for this key can run without a person once the window has room; this one waits for you."
+        : p.skipReason === "key_missing"
+          ? "While its action has a cap per key, no mandate allows a proposal without its key; this one waits for you."
+          : p.skipFamily === "no_mandate"
+            ? p.skipReason === "no_mandate"
+              ? "A mandate granted now applies to proposals made after it; this one waits for you."
+              : "A mandate covers this action but held it back, as its terms say: decide it here, or change the terms by granting a new mandate on purpose."
+            : p.skipFamily === "budget_spent"
+              ? "The mandate's budget is spent this month. A new mandate, or the next month, applies to proposals made after it; this one waits for you."
+              : p.skipFamily === "facts"
+                ? "Decide from your own look-up in the system that holds the data; the agent may propose it again once its checker answers."
+                : "";
   const payloadBlock = (
           <div>
             {p.flags.length > 0 ? (
@@ -1028,6 +1078,17 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
               ))}
             </ul>
           ) : null}
+          {p.perKey?.cap ? (
+            <div className="mt-2 border-t border-warning/30 pt-2">
+              <KeyUse proposal={p} now={now} dry={dry} />
+            </div>
+          ) : null}
+        </Card>
+      ) : pending && p.perKey?.cap ? (
+        // No reason yet, or none given: what was carried out for its key is
+        // still what the person deciding it should see.
+        <Card className="bg-sunken p-4">
+          <KeyUse proposal={p} now={now} dry={dry} />
         </Card>
       ) : null;
   const decideForm = pending && !dry ? (
@@ -1219,12 +1280,22 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             everything it allowed
           </Link>
           ).
-          {p.executionBasis.budgets.map((b) => (
-            <React.Fragment key={b.kind}>
+          {/* The month's budget, then each "at most" of the mandate, as the execution counted them. */}
+          {p.executionBasis.budgets.map((b, i) => (
+            <React.Fragment key={`${b.kind}-${i}`}>
               {" "}
-              {Number(b.spent ?? 0)} of {executions(b.limit)} this month were used before this one{dry ? "; a dry run uses none" : ""}.
+              {Number(b.spent ?? 0)} of {executions(b.limit)} {b.kind === "window" ? `in ${windowLabel(b.windowSeconds)}` : "this month"} were used before this one
+              {dry ? "; a dry run uses none" : ""}.
             </React.Fragment>
           ))}
+          {/* The action's cap per key: the key's field, never its value, which is in the payload. */}
+          {p.executionBasis.perKey ? (
+            <>
+              {" "}
+              Under the action&rsquo;s cap, {Number(p.executionBasis.perKey.spent)} of {Number(p.executionBasis.perKey.limit)} per{" "}
+              {p.executionBasis.perKey.field} in {windowLabel(p.executionBasis.perKey.windowSeconds)} had been carried out for its key before this one.
+            </>
+          ) : null}
           {p.executionBasis.condition ? (
             <>
               {" "}
@@ -1447,6 +1518,9 @@ export function InboxPage() {
   // Made since a moment, as a link from the overview's window asks.
   const sinceParam = view === "history" ? (params.get("since") ?? "") : "";
   const sinceDate = sinceParam && !Number.isNaN(Date.parse(sinceParam)) ? new Date(sinceParam) : undefined;
+  // The window "since" stands for, in seconds, when a link from a
+  // proposal's cap per key set it; none for the overview's.
+  const span = sinceDate ? Number(params.get("span")) || 0 : 0;
   // Why proposals wait, as the overview links ask: Needs you only.
   const family = view === "needs" ? (params.get("family") ?? "") : "";
   const check = view === "history" ? (params.get("check") ?? "") : "";
@@ -1642,7 +1716,8 @@ export function InboxPage() {
                   className="pl-9"
                 />
               </div>
-              {query ? (
+              {/* A link's "since" already holds the search to its window; the chip below says so and lifts it. */}
+              {query && !sinceDate ? (
                 <div className="w-full sm:w-36">
                   <Select id="inbox-window" aria-label="How far back to search" value={anyTime ? "all" : "30"} onValueChange={(v) => choose({ window: v === "all" ? "all" : "" })} options={searchWindows} />
                 </div>
@@ -1713,8 +1788,8 @@ export function InboxPage() {
           <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
             <span className="text-muted">Made since:</span>
             <Badge tone="accent">{formatDateTime(timestampFromDate(sinceDate))}</Badge>
-            <span className="text-[12.5px] text-muted">the overview&rsquo;s window</span>
-            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ since: "" })}>
+            <span className="text-[12.5px] text-muted">{span > 0 ? `the last ${windowLabel(span)}, the window of the action's cap per key` : "the overview’s window"}</span>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ since: "", span: "" })}>
               any time
             </button>
           </p>
@@ -1749,7 +1824,7 @@ export function InboxPage() {
                 {view === "needs" && agentList.data?.agents.find((a) => a.id === agentId)?.mode === "dry_run"
                   ? "This agent is in dry run: what it proposes is never carried out, and waits under History, Dry runs waiting."
                   : filtered
-                  ? query && !anyTime
+                  ? query && !anyTime && !sinceDate
                     ? "The search reads the last 30 days. Search any time, or clear a filter."
                     : "Clear a filter to see more."
                   : view === "needs"

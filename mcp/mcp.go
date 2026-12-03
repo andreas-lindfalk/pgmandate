@@ -36,7 +36,7 @@ const (
 
 	instructions = `pgmandate is the gate between you and the systems you work in. You never change anything directly: you propose an action with a payload, and either a person decides it or a mandate granted by a person allows it at once.
 
-Start with list_actions: it shows every action you may propose, the schema of its payload, its risk, how long a proposal for it waits for a decision, and whether one of your mandates covers it. Then propose. Read "outcome" and "next" in the proposal of each answer: they say whether the action was allowed, whether it has been carried out by the system that carries it out, what that system answered ("result" or "refusal"), or that it waits for a person and why.
+Start with list_actions: it shows every action you may propose, the schema of its payload, its risk, how long a proposal for it waits for a decision, and whether one of your mandates covers it. Its autonomy says in words what is carried out without a person, and any limit on that: an action may name the payload field that says whom or what a proposal is for (keyField), and cap how many are carried out for one such key within a time. Then propose. Read "outcome" and "next" in the proposal of each answer: they say whether the action was allowed, whether it has been carried out by the system that carries it out, what that system answered ("result" or "refusal"), or that it waits for a person and why.
 
 Every proposal needs an idempotency_key, used once per agent for a proposal that was taken. Make it from your run id and the step, such as <run id>:<step>, and send the same key only to retry the same request. A call refused with invalid_argument, permission_denied or not_found stored nothing: correct it and send it again under the same key; one refused with rate_limited stored nothing either, so send it again unchanged after retryAfterSeconds. A conflict on the key means it was already used for another request: to retry that one, read it with get_proposal; for a new request, use a new key. After internal or canceled a proposal may have been stored: send the same call under the same key, and you get that proposal back rather than a second one. Your run id should come from whoever started you; if you were given none, use suggestedRunId from list_actions for this whole run and remember it. Give the same run id as run_id, so a later run can find this one's proposals with list_proposals.
 
@@ -46,7 +46,7 @@ State the facts in the payload exactly as you found them. Never change a value, 
 
 When you look at a case and decide that nothing is to be proposed, say so with record_no_action: the action you considered (or none when none fits), why, your rationale and evidence, under the key you would have proposed under. In a dry run it is kept for a person to judge whether not acting was right; when you are live nothing is stored and the answer says so. Either way, do nothing more for that case.
 
-A proposal that waits may wait for hours. Do not propose it again and do not poll in a loop: go on with other work and read it later with get_proposal. Never wait longer than your client allows a tool call to take. A proposal whose text matches known attempts to steer a model is flagged and waits for a person.
+A proposal that waits may wait for hours. Do not propose it again and do not poll in a loop: go on with other work and read it later with get_proposal. When an answer does not yet say why a proposal waits, as while its facts are checked ("facts" says checking), read it once with get_proposal and wait_seconds: it answers as soon as the proposal is allowed or the reason is known. A proposal that waits because a limit is reached (key_limit_reached, limit_reached or budget_spent) is for the person to decide: do not propose the same thing again under a new key to get it through. Never wait longer than your client allows a tool call to take. A proposal whose text matches known attempts to steer a model is flagged and waits for a person.
 
 Every proposal says dryRun. When the answer to the propose call that made a proposal (created true) says dryRun true, you are in dry run: pgmandate records what you propose and carries nothing out. Its next says what to do about it, and you do only that: either do it yourself with your own credential, once, as you would have, or, when you are set to only propose, nothing at all. Without such a next, do nothing. A repeat or a later read of that proposal never asks you to do anything. When dryRun is false, never do the action yourself: pgmandate carries it out once allowed, and doing it too would do it twice.
 
@@ -135,7 +135,7 @@ type noActionInput struct {
 
 type proposalInput struct {
 	ProposalId  string `json:"proposal_id" jsonschema:"the proposal's id"`
-	WaitSeconds int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds (at most 50, and never longer than your client allows a tool call) for a decision and its delivery before answering; 0 answers at once"`
+	WaitSeconds int    `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds (at most 50, and never longer than your client allows a tool call) before answering; 0 answers at once. A call made while it is not yet known why the proposal waits, as while its facts are checked, answers when that is known or the proposal is decided, whichever comes first. A call made after that waits for a decision and its delivery. A dry run is never decided: a call for one waits only until a mandate would allow it or the reason is known, and answers at once after that"`
 }
 
 type withdrawInput struct {
@@ -150,7 +150,7 @@ type listInput struct {
 }
 
 func register(server *sdk.Server, service *agentapi.Service) {
-	add(server, "list_actions", "List the actions you may propose: key, description, payload schema, risk, how long a proposal waits, and whether a mandate lets it be carried out without a person.", true, true,
+	add(server, "list_actions", "List the actions you may propose: key, description, payload schema, risk, how long a proposal waits, whether a mandate lets it be carried out without a person, and any limit on how many are: the action's cap per key (keyField, perKeyCount, perKeyWindowSeconds) and a mandate's budget and atMost.", true, true,
 		func(ctx context.Context, _ noInput) (proto.Message, error) {
 			return service.ListActions(ctx, &agentv1.ListActionsRequest{})
 		})
@@ -193,7 +193,7 @@ func register(server *sdk.Server, service *agentapi.Service) {
 			return service.RecordNoAction(ctx, req)
 		})
 
-	add(server, "get_proposal", "Read one of your proposals: the decision, what allowed or stopped it, whether it was carried out, the result, and its history. With wait_seconds it waits for a decision.", true, true,
+	add(server, "get_proposal", "Read one of your proposals: the decision, what allowed or stopped it, whether it was carried out, the result, and its history. With wait_seconds it waits once to be told why the proposal waits for a person, while that is not known yet, and after that for a decision.", true, true,
 		func(ctx context.Context, in proposalInput) (proto.Message, error) {
 			return service.GetProposal(ctx, &agentv1.GetProposalRequest{ProposalId: in.ProposalId, WaitSeconds: clamp(in.WaitSeconds)})
 		})

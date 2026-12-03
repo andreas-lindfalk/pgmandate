@@ -53,6 +53,10 @@ type Host interface {
 	LiveMandates(ctx context.Context) ([]mandates.Mandate, error)
 	// SpentCount is how many executions each mandate has allowed this month.
 	SpentCount(ctx context.Context, mandateIds []uuid.UUID) (map[uuid.UUID]int64, error)
+	// WithinCount is, for each mandate that says "at most", how many
+	// executions it has allowed within each of those windows now, in the
+	// mandate's order.
+	WithinCount(ctx context.Context, mandateIds []uuid.UUID) (map[uuid.UUID][]int64, error)
 	// DeliveryOf is the delivery of a decided proposal, if it has one.
 	DeliveryOf(ctx context.Context, proposalId uuid.UUID) (deliveries.Delivery, bool, error)
 	DeliveriesOf(ctx context.Context, proposalIds []uuid.UUID) (map[uuid.UUID]deliveries.Delivery, error)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -39,7 +40,12 @@ import (
 // must agree with the model, and these must hold:
 //
 //   - a decided proposal stays decided;
-//   - a mandate never allows more than its budget;
+//   - a mandate never allows more than its budget, nor more within an
+//     hour than it says "at most";
+//   - no more than an action's cap are carried out for one key within the
+//     window without a person, whoever allowed the earlier ones, a person
+//     included, and whichever mandate was in force: a replaced mandate
+//     starts its own counts again, never the cap's;
 //   - a delivery that may have been sent never ends as not sent;
 //   - a dry run is never carried out and never delivered;
 //   - a person's decision, or their view of a dry run, has one verdict that
@@ -89,6 +95,8 @@ type modelProposal struct {
 	// check found: agree, disagree or refused.
 	action string
 	facts  string
+	// subject is the payload's subject: the key of tickets.create.
+	subject string
 }
 
 // refundAction is the model's action whose facts a checker attests: its
@@ -134,6 +142,22 @@ type world struct {
 	m *rand.Rand
 	// replaced counts the times a grant replaced the mandate.
 	replaced int
+	// within is what the mandate in force allowed within the last hour,
+	// and carried what was carried out of tickets.create per subject
+	// within it: executed under any mandate, or approved by a person.
+	within  int
+	carried map[string]int
+	// k draws the subjects and when an hour passes, apart from r.
+	k *rand.Rand
+	// capped and limited count the executions left to a person by the
+	// cap alone and by the "at most" alone, and hours the hours passed.
+	capped, limited, hours int
+	// atMost is the mandate's "at most" within an hour, and perKey the cap
+	// of tickets.create per subject within an hour
+	// (docs/design-limits-per-key.md). At most one of the two is tight in
+	// a sequence, so that each, and the month's budget, is what leaves a
+	// proposal to a person in some.
+	atMost, perKey int
 }
 
 // connectedFor says whether the action of a proposal is connected.
@@ -177,9 +201,21 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	}))
 	s.T().Cleanup(server.Close)
 	w.receiver, w.url = receiver, server.URL
+	// A third of the sequences with the mandate's hour tight, a third with
+	// the cap tight, and a third with neither, where the month's budget is
+	// what runs out.
+	switch seed % 3 {
+	case 0:
+		w.atMost, w.perKey = 1, 3
+	case 1:
+		w.atMost, w.perKey = modelBudget, 1
+	default:
+		w.atMost, w.perKey = modelBudget, 3
+	}
 	s.connect(w, true)
 	w.checker, w.f = testfix.NewChecker(s.T(), 7), rand.New(rand.NewPCG(seed^0xfac7, seed)) //nolint:gosec // a test's generator
 	w.m = rand.New(rand.NewPCG(seed^0x4e9a, seed))                                          //nolint:gosec // a test's generator
+	w.k, w.carried = rand.New(rand.NewPCG(seed^0x6b65, seed)), map[string]int{}             //nolint:gosec // a test's generator
 	refund, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
 		Key: refundAction, Description: "Refund a ticket", Risk: mandates.RiskLow, MayExecute: true,
 		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
@@ -189,16 +225,17 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	s.Require().NoError(err)
 	w.receiver.Trust(refund.ConnectorAudience, w.t.Id)
 	w.checker.Trust(s.T(), refund.CheckAudience, w.t.Id)
-	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, modelMandate(nil))
+	m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, w.mandate(nil))
 	s.Require().NoError(err)
 	w.mandateId = m.Id
 	return w
 }
 
-// modelMandate is the mandate of every sequence, replacing the one named.
-func modelMandate(replaces *uuid.UUID) mandates.Input {
+// mandate is the mandate of the sequence, replacing the one named.
+func (w *world) mandate(replaces *uuid.UUID) mandates.Input {
 	return mandates.Input{
 		Actions: []string{"tickets.*"}, MaxRisk: mandates.RiskLow, BudgetCount: modelBudget, PolicyRef: "P-1", Days: 30,
+		AtMost: []mandates.AtMost{{Count: int64(w.atMost), WindowSeconds: 3600}},
 		// A refund is decided on the priority its checker attests as well:
 		// when the facts agree with the claim, the same rule.
 		Condition: `payload.priority <= 3 && (action == "tickets.create" || facts.priority <= 3)`,
@@ -213,6 +250,9 @@ func (s *ModelSuite) connect(w *world, connected bool) {
 		Key: "tickets.create", Description: "Open a ticket", Risk: mandates.RiskLow, MayExecute: true,
 		Schema:    json.RawMessage(`{"type":"object","required":["subject","priority"],"properties":{"subject":{"type":"string"},"priority":{"type":"integer"}}}`),
 		Connector: actions.ConnectorNone,
+		// Defined again, an action keeps its key field and its cap only
+		// when it is given them again.
+		KeyField: "subject", PerKey: &mandates.AtMost{Count: int64(w.perKey), WindowSeconds: 3600},
 	}
 	if connected {
 		input.Connector, input.Url = actions.ConnectorWebhook, w.url
@@ -292,6 +332,15 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 			if w.replaced > 0 {
 				reached["mandate replaced"]++
 			}
+			if w.capped > 0 {
+				reached["left by the cap per key"]++
+			}
+			if w.limited > 0 {
+				reached["left by the mandate's at most"]++
+			}
+			if w.hours > 0 {
+				reached["hours passed"]++
+			}
 			for _, p := range w.proposals {
 				if p.action == refundAction {
 					reached["refund "+p.facts]++
@@ -324,8 +373,17 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
 			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action",
-			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts", "mandate replaced"} {
+			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts", "mandate replaced", "hours passed"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
+		}
+		// The limits are each tight in a third of the sequences, and met
+		// only when something is carried out twice for one subject within
+		// an hour. The fixed seed is known to reach both; a hunt from
+		// another seed reaches them in most runs, not in all.
+		if seed == 1 {
+			for _, state := range []string{"left by the cap per key", "left by the mandate's at most"} {
+				s.Require().Positive(reached[state], "the run never reached %s", state)
+			}
 		}
 	}
 }
@@ -333,6 +391,17 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 // step runs one operation and moves the model as the operation must.
 func (s *ModelSuite) step(w *world) {
 	ctx := context.Background()
+	// Now and then two hours pass for everything decided so far: the
+	// windows of the mandate's "at most" and of the cap empty, and the
+	// month's budget stays as it is. Not in a month's first hours, where
+	// two hours back is another month.
+	if now := time.Now().UTC(); w.k.IntN(12) == 0 && (now.Day() > 1 || now.Hour() >= 3) {
+		s.backdate(`UPDATE mandate.proposals SET decided_at = decided_at - interval '2 hours' WHERE tenant_id = $1 AND decided_at IS NOT NULL`, w.t.Id)
+		w.note("two hours pass")
+		w.within, w.carried = 0, map[string]int{}
+		w.hours++
+		return
+	}
 	switch op := w.r.IntN(100); {
 	case op < 22: // the agent proposes
 		priority := 1 + w.r.IntN(6)
@@ -358,7 +427,8 @@ func (s *ModelSuite) step(w *world) {
 			w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: true, status: proposals.StatusPending, noAction: true})
 			return
 		}
-		payload, _ := json.Marshal(map[string]any{"subject": "Ticket", "priority": priority})
+		subject := []string{"Ticket", "Other ticket"}[w.k.IntN(2)]
+		payload, _ := json.Marshal(map[string]any{"subject": subject, "priority": priority})
 		action := "tickets.create"
 		if w.f.IntN(4) == 0 {
 			action = refundAction
@@ -383,7 +453,7 @@ func (s *ModelSuite) step(w *world) {
 			s.Require().NoError(err, w.history())
 			s.Require().True(made, w.history())
 			w.note("propose a refund, priority %d (dry run %v), its facts %s -> %s", priority, dry, found, p.Id)
-			w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending, action: action, facts: found})
+			w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending, action: action, facts: found, subject: subject})
 			return
 		}
 		if !dry && !w.connected {
@@ -395,27 +465,13 @@ func (s *ModelSuite) step(w *world) {
 		w.note("propose priority %d (dry run %v) -> %s", priority, dry, p.Id)
 		// A dry run waits like any proposal until an execution looks at it.
 		s.Require().Equal(proposals.StatusPending, p.Status, w.history())
-		w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending})
+		w.proposals = append(w.proposals, &modelProposal{id: p.Id, dryRun: dry, priority: priority, status: proposals.StatusPending, subject: subject})
 	case op < 40: // the system executes under the mandate
 		p := w.pick(proposals.StatusPending)
 		if p == nil {
 			return
 		}
-		err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
-		w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
-		s.Require().NoError(err, w.history())
-		allowed := p.status == proposals.StatusPending && !p.noAction && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connectedFor(p) || p.dryRun) &&
-			(p.action != refundAction || p.facts == "agree")
-		switch {
-		case allowed && p.dryRun:
-			// What the mandate would have allowed is recorded, and that is
-			// all: nothing is spent, carried out or delivered.
-			p.status = proposals.StatusWouldAllow
-		case allowed:
-			p.status = proposals.StatusExecuted
-			p.delivery = &modelDelivery{status: deliveries.StatusPending}
-			w.spent++
-		}
+		s.execute(w, p)
 	case op < 52: // a person approves
 		p := w.pick(proposals.StatusPending)
 		if p == nil {
@@ -428,6 +484,12 @@ func (s *ModelSuite) step(w *world) {
 			p.status = proposals.StatusApproved
 			p.delivery = &modelDelivery{status: deliveries.StatusPending}
 			p.verdict = proposals.VerdictApprove
+			// A person is not held to the cap, and what they approve
+			// counts for the subject.
+			if p.action != refundAction {
+				w.carried[p.subject]++
+				s.again(w, p)
+			}
 		} else {
 			s.Require().Error(err, w.history())
 		}
@@ -471,7 +533,7 @@ func (s *ModelSuite) step(w *world) {
 		p.status = proposals.StatusExpired
 	case op < 69 && w.m.IntN(2) == 0: // the owner replaces the mandate with one of the same terms
 		old := w.mandateId
-		m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, modelMandate(&old))
+		m, err := s.W.Kernel.Mandates.Grant(w.t.Owner, w.mandate(&old))
 		w.note("replace the mandate (revoked already: %v) -> %v", w.revoked, err)
 		if w.revoked {
 			// What is no longer in force is not replaced, and nothing is granted.
@@ -479,9 +541,10 @@ func (s *ModelSuite) step(w *world) {
 			return
 		}
 		s.Require().NoError(err, w.history())
-		// The old one is revoked with the grant; the new one's budget
-		// counts from zero.
-		w.mandateId, w.spent = m.Id, 0
+		// The old one is revoked with the grant; the new one's budget and
+		// its hour count from zero. The action's cap is not the mandate's,
+		// and what was carried out for a subject stays counted.
+		w.mandateId, w.spent, w.within = m.Id, 0, 0
 		w.replaced++
 	case op < 69: // the owner revokes the mandate
 		err := s.W.Kernel.Mandates.Revoke(w.t.Owner, w.mandateId)
@@ -623,6 +686,60 @@ func (s *ModelSuite) step(w *world) {
 	}
 }
 
+// execute runs the system's execution of a proposal, and moves the model
+// as an execution must.
+func (s *ModelSuite) execute(w *world, p *modelProposal) {
+	ctx := context.Background()
+	err := s.W.Kernel.ExecuteProposal(ctx, w.t.Id, p.id)
+	w.note("execute %s (%s, priority %d) -> %v", p.id, p.status, p.priority, err)
+	s.Require().NoError(err, w.history())
+	allowed := p.status == proposals.StatusPending && !p.noAction && !w.revoked && p.priority <= 3 && w.spent < modelBudget && (w.connectedFor(p) || p.dryRun) &&
+		(p.action != refundAction || p.facts == "agree")
+	// Then the mandate's hour, and last the action's cap for the
+	// subject, which only tickets.create has. A dry run is held to
+	// both and spends neither.
+	if allowed && w.within >= w.atMost {
+		allowed = false
+		w.limited++
+	}
+	if allowed && p.action != refundAction && w.carried[p.subject] >= w.perKey {
+		allowed = false
+		w.capped++
+	}
+	switch {
+	case allowed && p.dryRun:
+		// What the mandate would have allowed is recorded, and that is
+		// all: nothing is spent, carried out or delivered.
+		p.status = proposals.StatusWouldAllow
+	case allowed:
+		p.status = proposals.StatusExecuted
+		p.delivery = &modelDelivery{status: deliveries.StatusPending}
+		w.spent++
+		w.within++
+		if p.action != refundAction {
+			w.carried[p.subject]++
+		}
+	}
+	if p.status == proposals.StatusExecuted {
+		s.again(w, p)
+	}
+}
+
+// again follows something carried out for a subject with an execution of
+// another waiting proposal for the same subject, a dry run's included: the
+// moment a mandate's hour and an action's cap are for, which a random
+// sequence seldom meets on its own.
+func (s *ModelSuite) again(w *world, after *modelProposal) {
+	for _, next := range w.proposals {
+		if next != after && next.status == proposals.StatusPending && !next.noAction && next.priority <= 3 &&
+			next.action != refundAction && next.subject == after.subject {
+			w.note("and at once another for %q", after.subject)
+			s.execute(w, next)
+			return
+		}
+	}
+}
+
 // backdate moves a time by the owner with the triggers set aside, as a
 // test's stand-in for the clock.
 func (s *ModelSuite) backdate(statement string, id uuid.UUID) {
@@ -658,6 +775,9 @@ func (s *ModelSuite) attack(w *world) {
 		{"the owner rewrites a payload", w.t.Owner, `UPDATE mandate.proposals SET payload = '{"subject":"x","priority":1}' WHERE id = $1`, p.id, "proposals"},
 		{"another tenant rejects it", w.other.Owner, `UPDATE mandate.proposals SET status = 'rejected', decided_at = now() WHERE id = $1`, p.id, "proposals"},
 		{"the owner raises the budget", w.t.Owner, `UPDATE mandate.mandates SET budget_count = 1000 WHERE id = $1`, w.mandateId, "mandates"},
+		{"the owner widens the mandate's at most", w.t.Owner, `UPDATE mandate.mandates SET at_most = '[]' WHERE id = $1`, w.mandateId, "mandates"},
+		{"the owner moves a proposal to another key", w.t.Owner, `UPDATE mandate.proposals SET key_value = '"Elsewhere"' WHERE id = $1`, p.id, "proposals"},
+		{"the agent takes its proposal's key away", w.t.Agent, `UPDATE mandate.proposals SET key_field = NULL, key_value = NULL WHERE id = $1`, p.id, "proposals"},
 		{"the owner un-revokes the mandate", w.t.Owner, `UPDATE mandate.mandates SET revoked_at = NULL WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner deletes the last event", w.t.Owner, `DELETE FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1) AND seq = (SELECT max(seq) FROM mandate.events)`, p.id, "events"},
 		{"the agent records a verdict", w.t.Agent, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"},
@@ -810,6 +930,31 @@ func (s *ModelSuite) check(w *world, where string) {
 		`SELECT count(*) FROM mandate.proposals WHERE execution_basis->>'mandateId' = $1 AND status = 'executed'`, w.mandateId.String()).Scan(&spent))
 	s.Require().Equal(w.spent, spent, "%s: the mandate's spend; %s", where, w.history())
 	s.Require().LessOrEqual(spent, modelBudget, "%s: the mandate allowed more than its budget; %s", where, w.history())
+	// Within the hour: what the mandate in force allowed, and what was
+	// carried out of tickets.create for each subject, by a mandate or a
+	// person. Every execution's basis says what was counted before it.
+	var within int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,
+		`SELECT count(*) FROM mandate.proposals WHERE execution_basis->>'mandateId' = $1 AND status = 'executed' AND decided_at > now() - interval '1 hour'`,
+		w.mandateId.String()).Scan(&within))
+	s.Require().Equal(w.within, within, "%s: what the mandate allowed within the hour; %s", where, w.history())
+	s.Require().LessOrEqual(within, w.atMost, "%s: the mandate allowed more within an hour than it says at most; %s", where, w.history())
+	for _, subject := range []string{"Ticket", "Other ticket"} {
+		var carried, byMandates int
+		s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,
+			`SELECT count(*), count(*) FILTER (WHERE status = 'executed') FROM mandate.proposals
+				WHERE tenant_id = $1 AND action = 'tickets.create' AND key_value = to_jsonb($2::text)
+				AND status IN ('executed', 'approved') AND decided_at > now() - interval '1 hour'`, w.t.Id, subject).Scan(&carried, &byMandates))
+		s.Require().Equal(w.carried[subject], carried, "%s: what was carried out for %q within the hour; %s", where, subject, w.history())
+		s.Require().LessOrEqual(byMandates, w.perKey, "%s: mandates let more than the cap through for %q; %s", where, subject, w.history())
+	}
+	var beyond int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx,
+		`SELECT count(*) FROM mandate.proposals WHERE tenant_id = $1 AND action = 'tickets.create' AND status IN ('executed', 'would_allow')
+			AND NOT coalesce((execution_basis->'perKey'->>'spent')::int < $2 AND (execution_basis->'perKey'->>'limit')::int = $2
+				AND execution_basis->'perKey'->>'field' = 'subject' AND (execution_basis->'budgets'->1->>'spent')::int < $3, false)`,
+		w.t.Id, w.perKey, w.atMost).Scan(&beyond))
+	s.Require().Zero(beyond, "%s: an allowance whose basis does not show room under the cap and within the hour; %s", where, w.history())
 	// A replacement leaves one mandate in force, never two or none; a
 	// revoke leaves none.
 	var inForce, revoked int

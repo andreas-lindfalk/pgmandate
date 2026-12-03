@@ -42,7 +42,11 @@ type Mandate struct {
 	RevokedBy  string                 `protobuf:"bytes,13,opt,name=revoked_by,json=revokedBy,proto3" json:"revoked_by,omitempty"`
 	// The CEL condition on the payload the mandate was granted with; empty
 	// when it has none.
-	Condition     string `protobuf:"bytes,14,opt,name=condition,proto3" json:"condition,omitempty"`
+	Condition string `protobuf:"bytes,14,opt,name=condition,proto3" json:"condition,omitempty"`
+	// Its bounds within rolling windows, beside the month's budget, in the
+	// order granted, and how many it has allowed within each window now.
+	AtMost        []*AtMost `protobuf:"bytes,15,rep,name=at_most,json=atMost,proto3" json:"at_most,omitempty"`
+	SpentWithin   []int64   `protobuf:"varint,16,rep,packed,name=spent_within,json=spentWithin,proto3" json:"spent_within,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -175,6 +179,20 @@ func (x *Mandate) GetCondition() string {
 	return ""
 }
 
+func (x *Mandate) GetAtMost() []*AtMost {
+	if x != nil {
+		return x.AtMost
+	}
+	return nil
+}
+
+func (x *Mandate) GetSpentWithin() []int64 {
+	if x != nil {
+		return x.SpentWithin
+	}
+	return nil
+}
+
 type ListMandatesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	IncludeEnded  bool                   `protobuf:"varint,1,opt,name=include_ended,json=includeEnded,proto3" json:"include_ended,omitempty"`
@@ -286,7 +304,11 @@ type GrantMandateRequest struct {
 	// in one transaction, so there is no moment with both or with neither.
 	// The replacement's budget counts from zero this month, as any new
 	// mandate's does: a replace can give a spent budget a new start.
-	Replaces      string `protobuf:"bytes,10,opt,name=replaces,proto3" json:"replaces,omitempty"`
+	Replaces string `protobuf:"bytes,10,opt,name=replaces,proto3" json:"replaces,omitempty"`
+	// Optional, up to three: at most so many executions under this mandate
+	// within a rolling window, such as 20 in an hour, or a total over its
+	// life. Counted as the budget is, the mandate's own.
+	AtMost        []*AtMost `protobuf:"bytes,11,rep,name=at_most,json=atMost,proto3" json:"at_most,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -389,6 +411,13 @@ func (x *GrantMandateRequest) GetReplaces() string {
 		return x.Replaces
 	}
 	return ""
+}
+
+func (x *GrantMandateRequest) GetAtMost() []*AtMost {
+	if x != nil {
+		return x.AtMost
+	}
+	return nil
 }
 
 type GrantMandateResponse struct {
@@ -537,8 +566,10 @@ type TryMandateRequest struct {
 	Condition string `protobuf:"bytes,5,opt,name=condition,proto3" json:"condition,omitempty"`
 	// Optional window on when the proposals were made: from since, before
 	// until. Without them, the whole record.
-	Since         *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=since,proto3" json:"since,omitempty"`
-	Until         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=until,proto3" json:"until,omitempty"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=since,proto3" json:"since,omitempty"`
+	Until *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=until,proto3" json:"until,omitempty"`
+	// Optional bounds within rolling windows, as for a grant.
+	AtMost        []*AtMost `protobuf:"bytes,8,rep,name=at_most,json=atMost,proto3" json:"at_most,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -618,6 +649,13 @@ func (x *TryMandateRequest) GetSince() *timestamppb.Timestamp {
 func (x *TryMandateRequest) GetUntil() *timestamppb.Timestamp {
 	if x != nil {
 		return x.Until
+	}
+	return nil
+}
+
+func (x *TryMandateRequest) GetAtMost() []*AtMost {
+	if x != nil {
+		return x.AtMost
 	}
 	return nil
 }
@@ -1045,8 +1083,15 @@ type TryMandateResponse struct {
 	// allowed: live, they would have waited.
 	ReplicaJudged  int64 `protobuf:"varint,17,opt,name=replica_judged,json=replicaJudged,proto3" json:"replica_judged,omitempty"`
 	ReplicaAllowed int64 `protobuf:"varint,18,opt,name=replica_allowed,json=replicaAllowed,proto3" json:"replica_allowed,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Proposals judged against a rolling window: an "at most" of the draft,
+	// or the cap per key of their action. Their figures rest on when each
+	// proposal was made, so a replay of past cases counts when it was
+	// replayed; the counts start empty where the try's window starts; and
+	// with one agent named, what other agents had carried out for a key is
+	// not counted.
+	Windowed      int64 `protobuf:"varint,19,opt,name=windowed,proto3" json:"windowed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TryMandateResponse) Reset() {
@@ -1205,12 +1250,19 @@ func (x *TryMandateResponse) GetReplicaAllowed() int64 {
 	return 0
 }
 
+func (x *TryMandateResponse) GetWindowed() int64 {
+	if x != nil {
+		return x.Windowed
+	}
+	return 0
+}
+
 var File_mandate_v1_mandates_proto protoreflect.FileDescriptor
 
 const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\n" +
 	"\x19mandate/v1/mandates.proto\x12\n" +
-	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfb\x03\n" +
+	"mandate.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18mandate/v1/actions.proto\"\xcb\x04\n" +
 	"\aMandate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x18\n" +
@@ -1235,11 +1287,13 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"revoked_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\trevokedAt\x12\x1d\n" +
 	"\n" +
 	"revoked_by\x18\r \x01(\tR\trevokedBy\x12\x1c\n" +
-	"\tcondition\x18\x0e \x01(\tR\tcondition\":\n" +
+	"\tcondition\x18\x0e \x01(\tR\tcondition\x12+\n" +
+	"\aat_most\x18\x0f \x03(\v2\x12.mandate.v1.AtMostR\x06atMost\x12!\n" +
+	"\fspent_within\x18\x10 \x03(\x03R\vspentWithin\":\n" +
 	"\x13ListMandatesRequest\x12#\n" +
 	"\rinclude_ended\x18\x01 \x01(\bR\fincludeEnded\"G\n" +
 	"\x14ListMandatesResponse\x12/\n" +
-	"\bmandates\x18\x01 \x03(\v2\x13.mandate.v1.MandateR\bmandates\"\xad\x02\n" +
+	"\bmandates\x18\x01 \x03(\v2\x13.mandate.v1.MandateR\bmandates\"\xda\x02\n" +
 	"\x13GrantMandateRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
 	"\aactions\x18\x02 \x03(\tR\aactions\x12\x19\n" +
@@ -1254,13 +1308,14 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\tcondition\x18\b \x01(\tR\tcondition\x12\x16\n" +
 	"\x06anyway\x18\t \x01(\bR\x06anyway\x12\x1a\n" +
 	"\breplaces\x18\n" +
-	" \x01(\tR\breplaces\"[\n" +
+	" \x01(\tR\breplaces\x12+\n" +
+	"\aat_most\x18\v \x03(\v2\x12.mandate.v1.AtMostR\x06atMost\"[\n" +
 	"\x14GrantMandateResponse\x12-\n" +
 	"\amandate\x18\x01 \x01(\v2\x13.mandate.v1.MandateR\amandate\x12\x14\n" +
 	"\x05notes\x18\x02 \x03(\tR\x05notes\"&\n" +
 	"\x14RevokeMandateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
-	"\x15RevokeMandateResponse\"\x88\x02\n" +
+	"\x15RevokeMandateResponse\"\xb5\x02\n" +
 	"\x11TryMandateRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
 	"\aactions\x18\x02 \x03(\tR\aactions\x12\x19\n" +
@@ -1268,7 +1323,8 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\fbudget_count\x18\x04 \x01(\x03R\vbudgetCount\x12\x1c\n" +
 	"\tcondition\x18\x05 \x01(\tR\tcondition\x120\n" +
 	"\x05since\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
-	"\x05until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"O\n" +
+	"\x05until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12+\n" +
+	"\aat_most\x18\b \x03(\v2\x12.mandate.v1.AtMostR\x06atMost\"O\n" +
 	"\x15CheckConditionRequest\x12\x18\n" +
 	"\aactions\x18\x01 \x03(\tR\aactions\x12\x1c\n" +
 	"\tcondition\x18\x02 \x01(\tR\tcondition\"2\n" +
@@ -1301,7 +1357,7 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"\fedit_allowed\x18\r \x01(\bH\x00R\veditAllowed\x88\x01\x01\x12\x1f\n" +
 	"\vreason_text\x18\x0e \x01(\tR\n" +
 	"reasonTextB\x0f\n" +
-	"\r_edit_allowed\"\x8f\x06\n" +
+	"\r_edit_allowed\"\xab\x06\n" +
 	"\x12TryMandateResponse\x12\x16\n" +
 	"\x06judged\x18\x01 \x01(\x03R\x06judged\x12\x18\n" +
 	"\aallowed\x18\x02 \x01(\x03R\aallowed\x12\x12\n" +
@@ -1322,7 +1378,8 @@ const file_mandate_v1_mandates_proto_rawDesc = "" +
 	"asOfJudged\x12\"\n" +
 	"\ras_of_allowed\x18\x10 \x01(\x03R\vasOfAllowed\x12%\n" +
 	"\x0ereplica_judged\x18\x11 \x01(\x03R\rreplicaJudged\x12'\n" +
-	"\x0freplica_allowed\x18\x12 \x01(\x03R\x0ereplicaAllowed2\xb2\x03\n" +
+	"\x0freplica_allowed\x18\x12 \x01(\x03R\x0ereplicaAllowed\x12\x1a\n" +
+	"\bwindowed\x18\x13 \x01(\x03R\bwindowed2\xb2\x03\n" +
 	"\x0eMandateService\x12Q\n" +
 	"\fListMandates\x12\x1f.mandate.v1.ListMandatesRequest\x1a .mandate.v1.ListMandatesResponse\x12Q\n" +
 	"\fGrantMandate\x12\x1f.mandate.v1.GrantMandateRequest\x1a .mandate.v1.GrantMandateResponse\x12T\n" +
@@ -1360,37 +1417,41 @@ var file_mandate_v1_mandates_proto_goTypes = []any{
 	(*TriedProposal)(nil),          // 12: mandate.v1.TriedProposal
 	(*TryMandateResponse)(nil),     // 13: mandate.v1.TryMandateResponse
 	(*timestamppb.Timestamp)(nil),  // 14: google.protobuf.Timestamp
+	(*AtMost)(nil),                 // 15: mandate.v1.AtMost
 }
 var file_mandate_v1_mandates_proto_depIdxs = []int32{
 	14, // 0: mandate.v1.Mandate.valid_from:type_name -> google.protobuf.Timestamp
 	14, // 1: mandate.v1.Mandate.valid_until:type_name -> google.protobuf.Timestamp
 	14, // 2: mandate.v1.Mandate.revoked_at:type_name -> google.protobuf.Timestamp
-	0,  // 3: mandate.v1.ListMandatesResponse.mandates:type_name -> mandate.v1.Mandate
-	0,  // 4: mandate.v1.GrantMandateResponse.mandate:type_name -> mandate.v1.Mandate
-	14, // 5: mandate.v1.TryMandateRequest.since:type_name -> google.protobuf.Timestamp
-	14, // 6: mandate.v1.TryMandateRequest.until:type_name -> google.protobuf.Timestamp
-	14, // 7: mandate.v1.TriedProposal.proposed_at:type_name -> google.protobuf.Timestamp
-	11, // 8: mandate.v1.TryMandateResponse.left_by_reason:type_name -> mandate.v1.TryReason
-	10, // 9: mandate.v1.TryMandateResponse.allowed_by_verdict:type_name -> mandate.v1.TryCounts
-	10, // 10: mandate.v1.TryMandateResponse.left_by_verdict:type_name -> mandate.v1.TryCounts
-	12, // 11: mandate.v1.TryMandateResponse.objected:type_name -> mandate.v1.TriedProposal
-	11, // 12: mandate.v1.TryMandateResponse.passed_by_reason:type_name -> mandate.v1.TryReason
-	12, // 13: mandate.v1.TryMandateResponse.passed:type_name -> mandate.v1.TriedProposal
-	1,  // 14: mandate.v1.MandateService.ListMandates:input_type -> mandate.v1.ListMandatesRequest
-	3,  // 15: mandate.v1.MandateService.GrantMandate:input_type -> mandate.v1.GrantMandateRequest
-	5,  // 16: mandate.v1.MandateService.RevokeMandate:input_type -> mandate.v1.RevokeMandateRequest
-	7,  // 17: mandate.v1.MandateService.TryMandate:input_type -> mandate.v1.TryMandateRequest
-	8,  // 18: mandate.v1.MandateService.CheckCondition:input_type -> mandate.v1.CheckConditionRequest
-	2,  // 19: mandate.v1.MandateService.ListMandates:output_type -> mandate.v1.ListMandatesResponse
-	4,  // 20: mandate.v1.MandateService.GrantMandate:output_type -> mandate.v1.GrantMandateResponse
-	6,  // 21: mandate.v1.MandateService.RevokeMandate:output_type -> mandate.v1.RevokeMandateResponse
-	13, // 22: mandate.v1.MandateService.TryMandate:output_type -> mandate.v1.TryMandateResponse
-	9,  // 23: mandate.v1.MandateService.CheckCondition:output_type -> mandate.v1.CheckConditionResponse
-	19, // [19:24] is the sub-list for method output_type
-	14, // [14:19] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	15, // 3: mandate.v1.Mandate.at_most:type_name -> mandate.v1.AtMost
+	0,  // 4: mandate.v1.ListMandatesResponse.mandates:type_name -> mandate.v1.Mandate
+	15, // 5: mandate.v1.GrantMandateRequest.at_most:type_name -> mandate.v1.AtMost
+	0,  // 6: mandate.v1.GrantMandateResponse.mandate:type_name -> mandate.v1.Mandate
+	14, // 7: mandate.v1.TryMandateRequest.since:type_name -> google.protobuf.Timestamp
+	14, // 8: mandate.v1.TryMandateRequest.until:type_name -> google.protobuf.Timestamp
+	15, // 9: mandate.v1.TryMandateRequest.at_most:type_name -> mandate.v1.AtMost
+	14, // 10: mandate.v1.TriedProposal.proposed_at:type_name -> google.protobuf.Timestamp
+	11, // 11: mandate.v1.TryMandateResponse.left_by_reason:type_name -> mandate.v1.TryReason
+	10, // 12: mandate.v1.TryMandateResponse.allowed_by_verdict:type_name -> mandate.v1.TryCounts
+	10, // 13: mandate.v1.TryMandateResponse.left_by_verdict:type_name -> mandate.v1.TryCounts
+	12, // 14: mandate.v1.TryMandateResponse.objected:type_name -> mandate.v1.TriedProposal
+	11, // 15: mandate.v1.TryMandateResponse.passed_by_reason:type_name -> mandate.v1.TryReason
+	12, // 16: mandate.v1.TryMandateResponse.passed:type_name -> mandate.v1.TriedProposal
+	1,  // 17: mandate.v1.MandateService.ListMandates:input_type -> mandate.v1.ListMandatesRequest
+	3,  // 18: mandate.v1.MandateService.GrantMandate:input_type -> mandate.v1.GrantMandateRequest
+	5,  // 19: mandate.v1.MandateService.RevokeMandate:input_type -> mandate.v1.RevokeMandateRequest
+	7,  // 20: mandate.v1.MandateService.TryMandate:input_type -> mandate.v1.TryMandateRequest
+	8,  // 21: mandate.v1.MandateService.CheckCondition:input_type -> mandate.v1.CheckConditionRequest
+	2,  // 22: mandate.v1.MandateService.ListMandates:output_type -> mandate.v1.ListMandatesResponse
+	4,  // 23: mandate.v1.MandateService.GrantMandate:output_type -> mandate.v1.GrantMandateResponse
+	6,  // 24: mandate.v1.MandateService.RevokeMandate:output_type -> mandate.v1.RevokeMandateResponse
+	13, // 25: mandate.v1.MandateService.TryMandate:output_type -> mandate.v1.TryMandateResponse
+	9,  // 26: mandate.v1.MandateService.CheckCondition:output_type -> mandate.v1.CheckConditionResponse
+	22, // [22:27] is the sub-list for method output_type
+	17, // [17:22] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_mandates_proto_init() }
@@ -1398,6 +1459,7 @@ func file_mandate_v1_mandates_proto_init() {
 	if File_mandate_v1_mandates_proto != nil {
 		return
 	}
+	file_mandate_v1_actions_proto_init()
 	file_mandate_v1_mandates_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

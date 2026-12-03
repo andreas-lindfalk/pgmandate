@@ -260,6 +260,12 @@ SELECT p.payload = @edited::jsonb FROM mandate.proposals p WHERE p.id = @id;
 -- completed check, the one a queued execution follows: one that could not
 -- reach the checker completed nothing.
 SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at, p.as_of,
+    -- The key, for an action's cap: the field fixed on the proposal, the
+    -- key of the payload as proposed, which the draft judges, and the key
+    -- of the payload decided, which a person's approval counts under.
+    coalesce(p.key_field, '')::text AS key_field,
+    coalesce(mandate.key_of(p.key_field, p.proposed_payload)::text, '')::text AS proposed_key,
+    coalesce(p.key_value::text, '')::text AS decided_key, p.decided_at,
     v.verdict, v.reason AS verdict_reason,
     coalesce(f.outcome, '')::text AS first_check_outcome, f.facts AS first_check_facts, f.key_id AS first_check_key_id,
     coalesce(f.payload_sha256, '')::text AS first_check_payload_sha256, f.as_of AS first_check_as_of,
@@ -303,3 +309,23 @@ WHERE p.kind = 'no_action' AND v.verdict = 'reject' AND v.expected_action IS NOT
     AND mandate.covers(@actions::text[], v.expected_action)
     AND (sqlc.narg('since')::timestamptz IS NULL OR p.created_at >= sqlc.narg('since')::timestamptz)
     AND (sqlc.narg('until')::timestamptz IS NULL OR p.created_at < sqlc.narg('until')::timestamptz);
+
+-- name: KeyCount :one
+-- How many of an action were carried out for a key within the window that
+-- ends now, as the database counts it for the action's cap: executions
+-- under any mandate and approvals by a person. Read after the tenant's log
+-- lock, so it counts every decision made before this one.
+SELECT mandate.key_count(mandate.current_tenant(), @action::text, @key_field::text, @key_value::jsonb, @window_seconds::bigint)::bigint;
+
+-- name: KeyRoomAt :one
+-- When an action's cap per key next has room for a key: the time the
+-- oldest of the newest @count carried out within the window leaves it.
+-- No row when fewer than @count are within the window.
+SELECT (p.decided_at + make_interval(secs => @window_seconds::bigint))::timestamptz AS room_at
+FROM mandate.proposals p
+WHERE p.tenant_id = mandate.current_tenant() AND p.action = @action::text
+    AND p.key_field = @key_field::text AND p.key_value = @key_value::jsonb
+    AND p.status IN ('executed', 'approved')
+    AND p.decided_at > now() - make_interval(secs => @window_seconds::bigint)
+ORDER BY p.decided_at DESC
+OFFSET @nth::bigint LIMIT 1;

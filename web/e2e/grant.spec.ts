@@ -208,3 +208,86 @@ test("An action's field row says what is wrong once it is left", async ({ page }
   await expect(path).toHaveAttribute("aria-invalid", "true");
   await dialog.getByRole("button", { name: "Cancel" }).click();
 });
+
+// A grant takes up to three "at most" within a rolling window, closed until
+// asked for. Focus follows a row that is added or removed, a row that is not
+// complete holds the step and says why, and the sentence an owner is
+// accountable for says them. Nothing is granted: the dialog is cancelled.
+test("A grant takes “at most” within a window", async ({ page }) => {
+  await page.goto("/mandates");
+  await page.getByRole("button", { name: /Grant a mandate/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#agent").click();
+  await page.getByRole("option").first().click();
+  await dialog.getByRole("checkbox", { name: /refunds\.issue/ }).check();
+  const next = dialog.getByRole("button", { name: "Next" });
+  await next.click();
+
+  // Closed until asked for; the new row takes the focus.
+  await expect(dialog.locator("#at-most-count-0")).toHaveCount(0);
+  const add = dialog.getByRole("button", { name: /Add an .at most. within a window/ });
+  await add.click();
+  const count = dialog.locator("#at-most-count-0");
+  await expect(count).toBeFocused();
+  await expect(count).toHaveValue("20");
+  await expect(dialog.getByLabel("At most 1: within")).toHaveValue("1");
+
+  // A row that is not complete holds the step, and says why.
+  await count.fill("");
+  await expect(next).toBeDisabled();
+  await expect(dialog.locator("#at-most-problem-0")).toHaveText("A whole number of executions, 1 or more.");
+  await expect(count).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByText("Finish or remove the “at most” that is not complete.")).toBeVisible();
+  await count.fill("5");
+  await expect(next).toBeEnabled();
+
+  // Up to three, and the button says why it adds no more.
+  await add.click();
+  await add.click();
+  await expect(dialog.locator("#at-most-count-2")).toBeFocused();
+  await expect(add).toBeDisabled();
+  await expect(dialog.getByText("A mandate has up to three.")).toBeVisible();
+  // A removed row gives the focus to the button that adds one.
+  await dialog.getByRole("button", { name: "Remove at most 3" }).click();
+  await expect(add).toBeFocused();
+  await dialog.getByRole("button", { name: "Remove at most 2" }).click();
+
+  await next.click();
+  await expect(dialog).toContainText("100 executions a month and at most 5 in 1 hour, for 90 days");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+// The action form offers the schema's required string and integer fields as
+// the key field, asks for a cap only once there is one, says what the cap
+// means, and holds Save while the cap is not complete. Nothing is saved.
+test("An action takes a key field from its schema, and a cap with it", async ({ page }) => {
+  await page.goto("/actions");
+  await page.getByRole("button", { name: "Define an action" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#action-key").fill("e2e.never_saved");
+  const cap = dialog.getByRole("checkbox", { name: /Cap how many are carried out per key/ });
+  await expect(cap).toHaveCount(0);
+  await dialog
+    .locator("#action-schema")
+    .fill('{"type":"object","required":["customer_id","amount"],"properties":{"customer_id":{"type":"string"},"amount":{"type":"number"}}}');
+  const offered = dialog.getByRole("list", { name: "Fields the key field can be" });
+  await expect(offered.getByRole("button")).toHaveCount(1);
+  await offered.getByRole("button", { name: /^customer_id\b/ }).click();
+  await expect(dialog.locator("#action-key-field")).toHaveValue("customer_id");
+
+  await cap.check();
+  await expect(cap).toBeFocused();
+  await expect(dialog.getByText("No mandate lets more than 1 through for one customer_id within 90 days; a person can still approve.")).toBeVisible();
+  const save = dialog.getByRole("button", { name: "Save" });
+  await dialog.locator("#action-cap-count").fill("");
+  await expect(dialog.locator("#action-key-problem")).toHaveText("A cap is a whole number, 1 or more.");
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAttribute("aria-describedby", "action-key-problem");
+  await dialog.locator("#action-cap-count").fill("2");
+  await dialog.locator("#action-cap-window").fill("1");
+  await expect(dialog.getByText("No mandate lets more than 2 through for one customer_id within 1 day; a person can still approve.")).toBeVisible();
+  await expect(save).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});

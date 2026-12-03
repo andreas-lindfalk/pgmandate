@@ -28,6 +28,8 @@ As an execution would judge it had the draft been granted when the proposal was 
 | The draft covers the action at the proposal's risk | `risk_above_mandate` | `mandate.covers`, `mandate.risk_rank` |
 | The condition holds for the payload as proposed | `condition_not_met` | `mandate.condition_holds`, the evaluation the execution trigger has the last word with |
 | Room in the budget | `budget_spent` | a count per UTC calendar month, `mandates.Period`, in the order the proposals were made |
+| Room within each "at most" of the draft | `limit_reached` | what the draft would have allowed within the window, by when each proposal was made |
+| Room under the action's cap per key, as the action is now | `key_missing`, `key_limit_reached` | for the proposal's key: what the draft would have allowed, by when each was made, and what the draft leaves that a person in fact approved, by when it was decided and under the key approved ([design-limits-per-key.md](design-limits-per-key.md)) |
 
 The reasons are the skip reasons an execution writes, so the answer reads as the inbox does.
 

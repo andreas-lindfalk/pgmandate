@@ -2079,3 +2079,353 @@ func (s *ApiSuite) Test_AGrantReplacesAMandateInOneStep() {
 	s.Require().Len(inForce(), 1)
 	s.Require().NotEqual(second.GetId(), inForce()[0])
 }
+
+const (
+	hourSeconds       = 60 * 60
+	ninetyDaysSeconds = 90 * 24 * 60 * 60
+	// accountSchema requires two ids, either of which can be a key field:
+	// customer_id in one fixed form, account_id as any text.
+	accountSchema = `{"type":"object","required":["customer_id","account_id"],"properties":{` +
+		`"customer_id":{"type":"string","pattern":"^C-[0-9]+$"},"account_id":{"type":"string"}}}`
+)
+
+// keyed is a definition of test.low, the fixture's builtin action, with a
+// schema a key field can name.
+func keyed(keyField string, perKey *mandatev1.AtMost) *mandatev1.DefineActionRequest {
+	return &mandatev1.DefineActionRequest{
+		Key: "test.low", Description: "low risk, per customer", Risk: "low", MayExecute: true, Connector: "builtin",
+		SchemaJson: accountSchema, KeyField: keyField, PerKey: perKey,
+	}
+}
+
+// proposeFor proposes test.low for a customer as the agent in ctx.
+func (s *ApiSuite) proposeFor(ctx context.Context, customer string) proposals.Proposal {
+	s.T().Helper()
+	p, _, err := s.W.Kernel.Proposals.Propose(ctx, proposals.Input{
+		Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "test.low", Title: "For " + customer,
+		Payload: json.RawMessage(`{"customer_id":"` + customer + `","account_id":"A-1"}`),
+	})
+	s.Require().NoError(err)
+	return p
+}
+
+// An owner names an action's key field and its cap per key, and a reviewer
+// reads them back with what to know about the key. A definition that moves
+// or removes the key field under a cap says that the counts start again.
+func (s *ApiSuite) Test_AnActionsKeyFieldAndCapGoThroughTheApi() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	oncePer90Days := &mandatev1.AtMost{Count: 1, WindowSeconds: ninetyDaysSeconds}
+
+	defined, err := s.actions.DefineAction(owner, keyed("customer_id", oncePer90Days))
+	s.Require().NoError(err)
+	s.Require().Equal("customer_id", defined.GetAction().GetKeyField())
+	s.Require().True(proto.Equal(oncePer90Days, defined.GetAction().GetPerKey()), defined.GetAction().GetPerKey())
+	s.Require().Empty(defined.GetAction().GetKeyNotes(), "an id with a pattern, on an action without facts")
+	s.Require().Empty(defined.GetNotes(), "a first definition changes no key field")
+
+	listed := func(ctx context.Context) *mandatev1.Action {
+		list, err := s.actions.ListActions(ctx, &mandatev1.ListActionsRequest{})
+		s.Require().NoError(err)
+		for _, a := range list.GetActions() {
+			if a.GetKey() == "test.low" {
+				return a
+			}
+		}
+		s.Require().Fail("test.low is not listed")
+		return nil
+	}
+	got := listed(reviewer)
+	s.Require().Equal("customer_id", got.GetKeyField())
+	s.Require().True(proto.Equal(oncePer90Days, got.GetPerKey()), got.GetPerKey())
+
+	// The same definition again changes nothing, and says nothing.
+	defined, err = s.actions.DefineAction(owner, keyed("customer_id", oncePer90Days))
+	s.Require().NoError(err)
+	s.Require().Empty(defined.GetNotes())
+
+	// Another key field under the cap: the counts start again, and the new
+	// field has no pattern, which the action's own notes say.
+	defined, err = s.actions.DefineAction(owner, keyed("account_id", oncePer90Days))
+	s.Require().NoError(err)
+	s.Require().Len(defined.GetNotes(), 1)
+	s.Require().Contains(defined.GetNotes()[0], "from customer_id to account_id")
+	s.Require().Contains(defined.GetNotes()[0], "named by customer_id")
+	s.Require().Contains(defined.GetNotes()[0], "start again")
+	s.Require().Len(defined.GetAction().GetKeyNotes(), 1)
+	s.Require().Contains(defined.GetAction().GetKeyNotes()[0], "no pattern")
+	s.Require().Equal(defined.GetAction().GetKeyNotes(), listed(reviewer).GetKeyNotes(), "a reviewer reads the same notes")
+
+	// The key field moves while the cap is dropped: there was a cap, so it
+	// is said.
+	defined, err = s.actions.DefineAction(owner, keyed("customer_id", nil))
+	s.Require().NoError(err)
+	s.Require().Nil(defined.GetAction().GetPerKey())
+	s.Require().Len(defined.GetNotes(), 1)
+	s.Require().Contains(defined.GetNotes()[0], "named by account_id")
+
+	// Without a cap before or after, nothing is counted per key, and a
+	// moved key field needs no note.
+	defined, err = s.actions.DefineAction(owner, keyed("account_id", nil))
+	s.Require().NoError(err)
+	s.Require().Empty(defined.GetNotes())
+
+	// A cap comes with the move: what was carried out under the old field
+	// is not counted by it.
+	defined, err = s.actions.DefineAction(owner, keyed("customer_id", oncePer90Days))
+	s.Require().NoError(err)
+	s.Require().Len(defined.GetNotes(), 1)
+	s.Require().Contains(defined.GetNotes()[0], "named by account_id")
+
+	// The key field is removed, and the cap with it.
+	defined, err = s.actions.DefineAction(owner, keyed("", nil))
+	s.Require().NoError(err)
+	s.Require().Empty(defined.GetAction().GetKeyField())
+	s.Require().Nil(defined.GetAction().GetPerKey())
+	s.Require().Len(defined.GetNotes(), 1)
+	s.Require().Contains(defined.GetNotes()[0], "customer_id is removed")
+	s.Require().Contains(defined.GetNotes()[0], "named by customer_id")
+	got = listed(reviewer)
+	s.Require().Empty(got.GetKeyField())
+	s.Require().Nil(got.GetPerKey())
+	s.Require().Empty(got.GetKeyNotes())
+
+	// Naming a key field for the first time changes none.
+	defined, err = s.actions.DefineAction(owner, keyed("customer_id", oncePer90Days))
+	s.Require().NoError(err)
+	s.Require().Empty(defined.GetNotes())
+
+	// The rules are the service's, and reach the caller as its mistake.
+	_, err = s.actions.DefineAction(owner, keyed("", oncePer90Days))
+	s.code(err, connect.CodeInvalidArgument)
+	s.Require().Contains(err.Error(), "needs a key field")
+	_, err = s.actions.DefineAction(owner, keyed("customer_id", &mandatev1.AtMost{Count: 1, WindowSeconds: 59}))
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.actions.DefineAction(owner, keyed("no_such_field", nil))
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.actions.DefineAction(reviewer, keyed("customer_id", nil))
+	s.code(err, connect.CodePermissionDenied)
+	s.Require().Equal("customer_id", listed(reviewer).GetKeyField(), "a refused definition changed nothing")
+}
+
+// A mandate's "at most" goes in with the grant and comes back in the list
+// with what was allowed within each window now, and an execution's basis
+// lists each beside the month's budget.
+func (s *ApiSuite) Test_AMandatesAtMostGoesThroughTheApi() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	atMost := []*mandatev1.AtMost{{Count: 2, WindowSeconds: hourSeconds}, {Count: 5, WindowSeconds: ninetyDaysSeconds}}
+	request := func(atMost ...*mandatev1.AtMost) *mandatev1.GrantMandateRequest {
+		return &mandatev1.GrantMandateRequest{
+			AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10, PolicyRef: "POLICY-1", Days: 30, AtMost: atMost,
+		}
+	}
+
+	_, err := s.mandates.GrantMandate(owner, request(atMost[0], atMost[1], atMost[0], atMost[1]))
+	s.code(err, connect.CodeInvalidArgument)
+	s.Require().Contains(err.Error(), "up to three")
+	_, err = s.mandates.GrantMandate(owner, request(&mandatev1.AtMost{Count: 0, WindowSeconds: hourSeconds}))
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.mandates.GrantMandate(reviewer, request(atMost...))
+	s.code(err, connect.CodePermissionDenied)
+
+	granted, err := s.mandates.GrantMandate(owner, request(atMost...))
+	s.Require().NoError(err)
+	s.Require().Len(granted.GetMandate().GetAtMost(), 2)
+	s.Require().True(proto.Equal(atMost[0], granted.GetMandate().GetAtMost()[0]))
+	s.Require().True(proto.Equal(atMost[1], granted.GetMandate().GetAtMost()[1]))
+	s.Require().Equal([]int64{0, 0}, granted.GetMandate().GetSpentWithin(), "a mandate just granted has allowed nothing")
+
+	executed := s.proposePlain(t.Agent)
+	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, executed.Id))
+
+	list, err := s.mandates.ListMandates(reviewer, &mandatev1.ListMandatesRequest{})
+	s.Require().NoError(err)
+	s.Require().Len(list.GetMandates(), 1)
+	m := list.GetMandates()[0]
+	s.Require().Equal(granted.GetMandate().GetId(), m.GetId())
+	s.Require().Len(m.GetAtMost(), 2)
+	s.Require().True(proto.Equal(atMost[0], m.GetAtMost()[0]), "in the order granted")
+	s.Require().True(proto.Equal(atMost[1], m.GetAtMost()[1]))
+	s.Require().Equal([]int64{1, 1}, m.GetSpentWithin())
+	s.Require().EqualValues(1, m.GetSpentCount())
+
+	// The basis lists the month's budget first, then each "at most" with
+	// its window.
+	got, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: executed.Id.String()})
+	s.Require().NoError(err)
+	s.Require().Equal("executed", got.GetProposal().GetStatus())
+	budgets := got.GetProposal().GetExecutionBasis().GetBudgets()
+	s.Require().Len(budgets, 3)
+	s.Require().True(proto.Equal(&mandatev1.Budget{Kind: proposals.BudgetCount, Limit: 10}, budgets[0]), budgets[0])
+	s.Require().True(proto.Equal(&mandatev1.Budget{Kind: proposals.BudgetWindow, Limit: 2, WindowSeconds: hourSeconds}, budgets[1]), budgets[1])
+	s.Require().True(proto.Equal(&mandatev1.Budget{Kind: proposals.BudgetWindow, Limit: 5, WindowSeconds: ninetyDaysSeconds}, budgets[2]), budgets[2])
+	s.Require().Nil(got.GetProposal().GetExecutionBasis().GetPerKey(), "the action has no cap")
+	s.Require().Empty(got.GetProposal().GetKeyField())
+	s.Require().Empty(got.GetProposal().GetKeyJson())
+
+	// A mandate without one has neither.
+	plain, err := s.mandates.GrantMandate(owner, &mandatev1.GrantMandateRequest{
+		Actions: []string{"test.medium"}, MaxRisk: "medium", BudgetCount: 10, PolicyRef: "POLICY-2", Days: 30, Anyway: true,
+	})
+	s.Require().NoError(err)
+	s.Require().Empty(plain.GetMandate().GetAtMost())
+	s.Require().Empty(plain.GetMandate().GetSpentWithin())
+	list, err = s.mandates.ListMandates(reviewer, &mandatev1.ListMandatesRequest{})
+	s.Require().NoError(err)
+	s.Require().Len(list.GetMandates(), 2)
+	for _, m := range list.GetMandates() {
+		if m.GetId() == plain.GetMandate().GetId() {
+			s.Require().Empty(m.GetAtMost())
+			s.Require().Empty(m.GetSpentWithin())
+		}
+	}
+}
+
+// proposePlain proposes test.low as the fixture defines it, without
+// a schema or a key.
+func (s *ApiSuite) proposePlain(ctx context.Context) proposals.Proposal {
+	s.T().Helper()
+	p, _, err := s.W.Kernel.Proposals.Propose(ctx, proposals.Input{
+		Rationale: "Why.", IdempotencyKey: uuid.NewString(), Action: "test.low", Title: "Refund", Payload: json.RawMessage(`{"amount":5}`),
+	})
+	s.Require().NoError(err)
+	return p
+}
+
+// A reviewer who opens a proposal that waits sees what was carried out for
+// its key under the action's cap, and when the window next has room; a
+// list says the key and leaves the count out.
+func (s *ApiSuite) Test_AWaitingProposalSaysWhatWasCarriedOutForItsKey() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	oncePer90Days := &mandatev1.AtMost{Count: 1, WindowSeconds: ninetyDaysSeconds}
+	_, err := s.actions.DefineAction(owner, keyed("customer_id", oncePer90Days))
+	s.Require().NoError(err)
+	_, err = s.mandates.GrantMandate(owner, &mandatev1.GrantMandateRequest{
+		AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10, PolicyRef: "POLICY-1", Days: 30,
+	})
+	s.Require().NoError(err)
+	get := func(id uuid.UUID) *mandatev1.Proposal {
+		got, err := s.props.GetProposal(reviewer, &mandatev1.GetProposalRequest{Id: id.String()})
+		s.Require().NoError(err)
+		return got.GetProposal()
+	}
+
+	// Before anything is carried out for the key, there is room.
+	first := s.proposeFor(t.Agent, "C-1")
+	waiting := get(first.Id)
+	s.Require().Equal("pending", waiting.GetStatus())
+	s.Require().Equal("customer_id", waiting.GetKeyField())
+	s.Require().JSONEq(`"C-1"`, waiting.GetKeyJson())
+	s.Require().NotNil(waiting.GetPerKey())
+	s.Require().Zero(waiting.GetPerKey().GetCarriedOut())
+	s.Require().Nil(waiting.GetPerKey().GetRoomAt(), "there is room now")
+
+	// Carried out: the basis says what the cap counted, by the field and
+	// never the key, and what waits no longer is not said to.
+	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, first.Id))
+	done := get(first.Id)
+	s.Require().Equal("executed", done.GetStatus())
+	s.Require().True(proto.Equal(&mandatev1.PerKeyBasis{Field: "customer_id", Limit: 1, WindowSeconds: ninetyDaysSeconds, Spent: 0},
+		done.GetExecutionBasis().GetPerKey()), done.GetExecutionBasis().GetPerKey())
+	s.Require().Equal("customer_id", done.GetKeyField())
+	s.Require().JSONEq(`"C-1"`, done.GetKeyJson())
+	s.Require().Nil(done.GetPerKey(), "only a proposal that waits says what was carried out for its key")
+
+	// The next for the same customer waits, and says why and until when.
+	second := s.proposeFor(t.Agent, "C-1")
+	s.Require().NoError(s.W.Kernel.ExecuteProposal(context.Background(), t.Id, second.Id))
+	waiting = get(second.Id)
+	s.Require().Equal("pending", waiting.GetStatus())
+	s.Require().Equal(proposals.SkipKeyLimitReached, waiting.GetSkipReason())
+	s.Require().Equal(proposals.FamilyBudgetSpent, waiting.GetSkipFamily())
+	use := waiting.GetPerKey()
+	s.Require().NotNil(use)
+	s.Require().Equal("customer_id", use.GetField())
+	s.Require().JSONEq(`"C-1"`, use.GetKeyJson())
+	s.Require().True(proto.Equal(oncePer90Days, use.GetCap()), use.GetCap())
+	s.Require().EqualValues(1, use.GetCarriedOut())
+	s.Require().NotNil(use.GetRoomAt())
+	// Room comes when the one carried out leaves the window: 90 days after
+	// it was decided, which is within the window from now.
+	roomAt := use.GetRoomAt().AsTime()
+	s.Require().WithinDuration(done.GetDecidedAt().AsTime().Add(ninetyDaysSeconds*time.Second), roomAt, time.Second)
+	s.Require().True(roomAt.After(time.Now().Add(89*24*time.Hour)), roomAt)
+	s.Require().True(roomAt.Before(time.Now().Add(91*24*time.Hour)), roomAt)
+
+	// Another customer's has room, and a dry run reads the same count as a
+	// live proposal: what was carried out live.
+	other := get(s.proposeFor(t.Agent, "C-2").Id)
+	s.Require().JSONEq(`"C-2"`, other.GetPerKey().GetKeyJson())
+	s.Require().Zero(other.GetPerKey().GetCarriedOut())
+	s.Require().Nil(other.GetPerKey().GetRoomAt())
+	dry := s.W.DryRunAgent(s.T(), t)
+	trial := get(s.proposeFor(dry.Agent, "C-1").Id)
+	s.Require().True(trial.GetDryRun())
+	s.Require().EqualValues(1, trial.GetPerKey().GetCarriedOut())
+	s.Require().NotNil(trial.GetPerKey().GetRoomAt())
+
+	// A list says each proposal's key, and leaves the count to the read of
+	// one.
+	list, err := s.props.ListProposals(reviewer, &mandatev1.ListProposalsRequest{Status: "pending", DryRun: proto.Bool(false)})
+	s.Require().NoError(err)
+	s.Require().Len(list.GetProposals(), 2)
+	for _, p := range list.GetProposals() {
+		s.Require().Equal("customer_id", p.GetKeyField())
+		s.Require().NotEmpty(p.GetKeyJson())
+		s.Require().Nil(p.GetPerKey(), "set by GetProposal only")
+	}
+
+	// A person is not held to the cap, and their approval counts.
+	_, err = s.props.ApproveProposal(reviewer, &mandatev1.ApproveProposalRequest{Id: second.Id.String()})
+	s.Require().NoError(err)
+	third := s.proposeFor(t.Agent, "C-1")
+	s.Require().EqualValues(2, get(third.Id).GetPerKey().GetCarriedOut())
+
+	// Without the cap there is nothing to say; the key stays.
+	_, err = s.actions.DefineAction(owner, keyed("customer_id", nil))
+	s.Require().NoError(err)
+	uncapped := get(third.Id)
+	s.Require().Nil(uncapped.GetPerKey())
+	s.Require().Equal("customer_id", uncapped.GetKeyField())
+}
+
+// A try takes a draft's "at most" and says how many of its figures rest
+// on a rolling window.
+func (s *ApiSuite) Test_ATryCountsADraftsAtMost() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	for range 3 {
+		s.proposePlain(t.Agent)
+	}
+	request := &mandatev1.TryMandateRequest{AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10}
+
+	got, err := s.mandates.TryMandate(reviewer, request)
+	s.Require().NoError(err)
+	s.Require().EqualValues(3, got.GetJudged())
+	s.Require().EqualValues(3, got.GetAllowed())
+	s.Require().Zero(got.GetWindowed(), "no window was asked: the draft has no at most, and the action no cap")
+
+	request.AtMost = []*mandatev1.AtMost{{Count: 2, WindowSeconds: hourSeconds}}
+	got, err = s.mandates.TryMandate(reviewer, request)
+	s.Require().NoError(err)
+	s.Require().EqualValues(3, got.GetJudged())
+	s.Require().EqualValues(2, got.GetAllowed())
+	s.Require().EqualValues(1, got.GetLeft())
+	s.Require().Len(got.GetLeftByReason(), 1)
+	s.Require().Equal(mandates.SkipLimitReached, got.GetLeftByReason()[0].GetReason())
+	s.Require().NotEmpty(got.GetLeftByReason()[0].GetText())
+	s.Require().EqualValues(3, got.GetWindowed())
+
+	request.AtMost = []*mandatev1.AtMost{{Count: 2, WindowSeconds: 59}}
+	_, err = s.mandates.TryMandate(reviewer, request)
+	s.code(err, connect.CodeInvalidArgument)
+	four := &mandatev1.AtMost{Count: 2, WindowSeconds: hourSeconds}
+	request.AtMost = []*mandatev1.AtMost{four, four, four, four}
+	_, err = s.mandates.TryMandate(reviewer, request)
+	s.code(err, connect.CodeInvalidArgument)
+}
