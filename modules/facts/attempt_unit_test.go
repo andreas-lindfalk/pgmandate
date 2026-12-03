@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
@@ -130,4 +132,41 @@ func TestAnAttemptTellsSlowFromUnreachable(t *testing.T) {
 	require.True(t, got.timedOut)
 	require.Equal(t, http.StatusServiceUnavailable, got.status)
 	require.Equal(t, FailureCheckerError, verify(got, expectation{}).failure)
+}
+
+// A check's retry follows River's backoff, stops at the check's deadline,
+// and is never set behind now: River takes no such time and would back off
+// for minutes, leaving a check open long after its time was up. A deadline
+// passed by the milliseconds the last attempt took is retried a moment
+// ahead, where the check ends.
+func TestACheckIsRetriedAtItsDeadlineAndNeverBehindNow(t *testing.T) {
+	w := &worker{}
+	job := func(notAfter time.Time) *river.Job[CheckArgs] {
+		return &river.Job[CheckArgs]{
+			JobRow: &rivertype.JobRow{Attempt: 5, Errors: make([]rivertype.AttemptError, 4)},
+			Args:   CheckArgs{NotAfter: notAfter},
+		}
+	}
+	// Four errors back off about 256 seconds.
+	far := time.Now().Add(time.Hour)
+	next := w.NextRetry(job(far))
+	require.True(t, next.Before(far), "a far deadline leaves the backoff alone")
+	require.True(t, next.After(time.Now().Add(3*time.Minute)))
+
+	soon := time.Now().Add(30 * time.Second)
+	require.Equal(t, soon, w.NextRetry(job(soon)), "a deadline before the backoff is where the retry lands")
+
+	for name, gone := range map[string]time.Time{
+		"two milliseconds ago": time.Now().Add(-2 * time.Millisecond),
+		"a minute ago":         time.Now().Add(-time.Minute),
+		"now":                  time.Now(),
+	} {
+		before := time.Now()
+		next := w.NextRetry(job(gone))
+		require.True(t, next.After(before), "%s: a retry is never set behind now", name)
+		require.False(t, next.After(time.Now().Add(2*time.Second)), "%s: the check ends at once, not after a backoff", name)
+	}
+
+	next = w.NextRetry(job(time.Time{}))
+	require.True(t, next.After(time.Now().Add(3*time.Minute)), "no deadline, no cap")
 }

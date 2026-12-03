@@ -80,13 +80,15 @@ func (w *worker) Timeout(*river.Job[CheckArgs]) time.Duration {
 }
 
 // NextRetry backs off as River does, never past NotAfter: a retry that
-// lands there finds the time up, and ends the check.
+// lands there finds the time up, and ends the check. When NotAfter has
+// itself just passed, the retry is a moment ahead (jobs.RetryAt), not
+// River's backoff, which would leave the check open for minutes.
 func (w *worker) NextRetry(job *river.Job[CheckArgs]) time.Time {
 	next := (&river.DefaultClientRetryPolicy{}).NextRetry(job.JobRow)
 	if job.Args.NotAfter.IsZero() || next.Before(job.Args.NotAfter) {
 		return next
 	}
-	return job.Args.NotAfter
+	return jobs.RetryAt(job.Args.NotAfter)
 }
 
 func (w *worker) Work(ctx context.Context, job *river.Job[CheckArgs]) error {

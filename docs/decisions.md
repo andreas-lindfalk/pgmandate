@@ -8,6 +8,7 @@ Newest first. A decision that changes the rules also changes `AGENTS.md`. A deci
 - **A patch release, since nothing a client or a receiver relies on changes shape.** What is added: fields in the people's API and the agent contract, three reasons a proposal waits, a budget kind and the cap in a delivery's basis, and `-json` on five commands. An agent's `get_proposal` wait may now end sooner than at a decision, when the reason a proposal waits becomes known.
 - **Four migrations since 0.3.0** (`0019` to `0022`). A database is upgraded when the server starts. Two of them build an index without blocking writes; [running.md](running.md#upgrading) says what to do if one is interrupted.
 - **Set a cap or an "at most" once every server runs 0.3.1.** A 0.3.0 server beside the new schema works as before, except that an execution it makes under one of them is refused by the database and waits for a person.
+- **A check, or a delivery, whose deadline had just passed was ended minutes late.** Its job asked to be retried at the deadline; when the last attempt ended a few milliseconds after it, the queue took no retry time behind it and backed off as it does by default, about four minutes after four errors. The retry is now set a second ahead, where the job finds its time up and ends. In 0.3.0 too; found when CI's large demo timed out waiting for one such check.
 - **The README's three pictures stand:** none of them shows what changed.
 
 ## 2026-12-03: limits per key

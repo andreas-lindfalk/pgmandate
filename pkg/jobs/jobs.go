@@ -165,3 +165,17 @@ func Migrate(ctx context.Context, ownerUrl string) error {
 		GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA %[1]s TO %[2]s`, Schema, db.AppRole))
 	return err
 }
+
+// RetryAt is a retry time a worker chose from its job's own deadline, made
+// safe to give River. River takes no retry time that is not ahead: it says
+// so in the log and falls back to its default backoff, which after a few
+// errors is minutes away. A job whose deadline has just passed, by the
+// milliseconds its last attempt took to fail, would then end minutes late
+// instead of at once. A time not ahead is therefore moved a second ahead,
+// where the job runs once more, finds its time up, and ends.
+func RetryAt(at time.Time) time.Time {
+	if soon := time.Now().Add(time.Second); at.Before(soon) {
+		return soon
+	}
+	return at
+}
