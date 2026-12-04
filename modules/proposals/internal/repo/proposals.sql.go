@@ -30,54 +30,132 @@ func (q *Queries) AgentSettings(ctx context.Context, id uuid.UUID) (AgentSetting
 	return i, err
 }
 
+const caseAttempts = `-- name: CaseAttempts :many
+SELECT p.id, p.tenant_id, p.agent_id, p.run_id, p.action, p.risk, p.title, p.payload, p.expires_at, p.deliver_within, p.flags, p.idempotency_key, p.request_hash, p.proposed_payload, p.rationale, p.evidence, p.provenance, p.dry_run, p.status, p.edited, p.decided_by, p.decided_at, p.decision_note, p.execution_basis, p.created_at, p.kind, p.no_action_reason, p.as_of, p.key_field, p.key_value, p.case_ref, mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
+FROM mandate.proposals p
+WHERE p.agent_id = $1 AND p.case_ref = $2::text
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $3
+`
+
+type CaseAttemptsParams struct {
+	AgentId uuid.UUID
+	CaseRef string
+	MaxRows int32
+}
+
+type CaseAttemptsRow struct {
+	MandateProposal MandateProposal
+	EarlierAttempt  bool
+}
+
+// What one agent proposed, or recorded it would not, for one case: newest
+// first, both kinds, each with whether a later attempt at the case exists.
+// proposals_case_idx serves it.
+func (q *Queries) CaseAttempts(ctx context.Context, arg CaseAttemptsParams) ([]CaseAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, caseAttempts, arg.AgentId, arg.CaseRef, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CaseAttemptsRow
+	for rows.Next() {
+		var i CaseAttemptsRow
+		if err := rows.Scan(
+			&i.MandateProposal.Id,
+			&i.MandateProposal.TenantId,
+			&i.MandateProposal.AgentId,
+			&i.MandateProposal.RunId,
+			&i.MandateProposal.Action,
+			&i.MandateProposal.Risk,
+			&i.MandateProposal.Title,
+			&i.MandateProposal.Payload,
+			&i.MandateProposal.ExpiresAt,
+			&i.MandateProposal.DeliverWithin,
+			&i.MandateProposal.Flags,
+			&i.MandateProposal.IdempotencyKey,
+			&i.MandateProposal.RequestHash,
+			&i.MandateProposal.ProposedPayload,
+			&i.MandateProposal.Rationale,
+			&i.MandateProposal.Evidence,
+			&i.MandateProposal.Provenance,
+			&i.MandateProposal.DryRun,
+			&i.MandateProposal.Status,
+			&i.MandateProposal.Edited,
+			&i.MandateProposal.DecidedBy,
+			&i.MandateProposal.DecidedAt,
+			&i.MandateProposal.DecisionNote,
+			&i.MandateProposal.ExecutionBasis,
+			&i.MandateProposal.CreatedAt,
+			&i.MandateProposal.Kind,
+			&i.MandateProposal.NoActionReason,
+			&i.MandateProposal.AsOf,
+			&i.MandateProposal.KeyField,
+			&i.MandateProposal.KeyValue,
+			&i.MandateProposal.CaseRef,
+			&i.EarlierAttempt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countProposals = `-- name: CountProposals :one
 SELECT count(*) FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
-    AND ($4::text IS NULL OR action = $4::text)
-    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND ($4::text IS NULL OR case_ref = $4::text)
+    AND ($5::text IS NULL OR action = $5::text)
+    AND ($6::boolean IS NULL OR dry_run = $6::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
     -- executed, serves it.
-    AND ($6::text IS NULL
-        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
-    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    AND ($7::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $7::text))
+    AND ($8::timestamptz IS NULL OR created_at >= $8::timestamptz)
     -- A search reads every proposal in the window it may match, so the
     -- service holds it to one (Filter.Search).
-    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    AND ($9::text IS NULL OR title ILIKE $9::text OR payload::text ILIKE $9::text)
     -- By what became of the delivery (Filter.Delivery): follow_up, what a
     -- person must act on (mandate.delivery_needs_person); not_sent, never
     -- sent and past sending again; refused; unknown.
     -- Read from the deliveries in trouble (deliveries_trouble_idx), not
     -- proposal by proposal.
-    AND ($9::text IS NULL OR id IN (
+    AND ($10::text IS NULL OR id IN (
         SELECT d.proposal_id FROM mandate.deliveries d
         WHERE d.status IN ('unknown', 'refused', 'not_sent')
-            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+            AND (($10::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text IN ('refused', 'unknown') AND d.status = $10::text))))
     -- What one person decided.
-    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    AND ($11::uuid IS NULL OR decided_by = $11::uuid)
     -- By how the newest check of its facts ended (Filter.Check): refused, or
     -- failed in another way, on a live proposal already decided, as the
     -- overview counts them.
-    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+    AND ($12::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
         SELECT 1 FROM (
             SELECT a.outcome FROM mandate.attestations a
             WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
             ORDER BY a.seq DESC LIMIT 1
         ) c
-        WHERE CASE $11::text
+        WHERE CASE $12::text
             WHEN 'refused' THEN c.outcome = 'refused'
             ELSE c.outcome NOT IN ('attested', 'refused') END))
     -- Proposals, unless records of no action are asked for.
-    AND kind = coalesce($12::text, 'action')
+    AND kind = coalesce($13::text, 'action')
 `
 
 type CountProposalsParams struct {
 	Status       *string
 	AgentId      *uuid.UUID
 	RunId        *string
+	CaseRef      *string
 	Action       *string
 	DryRun       *bool
 	MandateId    *string
@@ -94,6 +172,7 @@ func (q *Queries) CountProposals(ctx context.Context, arg CountProposalsParams) 
 		arg.Status,
 		arg.AgentId,
 		arg.RunId,
+		arg.CaseRef,
 		arg.Action,
 		arg.DryRun,
 		arg.MandateId,
@@ -165,6 +244,47 @@ func (q *Queries) DismissProposal(ctx context.Context, arg DismissProposalParams
 	return result.RowsAffected(), nil
 }
 
+const earlierAttempts = `-- name: EarlierAttempts :many
+SELECT p.id, (
+        SELECT q.id FROM mandate.proposals q
+        WHERE q.tenant_id = p.tenant_id AND q.agent_id = p.agent_id AND q.case_ref = p.case_ref
+        ORDER BY q.created_at DESC, q.id DESC
+        LIMIT 1
+    )::uuid AS latest_id
+FROM mandate.proposals p
+WHERE p.id = ANY($1::uuid[]) AND p.case_ref IS NOT NULL
+    AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)
+`
+
+type EarlierAttemptsRow struct {
+	Id       uuid.UUID
+	LatestId uuid.UUID
+}
+
+// Of the proposals given, those with a later attempt at their case
+// (mandate.has_later_attempt), over the whole record, each with the newest
+// of the agent's proposals at the case, which is part of the latest
+// attempt. proposals_case_idx serves both.
+func (q *Queries) EarlierAttempts(ctx context.Context, ids []uuid.UUID) ([]EarlierAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, earlierAttempts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EarlierAttemptsRow
+	for rows.Next() {
+		var i EarlierAttemptsRow
+		if err := rows.Scan(&i.Id, &i.LatestId); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const executeProposal = `-- name: ExecuteProposal :exec
 UPDATE mandate.proposals SET status = CASE WHEN dry_run THEN 'would_allow' ELSE 'executed' END, execution_basis = $1 WHERE id = $2
 `
@@ -194,7 +314,7 @@ func (q *Queries) ExpireProposal(ctx context.Context, id uuid.UUID) (int64, erro
 }
 
 const getByIdempotencyKey = `-- name: GetByIdempotencyKey :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals WHERE agent_id = $1 AND idempotency_key = $2
 `
 
 type GetByIdempotencyKeyParams struct {
@@ -236,12 +356,13 @@ func (q *Queries) GetByIdempotencyKey(ctx context.Context, arg GetByIdempotencyK
 		&i.AsOf,
 		&i.KeyField,
 		&i.KeyValue,
+		&i.CaseRef,
 	)
 	return i, err
 }
 
 const getProposal = `-- name: GetProposal :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE id = $1
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals WHERE id = $1
 `
 
 func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -278,12 +399,13 @@ func (q *Queries) GetProposal(ctx context.Context, id uuid.UUID) (MandateProposa
 		&i.AsOf,
 		&i.KeyField,
 		&i.KeyValue,
+		&i.CaseRef,
 	)
 	return i, err
 }
 
 const getProposalForUpdate = `-- name: GetProposalForUpdate :one
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals WHERE id = $1 FOR UPDATE
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (MandateProposal, error) {
@@ -320,6 +442,7 @@ func (q *Queries) GetProposalForUpdate(ctx context.Context, id uuid.UUID) (Manda
 		&i.AsOf,
 		&i.KeyField,
 		&i.KeyValue,
+		&i.CaseRef,
 	)
 	return i, err
 }
@@ -337,9 +460,10 @@ func (q *Queries) HasVerdict(ctx context.Context, proposalID uuid.UUID) (bool, e
 
 const insertProposal = `-- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance, kind, no_action_reason, as_of)
+    rationale, evidence, provenance, kind, no_action_reason, as_of, case_ref)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9, $10,
-    $11::text, $12::jsonb, $13::jsonb, $14::text, $15, $16)
+    $11::text, $12::jsonb, $13::jsonb, $14::text, $15, $16,
+    $17)
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id
 `
@@ -361,6 +485,7 @@ type InsertProposalParams struct {
 	Kind           string
 	NoActionReason *string
 	AsOf           *time.Time
+	CaseRef        *string
 }
 
 func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) (uuid.UUID, error) {
@@ -381,6 +506,7 @@ func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) 
 		arg.Kind,
 		arg.NoActionReason,
 		arg.AsOf,
+		arg.CaseRef,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -511,7 +637,7 @@ func (q *Queries) LastSkips(ctx context.Context, subjectIds []uuid.UUID) ([]Last
 }
 
 const listDecided = `-- name: ListDecided :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals p
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals p
 WHERE (p.kind = 'action' OR $1::boolean)
     AND ((NOT p.dry_run AND p.status IN ('approved', 'rejected', 'executed'))
         OR (p.dry_run AND $2::text = 'all')
@@ -568,6 +694,7 @@ func (q *Queries) ListDecided(ctx context.Context, arg ListDecidedParams) ([]Man
 			&i.AsOf,
 			&i.KeyField,
 			&i.KeyValue,
+			&i.CaseRef,
 		); err != nil {
 			return nil, err
 		}
@@ -609,57 +736,60 @@ func (q *Queries) ListDueForExpiry(ctx context.Context, maxRows int32) ([]uuid.U
 }
 
 const listProposals = `-- name: ListProposals :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
-    AND ($4::text IS NULL OR action = $4::text)
-    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND ($4::text IS NULL OR case_ref = $4::text)
+    AND ($5::text IS NULL OR action = $5::text)
+    AND ($6::boolean IS NULL OR dry_run = $6::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
     -- executed, serves it.
-    AND ($6::text IS NULL
-        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
-    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    AND ($7::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $7::text))
+    AND ($8::timestamptz IS NULL OR created_at >= $8::timestamptz)
     -- A search reads every proposal in the window it may match, so the
     -- service holds it to one (Filter.Search).
-    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    AND ($9::text IS NULL OR title ILIKE $9::text OR payload::text ILIKE $9::text)
     -- By what became of the delivery (Filter.Delivery): follow_up, what a
     -- person must act on (mandate.delivery_needs_person); not_sent, never
     -- sent and past sending again; refused; unknown.
     -- Read from the deliveries in trouble (deliveries_trouble_idx), not
     -- proposal by proposal.
-    AND ($9::text IS NULL OR id IN (
+    AND ($10::text IS NULL OR id IN (
         SELECT d.proposal_id FROM mandate.deliveries d
         WHERE d.status IN ('unknown', 'refused', 'not_sent')
-            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+            AND (($10::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text IN ('refused', 'unknown') AND d.status = $10::text))))
     -- What one person decided.
-    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    AND ($11::uuid IS NULL OR decided_by = $11::uuid)
     -- By how the newest check of its facts ended (Filter.Check): refused, or
     -- failed in another way, on a live proposal already decided, as the
     -- overview counts them.
-    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+    AND ($12::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
         SELECT 1 FROM (
             SELECT a.outcome FROM mandate.attestations a
             WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
             ORDER BY a.seq DESC LIMIT 1
         ) c
-        WHERE CASE $11::text
+        WHERE CASE $12::text
             WHEN 'refused' THEN c.outcome = 'refused'
             ELSE c.outcome NOT IN ('attested', 'refused') END))
     -- Proposals, unless records of no action are asked for.
-    AND kind = coalesce($12::text, 'action')
-    AND ($13::timestamptz IS NULL
-        OR (created_at, id) < ($13::timestamptz, $14::uuid))
+    AND kind = coalesce($13::text, 'action')
+    AND ($14::timestamptz IS NULL
+        OR (created_at, id) < ($14::timestamptz, $15::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $15
+LIMIT $16
 `
 
 type ListProposalsParams struct {
 	Status       *string
 	AgentId      *uuid.UUID
 	RunId        *string
+	CaseRef      *string
 	Action       *string
 	DryRun       *bool
 	MandateId    *string
@@ -682,6 +812,7 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 		arg.Status,
 		arg.AgentId,
 		arg.RunId,
+		arg.CaseRef,
 		arg.Action,
 		arg.DryRun,
 		arg.MandateId,
@@ -733,6 +864,7 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 			&i.AsOf,
 			&i.KeyField,
 			&i.KeyValue,
+			&i.CaseRef,
 		); err != nil {
 			return nil, err
 		}
@@ -745,57 +877,60 @@ func (q *Queries) ListProposals(ctx context.Context, arg ListProposalsParams) ([
 }
 
 const listProposalsOldestFirst = `-- name: ListProposalsOldestFirst :many
-SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value FROM mandate.proposals
+SELECT id, tenant_id, agent_id, run_id, action, risk, title, payload, expires_at, deliver_within, flags, idempotency_key, request_hash, proposed_payload, rationale, evidence, provenance, dry_run, status, edited, decided_by, decided_at, decision_note, execution_basis, created_at, kind, no_action_reason, as_of, key_field, key_value, case_ref FROM mandate.proposals
 WHERE ($1::text IS NULL OR status = $1::text)
     AND ($2::uuid IS NULL OR agent_id = $2::uuid)
     AND ($3::text IS NULL OR run_id = $3::text)
-    AND ($4::text IS NULL OR action = $4::text)
-    AND ($5::boolean IS NULL OR dry_run = $5::boolean)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND ($4::text IS NULL OR case_ref = $4::text)
+    AND ($5::text IS NULL OR action = $5::text)
+    AND ($6::boolean IS NULL OR dry_run = $6::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
     -- executed, serves it.
-    AND ($6::text IS NULL
-        OR (status = 'executed' AND execution_basis->>'mandateId' = $6::text))
-    AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+    AND ($7::text IS NULL
+        OR (status = 'executed' AND execution_basis->>'mandateId' = $7::text))
+    AND ($8::timestamptz IS NULL OR created_at >= $8::timestamptz)
     -- A search reads every proposal in the window it may match, so the
     -- service holds it to one (Filter.Search).
-    AND ($8::text IS NULL OR title ILIKE $8::text OR payload::text ILIKE $8::text)
+    AND ($9::text IS NULL OR title ILIKE $9::text OR payload::text ILIKE $9::text)
     -- By what became of the delivery (Filter.Delivery): follow_up, what a
     -- person must act on (mandate.delivery_needs_person); not_sent, never
     -- sent and past sending again; refused; unknown.
     -- Read from the deliveries in trouble (deliveries_trouble_idx), not
     -- proposal by proposal.
-    AND ($9::text IS NULL OR id IN (
+    AND ($10::text IS NULL OR id IN (
         SELECT d.proposal_id FROM mandate.deliveries d
         WHERE d.status IN ('unknown', 'refused', 'not_sent')
-            AND (($9::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
-                OR ($9::text IN ('refused', 'unknown') AND d.status = $9::text))))
+            AND (($10::text = 'follow_up' AND mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text = 'not_sent' AND d.status = 'not_sent' AND NOT mandate.delivery_needs_person(d.status, d.not_after))
+                OR ($10::text IN ('refused', 'unknown') AND d.status = $10::text))))
     -- What one person decided.
-    AND ($10::uuid IS NULL OR decided_by = $10::uuid)
+    AND ($11::uuid IS NULL OR decided_by = $11::uuid)
     -- By how the newest check of its facts ended (Filter.Check): refused, or
     -- failed in another way, on a live proposal already decided, as the
     -- overview counts them.
-    AND ($11::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
+    AND ($12::text IS NULL OR NOT dry_run AND status <> 'pending' AND EXISTS (
         SELECT 1 FROM (
             SELECT a.outcome FROM mandate.attestations a
             WHERE a.tenant_id = mandate.proposals.tenant_id AND a.proposal_id = mandate.proposals.id
             ORDER BY a.seq DESC LIMIT 1
         ) c
-        WHERE CASE $11::text
+        WHERE CASE $12::text
             WHEN 'refused' THEN c.outcome = 'refused'
             ELSE c.outcome NOT IN ('attested', 'refused') END))
     -- Proposals, unless records of no action are asked for.
-    AND kind = coalesce($12::text, 'action')
-    AND ($13::timestamptz IS NULL
-        OR (created_at, id) > ($13::timestamptz, $14::uuid))
+    AND kind = coalesce($13::text, 'action')
+    AND ($14::timestamptz IS NULL
+        OR (created_at, id) > ($14::timestamptz, $15::uuid))
 ORDER BY created_at, id
-LIMIT $15
+LIMIT $16
 `
 
 type ListProposalsOldestFirstParams struct {
 	Status       *string
 	AgentId      *uuid.UUID
 	RunId        *string
+	CaseRef      *string
 	Action       *string
 	DryRun       *bool
 	MandateId    *string
@@ -816,6 +951,7 @@ func (q *Queries) ListProposalsOldestFirst(ctx context.Context, arg ListProposal
 		arg.Status,
 		arg.AgentId,
 		arg.RunId,
+		arg.CaseRef,
 		arg.Action,
 		arg.DryRun,
 		arg.MandateId,
@@ -867,6 +1003,7 @@ func (q *Queries) ListProposalsOldestFirst(ctx context.Context, arg ListProposal
 			&i.AsOf,
 			&i.KeyField,
 			&i.KeyValue,
+			&i.CaseRef,
 		); err != nil {
 			return nil, err
 		}

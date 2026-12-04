@@ -344,6 +344,13 @@ message Proposal {
   // For a proposal of an action whose facts a checker attests, read on its
   // own: its newest completed check, or checking while none has.
   Facts facts = 32;
+  // The case the agent said it answers, the same in every attempt at it;
+  // empty for none. The agent's word: nothing that decides reads it.
+  string case_ref = 38;
+  // The same agent made another attempt at the case after this one: a
+  // proposal, or a record of no action, in another run. Set by
+  // GetProposal, for the proposal and for each of its case's attempts.
+  bool earlier_attempt = 39;
 }
 
 // A proposal's facts, as a reviewer sees them beside its claims.
@@ -473,6 +480,9 @@ message ListProposalsRequest {
   // longest, oldest first. It implies status pending. Any other value is
   // refused.
   string family = 16;
+  // Only proposals made for this case, as the agent named it: 1 to 100
+  // letters, digits and . _ : -. Any other value is refused.
+  string case_ref = 17;
 }
 
 message ListProposalsResponse {
@@ -491,6 +501,11 @@ message GetProposalRequest {
 message GetProposalResponse {
   Proposal proposal = 1;
   repeated Event history = 2;
+  // For a proposal with a case reference: everything its agent made for
+  // the case, proposals and records of no action, this one included,
+  // newest first, at most 50; more_case_attempts says there were more.
+  repeated Proposal case_attempts = 3;
+  bool more_case_attempts = 4;
 }
 
 message ApproveProposalRequest {

@@ -209,6 +209,7 @@ type MandateProposal struct {
 	AsOf            *time.Time
 	KeyField        *string
 	KeyValue        []byte
+	CaseRef         *string
 }
 
 type MandateSession struct {

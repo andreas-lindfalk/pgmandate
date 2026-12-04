@@ -263,3 +263,41 @@ test("The inbox works by keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]{36}/);
 });
+
+// A case is in the address: the list shows the agent's attempts at it, and
+// a proposal's page lists them all, saying which a later run tried again
+// (the large demo's shadow agent tries ticket T-10017 twice, in two runs).
+test("A case lists its attempts, and a proposal's page says which was tried again", async ({ page }) => {
+  await page.goto("/inbox?view=history&case=ticket:T-10017");
+  await expect(page.locator("#inbox-panel")).toContainText("Case:");
+  const rows = page.locator("#inbox-panel ul > li > button");
+  await expect(rows).toHaveCount(2);
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]{36}\?view=history&case=ticket/);
+  const attempts = page.locator("section[aria-labelledby='case-heading']");
+  await expect(attempts).toContainText("2 proposals at case");
+  await expect(attempts).toContainText("ticket:T-10017");
+  const links = attempts.locator("ol > li > a");
+  await expect(links).toHaveCount(2);
+  // Newest first: the second run's attempt, then the first run's, which it
+  // tried again.
+  await expect(links.nth(0)).toContainText("-again");
+  await expect(links.nth(0)).not.toContainText("tried again later");
+  await expect(links.nth(1)).toContainText("tried again later");
+  await expect(links.filter({ hasText: "this one" })).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("main")).toContainText("case ticket:T-10017");
+
+  // The other attempt opens from the list, and the case's link in History
+  // names the agent too.
+  const first = new URL(page.url()).pathname;
+  await links.filter({ hasNotText: "this one" }).click();
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe(first);
+  await expect(links.filter({ hasText: "this one" })).toHaveAttribute("href", new RegExp(new URL(page.url()).pathname));
+  await attempts.getByRole("link", { name: "List the case in History" }).click();
+  await expect(page).toHaveURL(/view=history&case=ticket%3AT-10017&agent=[0-9a-f-]{36}/);
+  await expect(page.locator("#inbox-panel ul > li > button")).toHaveCount(2);
+
+  // Lifted, the list is every proposal again.
+  await page.getByRole("button", { name: "show every proposal" }).click();
+  await expect(page).not.toHaveURL(/case=/);
+});

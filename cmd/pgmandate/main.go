@@ -83,9 +83,10 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
                                      time. No record: refused, and the proposal waits for a person. Its
                                      facts are a file's, answered as a replica's: not for production
   pgmandate propose -token mnd_... -action a.b -title T -rationale WHY -payload '{...}' [-evidence '[...]'] [-key K] [-run R] [-url U] [-brief]
-                    [-as-of 2026-11-01T09:00:00Z]
+                    [-as-of 2026-11-01T09:00:00Z] [-case REF]
                                      propose as an agent over MCP, as any agent would, and print the answer;
-                                     -as-of, for a dry run that replays a past case, checks the facts as of then
+                                     -as-of, for a dry run that replays a past case, checks the facts as of then;
+                                     -case names the case it answers, the same in every attempt at it
 
 The commands below act on the database directly, as the person named with -as. Run migrate or serve first.
 Where a command takes -as, -tenant may be left out: it is then the one tenant that person belongs to.
@@ -178,7 +179,8 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
   pgmandate mandates -tenant ID [-all]                         each mandate, with what it has allowed this month and
                                                                within each "at most" now
   pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50] [-no-actions]
-                                                               -no-actions lists the records of no action instead
+                    [-case REF]                                -no-actions lists the records of no action instead;
+                                                               -case only what was made for one case
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
   pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT] [-reason R]
   pgmandate dismiss -tenant ID -as EMAIL -proposal ID [-note TEXT]   set a waiting dry run aside
@@ -1196,6 +1198,7 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	key := flags.String("key", "", "the idempotency key; <run>:1 when empty. Send the same key to retry")
 	brief := flags.Bool("brief", false, "print what happened in a few lines instead of the answer")
 	asOf := flags.String("as-of", "", "for a dry run that replays a past case: its cutoff, in RFC 3339, the time the facts are checked as of")
+	caseRef := flags.String("case", "", "the case it answers, such as ticket:48211: the same in every attempt at it, while -key changes")
 	if err := flags.Parse(args); err != nil {
 		return helpOr(err, "propose", flags, out)
 	}
@@ -1233,6 +1236,9 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	}
 	if *asOf != "" {
 		call["as_of"] = *asOf
+	}
+	if *caseRef != "" {
+		call["case_ref"] = *caseRef
 	}
 	fields, err := json.Marshal(call)
 	if err != nil {
@@ -1355,6 +1361,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	withAccount := flags.Bool("with-account", false, "for export: the agent's rationale and evidence too")
 	withSignatures := flags.Bool("with-signatures", false, "for export: the bytes each checker signed, and its signature, so the facts verify without pgmandate")
 	noActions := flags.Bool("no-actions", false, "for proposals: the records of no action instead; for export: the records of no action among the dry runs")
+	caseRef := flags.String("case", "", "for proposals: only what was made for this case, as the agent named it")
 	expectedAction := flags.String("expected-action", "", "for verdict: with -verdict reject of a record of no action, the action that should have been proposed")
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
 	sinceText := flags.String("since", "", "for try: only proposals made from this day (2006-01-02, UTC) or time (RFC 3339)")
@@ -1402,7 +1409,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"facts-schema", []string{"action define"}}, {"facts-schema-file", []string{"action define"}}, {"check-url", []string{"action define"}}, {"fact-keys", []string{"action define"}},
 		{"fact-pairs", []string{"action define"}}, {"facts-valid-for", []string{"action define"}}, {"check-within", []string{"action define"}}, {"with-signatures", []string{"export"}},
 		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
-		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
+		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}}, {"case", []string{"proposals"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
 		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
 		{"json", []string{"actions", "explain", "tenant create", "agent create", "agent token", "sign-in-link", "try"}},
@@ -1913,7 +1920,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			printMandate(out, m, spent[m.Id], within[m.Id])
 		}
 	case "proposals":
-		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions})
+		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions, CaseRef: *caseRef})
 		if err != nil {
 			return err
 		}
@@ -2505,6 +2512,9 @@ func printProposal(out io.Writer, p proposals.Proposal) {
 		extra += " (considered " + p.Action + ", " + p.NoActionReason + ")"
 	case p.DryRun:
 		extra += " (dry run: never carried out)"
+	}
+	if p.CaseRef != "" {
+		extra += " case " + p.CaseRef
 	}
 	risk := p.ShownRisk()
 	if risk == "" {

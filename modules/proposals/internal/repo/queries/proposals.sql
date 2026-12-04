@@ -1,8 +1,9 @@
 -- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance, kind, no_action_reason, as_of)
+    rationale, evidence, provenance, kind, no_action_reason, as_of, case_ref)
 VALUES (@id, @tenant_id, @agent_id, @action, @risk, @title, @payload, @flags::text[], @idempotency_key, @request_hash,
-    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'), sqlc.narg('as_of'))
+    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'), sqlc.narg('as_of'),
+    sqlc.narg('case_ref'))
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id;
 
@@ -23,6 +24,8 @@ SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -71,6 +74,8 @@ SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -118,6 +123,8 @@ SELECT count(*) FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -329,3 +336,28 @@ WHERE p.tenant_id = mandate.current_tenant() AND p.action = @action::text
     AND p.decided_at > now() - make_interval(secs => @window_seconds::bigint)
 ORDER BY p.decided_at DESC
 OFFSET @nth::bigint LIMIT 1;
+
+-- name: CaseAttempts :many
+-- What one agent proposed, or recorded it would not, for one case: newest
+-- first, both kinds, each with whether a later attempt at the case exists.
+-- proposals_case_idx serves it.
+SELECT sqlc.embed(p), mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
+FROM mandate.proposals p
+WHERE p.agent_id = @agent_id AND p.case_ref = @case_ref::text
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT @max_rows;
+
+-- name: EarlierAttempts :many
+-- Of the proposals given, those with a later attempt at their case
+-- (mandate.has_later_attempt), over the whole record, each with the newest
+-- of the agent's proposals at the case, which is part of the latest
+-- attempt. proposals_case_idx serves both.
+SELECT p.id, (
+        SELECT q.id FROM mandate.proposals q
+        WHERE q.tenant_id = p.tenant_id AND q.agent_id = p.agent_id AND q.case_ref = p.case_ref
+        ORDER BY q.created_at DESC, q.id DESC
+        LIMIT 1
+    )::uuid AS latest_id
+FROM mandate.proposals p
+WHERE p.id = ANY(@ids::uuid[]) AND p.case_ref IS NOT NULL
+    AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL);

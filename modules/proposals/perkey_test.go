@@ -3,8 +3,10 @@ package proposals_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/andreas-lindfalk/pgmandate"
 	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
@@ -707,12 +710,24 @@ func (s *PerKeySuite) Test_ReplacingAMandateUnderExecutionsDoesNotDeadlock() {
 	}
 	var wg sync.WaitGroup
 	executeErrs := make([]error, len(ids))
+	var reruns atomic.Int64
 	for w := range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := w; i < len(ids); i += 4 {
-				executeErrs[i] = s.W.Kernel.ExecuteProposal(context.Background(), t.Id, ids[i])
+				// An execution that met a newer grant on every attempt is
+				// left to its job, which runs it again later: so does this
+				// worker, after a pause, as long as the replacements go on.
+				// Nothing else may fail.
+				for range 20 {
+					executeErrs[i] = s.W.Kernel.ExecuteProposal(context.Background(), t.Id, ids[i])
+					if !errors.Is(executeErrs[i], pgmandate.ErrGrantedSince) {
+						break
+					}
+					reruns.Add(1)
+					time.Sleep(time.Duration(5+i%7) * time.Millisecond)
+				}
 			}
 		}()
 	}
@@ -739,6 +754,7 @@ func (s *PerKeySuite) Test_ReplacingAMandateUnderExecutionsDoesNotDeadlock() {
 	for _, err := range executeErrs {
 		s.Require().NoError(err)
 	}
+	s.T().Logf("%d executions met a newer grant on every attempt and ran again", reruns.Load())
 	// A mandate was in force the whole time, so every proposal ran: one
 	// whose execution waited for a replacement is carried out under the
 	// new mandate, not left to a person with no mandate.

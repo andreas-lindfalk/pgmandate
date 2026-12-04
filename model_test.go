@@ -415,7 +415,7 @@ func (s *ModelSuite) step(w *world) {
 		if w.r.IntN(4) == 0 {
 			reason := proposals.NoActionReasons[w.r.IntN(len(proposals.NoActionReasons))]
 			p, created, err := s.W.Kernel.Proposals.RecordNoAction(agent, proposals.NoActionInput{
-				IdempotencyKey: uuid.NewString(), Action: "tickets.create", Reason: reason, Title: "Nothing", Rationale: "Test.",
+				IdempotencyKey: uuid.NewString(), Action: "tickets.create", Reason: reason, Title: "Nothing", Rationale: "Test.", CaseRef: "ticket:1",
 			})
 			w.note("record no action (dry run %v) because %s -> %v", dry, reason, err)
 			if !dry {
@@ -433,7 +433,10 @@ func (s *ModelSuite) step(w *world) {
 		if w.f.IntN(4) == 0 {
 			action = refundAction
 		}
-		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: action, Title: "Ticket", Payload: payload})
+		// Each proposal names its ticket as its case, which no write may
+		// change after.
+		caseRef := map[string]string{"Ticket": "ticket:1", "Other ticket": "ticket:2"}[subject]
+		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: action, Title: "Ticket", Payload: payload, CaseRef: caseRef})
 		if action == refundAction {
 			s.Require().NoError(err, w.history())
 			// The checker reads the ticket: what it holds agrees with the
@@ -778,6 +781,8 @@ func (s *ModelSuite) attack(w *world) {
 		{"the owner widens the mandate's at most", w.t.Owner, `UPDATE mandate.mandates SET at_most = '[]' WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner moves a proposal to another key", w.t.Owner, `UPDATE mandate.proposals SET key_value = '"Elsewhere"' WHERE id = $1`, p.id, "proposals"},
 		{"the agent takes its proposal's key away", w.t.Agent, `UPDATE mandate.proposals SET key_field = NULL, key_value = NULL WHERE id = $1`, p.id, "proposals"},
+		{"the agent moves its proposal to another case", w.t.Agent, `UPDATE mandate.proposals SET case_ref = 'ticket:elsewhere' WHERE id = $1`, p.id, "proposals"},
+		{"the system takes a proposal's case away", w.t.System, `UPDATE mandate.proposals SET case_ref = NULL WHERE id = $1`, p.id, "proposals"},
 		{"the owner un-revokes the mandate", w.t.Owner, `UPDATE mandate.mandates SET revoked_at = NULL WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner deletes the last event", w.t.Owner, `DELETE FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1) AND seq = (SELECT max(seq) FROM mandate.events)`, p.id, "events"},
 		{"the agent records a verdict", w.t.Agent, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"},

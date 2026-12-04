@@ -485,7 +485,7 @@ func (s *McpSuite) Test_ARepeatedRequestIsDoneOnce() {
 	// The same key for something else is a mistake, and the agent is told.
 	_, errText = s.call(session, "propose", map[string]any{"rationale": "Test rationale.", "action": "notes.add", "title": "A note", "payload": map[string]any{"text": "other"}, "idempotency_key": "run-9:note-1"})
 	s.Require().Contains(errText, "already used")
-	s.Require().Contains(errText, "with another action or payload", "the refusal names both things the key covers")
+	s.Require().Contains(errText, "with another action, payload, as_of or case_ref", "the refusal names everything the key covers")
 	s.Require().Contains(errText, "get_proposal", "a retry is pointed at reading the first, not at proposing again")
 	conflict, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: "propose", Arguments: map[string]any{
 		"action": "notes.add", "title": "A note", "payload": map[string]any{"text": "other"}, "idempotency_key": "run-9:note-1", "rationale": "Test rationale.",
@@ -499,7 +499,7 @@ func (s *McpSuite) Test_ARepeatedRequestIsDoneOnce() {
 	s.Require().Contains(errText, "use a new key")
 	_, errText = s.call(session, "propose", map[string]any{"rationale": "Test rationale.", "action": "notes.purge", "title": "A note", "payload": map[string]any{"text": "hello", "tags": []any{"a", "b"}}, "idempotency_key": "run-9:note-1"})
 	s.Require().Contains(errText, "already used")
-	s.Require().Contains(errText, "with another action or payload", "the same payload under another action is refused as another action, not another payload")
+	s.Require().Contains(errText, "with another action, payload, as_of or case_ref", "the same payload under another action is refused as another action, not another payload")
 
 	// Waiting for a person: the repeat is the same waiting proposal, also
 	// after the person has edited and approved it.

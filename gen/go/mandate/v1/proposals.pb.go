@@ -1566,9 +1566,16 @@ type Proposal struct {
 	PerKey *PerKeyUse `protobuf:"bytes,37,opt,name=per_key,json=perKey,proto3" json:"per_key,omitempty"`
 	// For a proposal of an action whose facts a checker attests, read on its
 	// own: its newest completed check, or checking while none has.
-	Facts         *Facts `protobuf:"bytes,32,opt,name=facts,proto3" json:"facts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Facts *Facts `protobuf:"bytes,32,opt,name=facts,proto3" json:"facts,omitempty"`
+	// The case the agent said it answers, the same in every attempt at it;
+	// empty for none. The agent's word: nothing that decides reads it.
+	CaseRef string `protobuf:"bytes,38,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
+	// The same agent made another attempt at the case after this one: a
+	// proposal, or a record of no action, in another run. Set by
+	// GetProposal, for the proposal and for each of its case's attempts.
+	EarlierAttempt bool `protobuf:"varint,39,opt,name=earlier_attempt,json=earlierAttempt,proto3" json:"earlier_attempt,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Proposal) Reset() {
@@ -1858,6 +1865,20 @@ func (x *Proposal) GetFacts() *Facts {
 		return x.Facts
 	}
 	return nil
+}
+
+func (x *Proposal) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
+}
+
+func (x *Proposal) GetEarlierAttempt() bool {
+	if x != nil {
+		return x.EarlierAttempt
+	}
+	return false
 }
 
 // A proposal's facts, as a reviewer sees them beside its claims.
@@ -2376,7 +2397,10 @@ type ListProposalsRequest struct {
 	// most 500 waiting, read in the order asked for: the 500 that have waited
 	// longest, oldest first. It implies status pending. Any other value is
 	// refused.
-	Family        string `protobuf:"bytes,16,opt,name=family,proto3" json:"family,omitempty"`
+	Family string `protobuf:"bytes,16,opt,name=family,proto3" json:"family,omitempty"`
+	// Only proposals made for this case, as the agent named it: 1 to 100
+	// letters, digits and . _ : -. Any other value is refused.
+	CaseRef       string `protobuf:"bytes,17,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2523,6 +2547,13 @@ func (x *ListProposalsRequest) GetFamily() string {
 	return ""
 }
 
+func (x *ListProposalsRequest) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
+}
+
 type ListProposalsResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Proposals []*Proposal            `protobuf:"bytes,1,rep,name=proposals,proto3" json:"proposals,omitempty"`
@@ -2631,11 +2662,16 @@ func (x *GetProposalRequest) GetId() string {
 }
 
 type GetProposalResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Proposal      *Proposal              `protobuf:"bytes,1,opt,name=proposal,proto3" json:"proposal,omitempty"`
-	History       []*Event               `protobuf:"bytes,2,rep,name=history,proto3" json:"history,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Proposal *Proposal              `protobuf:"bytes,1,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	History  []*Event               `protobuf:"bytes,2,rep,name=history,proto3" json:"history,omitempty"`
+	// For a proposal with a case reference: everything its agent made for
+	// the case, proposals and records of no action, this one included,
+	// newest first, at most 50; more_case_attempts says there were more.
+	CaseAttempts     []*Proposal `protobuf:"bytes,3,rep,name=case_attempts,json=caseAttempts,proto3" json:"case_attempts,omitempty"`
+	MoreCaseAttempts bool        `protobuf:"varint,4,opt,name=more_case_attempts,json=moreCaseAttempts,proto3" json:"more_case_attempts,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetProposalResponse) Reset() {
@@ -2680,6 +2716,20 @@ func (x *GetProposalResponse) GetHistory() []*Event {
 		return x.History
 	}
 	return nil
+}
+
+func (x *GetProposalResponse) GetCaseAttempts() []*Proposal {
+	if x != nil {
+		return x.CaseAttempts
+	}
+	return nil
+}
+
+func (x *GetProposalResponse) GetMoreCaseAttempts() bool {
+	if x != nil {
+		return x.MoreCaseAttempts
+	}
+	return false
 }
 
 type ApproveProposalRequest struct {
@@ -3284,8 +3334,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x18RedeliverProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"M\n" +
 	"\x19RedeliverProposalResponse\x120\n" +
-	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xe5\n" +
-	"\n" +
+	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xa9\v\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -3333,7 +3382,9 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\tkey_field\x18# \x01(\tR\bkeyField\x12\x19\n" +
 	"\bkey_json\x18$ \x01(\tR\akeyJson\x12.\n" +
 	"\aper_key\x18% \x01(\v2\x15.mandate.v1.PerKeyUseR\x06perKey\x12'\n" +
-	"\x05facts\x18  \x01(\v2\x11.mandate.v1.FactsR\x05facts\"\xdc\x03\n" +
+	"\x05facts\x18  \x01(\v2\x11.mandate.v1.FactsR\x05facts\x12\x19\n" +
+	"\bcase_ref\x18& \x01(\tR\acaseRef\x12'\n" +
+	"\x0fearlier_attempt\x18' \x01(\bR\x0eearlierAttempt\"\xdc\x03\n" +
 	"\x05Facts\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12\x18\n" +
 	"\afailure\x18\x02 \x01(\tR\afailure\x12!\n" +
@@ -3378,7 +3429,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12%\n" +
 	"\x0eclient_version\x18\x02 \x01(\tR\rclientVersion\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12#\n" +
-	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\xef\x03\n" +
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\x8a\x04\n" +
 	"\x14ListProposalsRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12!\n" +
@@ -3400,7 +3451,8 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\n" +
 	"decided_by\x18\x0e \x01(\tR\tdecidedBy\x12\x14\n" +
 	"\x05check\x18\x0f \x01(\tR\x05check\x12\x16\n" +
-	"\x06family\x18\x10 \x01(\tR\x06familyB\n" +
+	"\x06family\x18\x10 \x01(\tR\x06family\x12\x19\n" +
+	"\bcase_ref\x18\x11 \x01(\tR\acaseRefB\n" +
 	"\n" +
 	"\b_dry_run\"\x89\x01\n" +
 	"\x15ListProposalsResponse\x122\n" +
@@ -3408,10 +3460,12 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\x12&\n" +
 	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"$\n" +
 	"\x12GetProposalRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"t\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xdd\x01\n" +
 	"\x13GetProposalResponse\x120\n" +
 	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\x12+\n" +
-	"\ahistory\x18\x02 \x03(\v2\x11.mandate.v1.EventR\ahistory\"\xa7\x01\n" +
+	"\ahistory\x18\x02 \x03(\v2\x11.mandate.v1.EventR\ahistory\x129\n" +
+	"\rcase_attempts\x18\x03 \x03(\v2\x14.mandate.v1.ProposalR\fcaseAttempts\x12,\n" +
+	"\x12more_case_attempts\x18\x04 \x01(\bR\x10moreCaseAttempts\"\xa7\x01\n" +
 	"\x16ApproveProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
@@ -3555,33 +3609,34 @@ var file_mandate_v1_proposals_proto_depIdxs = []int32{
 	17, // 45: mandate.v1.ListProposalsResponse.proposals:type_name -> mandate.v1.Proposal
 	17, // 46: mandate.v1.GetProposalResponse.proposal:type_name -> mandate.v1.Proposal
 	38, // 47: mandate.v1.GetProposalResponse.history:type_name -> mandate.v1.Event
-	17, // 48: mandate.v1.ApproveProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 49: mandate.v1.RejectProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 50: mandate.v1.DismissProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 51: mandate.v1.RecordVerdictResponse.proposal:type_name -> mandate.v1.Proposal
-	23, // 52: mandate.v1.ProposalService.ListProposals:input_type -> mandate.v1.ListProposalsRequest
-	25, // 53: mandate.v1.ProposalService.GetProposal:input_type -> mandate.v1.GetProposalRequest
-	27, // 54: mandate.v1.ProposalService.ApproveProposal:input_type -> mandate.v1.ApproveProposalRequest
-	29, // 55: mandate.v1.ProposalService.RejectProposal:input_type -> mandate.v1.RejectProposalRequest
-	31, // 56: mandate.v1.ProposalService.DismissProposal:input_type -> mandate.v1.DismissProposalRequest
-	33, // 57: mandate.v1.ProposalService.RecordVerdict:input_type -> mandate.v1.RecordVerdictRequest
-	15, // 58: mandate.v1.ProposalService.RedeliverProposal:input_type -> mandate.v1.RedeliverProposalRequest
-	13, // 59: mandate.v1.ProposalService.SettleDelivery:input_type -> mandate.v1.SettleDeliveryRequest
-	0,  // 60: mandate.v1.ProposalService.GetOverview:input_type -> mandate.v1.GetOverviewRequest
-	24, // 61: mandate.v1.ProposalService.ListProposals:output_type -> mandate.v1.ListProposalsResponse
-	26, // 62: mandate.v1.ProposalService.GetProposal:output_type -> mandate.v1.GetProposalResponse
-	28, // 63: mandate.v1.ProposalService.ApproveProposal:output_type -> mandate.v1.ApproveProposalResponse
-	30, // 64: mandate.v1.ProposalService.RejectProposal:output_type -> mandate.v1.RejectProposalResponse
-	32, // 65: mandate.v1.ProposalService.DismissProposal:output_type -> mandate.v1.DismissProposalResponse
-	34, // 66: mandate.v1.ProposalService.RecordVerdict:output_type -> mandate.v1.RecordVerdictResponse
-	16, // 67: mandate.v1.ProposalService.RedeliverProposal:output_type -> mandate.v1.RedeliverProposalResponse
-	14, // 68: mandate.v1.ProposalService.SettleDelivery:output_type -> mandate.v1.SettleDeliveryResponse
-	1,  // 69: mandate.v1.ProposalService.GetOverview:output_type -> mandate.v1.GetOverviewResponse
-	61, // [61:70] is the sub-list for method output_type
-	52, // [52:61] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	17, // 48: mandate.v1.GetProposalResponse.case_attempts:type_name -> mandate.v1.Proposal
+	17, // 49: mandate.v1.ApproveProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	17, // 50: mandate.v1.RejectProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	17, // 51: mandate.v1.DismissProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	17, // 52: mandate.v1.RecordVerdictResponse.proposal:type_name -> mandate.v1.Proposal
+	23, // 53: mandate.v1.ProposalService.ListProposals:input_type -> mandate.v1.ListProposalsRequest
+	25, // 54: mandate.v1.ProposalService.GetProposal:input_type -> mandate.v1.GetProposalRequest
+	27, // 55: mandate.v1.ProposalService.ApproveProposal:input_type -> mandate.v1.ApproveProposalRequest
+	29, // 56: mandate.v1.ProposalService.RejectProposal:input_type -> mandate.v1.RejectProposalRequest
+	31, // 57: mandate.v1.ProposalService.DismissProposal:input_type -> mandate.v1.DismissProposalRequest
+	33, // 58: mandate.v1.ProposalService.RecordVerdict:input_type -> mandate.v1.RecordVerdictRequest
+	15, // 59: mandate.v1.ProposalService.RedeliverProposal:input_type -> mandate.v1.RedeliverProposalRequest
+	13, // 60: mandate.v1.ProposalService.SettleDelivery:input_type -> mandate.v1.SettleDeliveryRequest
+	0,  // 61: mandate.v1.ProposalService.GetOverview:input_type -> mandate.v1.GetOverviewRequest
+	24, // 62: mandate.v1.ProposalService.ListProposals:output_type -> mandate.v1.ListProposalsResponse
+	26, // 63: mandate.v1.ProposalService.GetProposal:output_type -> mandate.v1.GetProposalResponse
+	28, // 64: mandate.v1.ProposalService.ApproveProposal:output_type -> mandate.v1.ApproveProposalResponse
+	30, // 65: mandate.v1.ProposalService.RejectProposal:output_type -> mandate.v1.RejectProposalResponse
+	32, // 66: mandate.v1.ProposalService.DismissProposal:output_type -> mandate.v1.DismissProposalResponse
+	34, // 67: mandate.v1.ProposalService.RecordVerdict:output_type -> mandate.v1.RecordVerdictResponse
+	16, // 68: mandate.v1.ProposalService.RedeliverProposal:output_type -> mandate.v1.RedeliverProposalResponse
+	14, // 69: mandate.v1.ProposalService.SettleDelivery:output_type -> mandate.v1.SettleDeliveryResponse
+	1,  // 70: mandate.v1.ProposalService.GetOverview:output_type -> mandate.v1.GetOverviewResponse
+	62, // [62:71] is the sub-list for method output_type
+	53, // [53:62] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_proposals_proto_init() }

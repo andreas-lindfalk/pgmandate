@@ -835,6 +835,12 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	if err != nil {
 		return nil, err
 	}
+	// Which are earlier attempts at their case, over the whole record, so a
+	// reader can keep the latest attempt of each.
+	earlier, err := k.Proposals.EarlierAttempts(ctx, list)
+	if err != nil {
+		return nil, err
+	}
 	still := func(p proposals.Proposal) bool { return p.Status == proposals.StatusPending && !p.PastDeadline }
 	// The mandates of each agent whose proposal a condition held back, read
 	// once for all its proposals.
@@ -881,6 +887,9 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	out := make([]proposals.Exported, 0, len(list))
 	for _, p := range list {
 		e := proposals.NewExported(p, verdicts[p.Id], opts.WithAccount)
+		if latest, ok := earlier[p.Id]; ok {
+			e.EarlierAttempt, e.LatestAttempt = true, &latest
+		}
 		// Only one that still waits has a reason: past its deadline it reads
 		// as expired.
 		if reason := reasons[p.Id]; reason != "" && still(p) {

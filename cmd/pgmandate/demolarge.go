@@ -236,53 +236,75 @@ func (l *largeDemo) run(ctx context.Context) error {
 	l.say("   proposing %d through the agent contract over HTTP …", len(plan))
 	revokeAt := len(plan) * 6 / 10
 	var revoked atomic.Bool
-	work := make(chan int)
-	errs := make(chan error, 1)
-	var wg sync.WaitGroup
 	var done atomic.Int64
-	for range 24 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range work {
-				if i >= revokeAt && revoked.CompareAndSwap(false, true) {
-					// Halfway, the owner revokes the mandate for trial
-					// extensions: those after it wait for a person.
-					if err := l.kernel.Mandates.Revoke(l.owner, trialMandate); err != nil {
-						select {
-						case errs <- err:
-						default:
+	// Each phase proposes its part of the plan with 24 workers, and ends
+	// when all of it is made.
+	phase := func(indexes []int) error {
+		work := make(chan int)
+		errs := make(chan error, 1)
+		var wg sync.WaitGroup
+		for range 24 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range work {
+					if i >= revokeAt && revoked.CompareAndSwap(false, true) {
+						// Halfway, the owner revokes the mandate for trial
+						// extensions: those after it wait for a person.
+						if err := l.kernel.Mandates.Revoke(l.owner, trialMandate); err != nil {
+							select {
+							case errs <- err:
+							default:
+							}
 						}
 					}
-				}
-				if err := l.propose(ctx, i, plan[i]); err != nil {
-					select {
-					case errs <- fmt.Errorf("proposal %d (%s): %w", i, plan[i].action, err):
-					default:
+					if err := l.propose(ctx, i, plan[i]); err != nil {
+						select {
+						case errs <- fmt.Errorf("proposal %d (%s): %w", i, plan[i].action, err):
+						default:
+						}
+						return
 					}
-					return
+					if n := done.Add(1); n%1000 == 0 {
+						l.say("   … %d", n)
+					}
 				}
-				if n := done.Add(1); n%1000 == 0 {
-					l.say("   … %d", n)
-				}
+			}()
+		}
+		for _, i := range indexes {
+			select {
+			case work <- i:
+			case err := <-errs:
+				close(work)
+				wg.Wait()
+				return err
 			}
-		}()
-	}
-	for i := range plan {
+		}
+		close(work)
+		wg.Wait()
 		select {
-		case work <- i:
 		case err := <-errs:
-			close(work)
-			wg.Wait()
 			return err
+		default:
+		}
+		return nil
+	}
+	// A second run's attempt at a case is made once the first run's
+	// proposals all are, so it is the later attempt whatever the workers'
+	// order.
+	var first, again []int
+	for i, p := range plan {
+		if p.again {
+			again = append(again, i)
+		} else {
+			first = append(first, i)
 		}
 	}
-	close(work)
-	wg.Wait()
-	select {
-	case err := <-errs:
+	if err := phase(first); err != nil {
 		return err
-	default:
+	}
+	if err := phase(again); err != nil {
+		return err
 	}
 
 	l.say("   waiting for the checks to answer, then the people decide …")
@@ -517,6 +539,10 @@ type planned struct {
 	payload map[string]any
 	// withdraw: the agent takes it back after making it.
 	withdraw bool
+	// caseRef: the ticket the proposal is about, as the agent names it.
+	caseRef string
+	// again: made in a second run, an attempt at a case an earlier run tried.
+	again bool
 }
 
 // plan lays out the run's proposals, the same for the same total.
@@ -586,7 +612,20 @@ func (l *largeDemo) plan(support, billing, triage, shadow *largeAgent) []planned
 				action, title = "tickets.escalate", "Escalate "+ticket+" to "+teams[i%3]
 				payload = map[string]any{"ticket_id": ticket, "team": teams[i%3]}
 			}
-			plan = append(plan, planned{agent: shadow, action: action, title: title, payload: payload})
+			p := planned{agent: shadow, action: action, title: title, payload: payload}
+			if i%60 == 37 {
+				// A second run tries again the ticket the first tried twenty
+				// earlier: a case with two attempts, the first tried again later.
+				again := fmt.Sprintf("T-%d", n-20)
+				p.again = true
+				p.title = strings.Replace(p.title, ticket, again, 1)
+				p.payload["ticket_id"] = again
+			}
+			plan = append(plan, p)
+		}
+		// What is about a ticket names it as its case.
+		if id, ok := plan[len(plan)-1].payload["ticket_id"].(string); ok {
+			plan[len(plan)-1].caseRef = "ticket:" + id
 		}
 	}
 	return plan
@@ -599,8 +638,13 @@ func (l *largeDemo) propose(ctx context.Context, i int, p planned) error {
 	if err != nil {
 		return err
 	}
+	run := l.runId
+	if p.again {
+		run += "-again"
+	}
 	req := &agentv1.ProposeRequest{
-		Action: p.action, Title: p.title, PayloadJson: string(payload), RunId: l.runId, IdempotencyKey: fmt.Sprintf("%s:%d", l.runId, i),
+		Action: p.action, Title: p.title, PayloadJson: string(payload), RunId: run, IdempotencyKey: fmt.Sprintf("%s:%d", l.runId, i),
+		CaseRef:    p.caseRef,
 		Rationale:  "Read the ticket history and the account; proposes this step: " + p.title + ".",
 		Evidence:   []*agentv1.Evidence{{Source: "helpdesk", Ref: fmt.Sprintf("case-%d", 10000+i), Summary: "The customer's last message and the account's plan."}},
 		Provenance: &agentv1.Provenance{Client: "large-demo", ClientVersion: "1", Model: "synthetic-model-1", AgentVersion: "0.3.0"},

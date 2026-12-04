@@ -218,6 +218,22 @@ func (s *UpgradeSuite) Test_ADatabaseThatVersion010WroteUpgrades() {
 		s.Require().Equal(*p.DecidedBy, v.DecidedBy)
 	}
 
+	// No proposal 0.1.0 wrote names a case, so none is an earlier attempt
+	// at one: an export or a try reads them all, as before.
+	var named int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx, `SELECT count(*) FROM mandate.proposals WHERE case_ref IS NOT NULL`).Scan(&named))
+	s.Require().Zero(named)
+	stored := make([]proposals.Proposal, 0, len(ids))
+	for _, id := range ids {
+		p, err := s.W.Kernel.Proposals.Get(owner, id)
+		s.Require().NoError(err)
+		s.Require().Empty(p.CaseRef)
+		stored = append(stored, p)
+	}
+	earlier, err := s.W.Kernel.Proposals.EarlierAttempts(owner, stored)
+	s.Require().NoError(err)
+	s.Require().Empty(earlier)
+
 	// The rows still work. Time passes for the proposal left waiting and the
 	// delivery never sent, and the sweep ends them as it would have.
 	s.backdate(`UPDATE mandate.proposals SET expires_at = now() - interval '1 second' WHERE id = $1`, v010Waiting)

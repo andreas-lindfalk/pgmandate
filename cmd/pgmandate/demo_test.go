@@ -536,6 +536,24 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-limit", "-1"), &out), "0 or more")
 	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-days", "30"), &out), "no -days or -department")
 	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-since", "2026-01-01"}, &out), "-since is for try")
+	// A dry run that names its case, and the list of one case.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Stapler", "-rationale", "Tried.",
+		"-payload", `{"subject":"Stapler"}`, "-run", "dry-5", "-case", "ticket:9"}, &out))
+	require.Contains(t, out.String(), `"caseRef": "ticket:9"`)
+	casedId := submatch(t, `"proposalId": "([0-9a-f-]{36})"`, out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket:9"}, &out))
+	require.Regexp(t, `(?m)^`+casedId+` pending .*"Stapler" \(dry run: never carried out\) case ticket:9$`, out.String())
+	require.Equal(t, 1, strings.Count(out.String(), "\n"), "only the case's")
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket:10"}, &out))
+	require.Empty(t, out.String())
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket 9"}, &out), "a case filter is")
+	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-case", "ticket:9"}, &out), "-case is for proposals")
+	require.ErrorContains(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Stapler", "-rationale", "Tried.",
+		"-payload", `{"subject":"Stapler"}`, "-run", "dry-6", "-case", "ticket 9"}, &out), "refused")
+	require.Contains(t, out.String(), "case_ref")
 	// An agent set to only propose, and an action not connected yet.
 	out.Reset()
 	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))

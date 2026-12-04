@@ -226,6 +226,8 @@ func (s *Service) Propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 		"action": logged(req.GetAction(), actionPattern), "titleChars": utf8.RuneCountInString(req.GetTitle()), "payloadBytes": len(req.GetPayloadJson()),
 		"runId": logged(req.GetRunId(), runPattern), "idempotencyKeyChars": utf8.RuneCountInString(req.GetIdempotencyKey()),
 		"rationaleChars": utf8.RuneCountInString(req.GetRationale()), "evidenceItems": len(req.GetEvidence()),
+		// The case names someone else's request: its length only, as for the key.
+		"caseRefChars": utf8.RuneCountInString(req.GetCaseRef()),
 	}
 	return serve(s, ctx, "propose", arguments, req.GetRunId(), func(ctx context.Context) (*agentv1.ProposeResponse, error) {
 		return s.propose(ctx, req)
@@ -243,6 +245,11 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 	}
 	if req.GetIdempotencyKey() == "" {
 		return nil, fault.New(fault.InvalidArgument, "idempotency_key is required: name this one request, and send the same key if you send it again")
+	}
+	if req.GetCaseRef() != "" {
+		if err := requireMatch(req.GetCaseRef(), runPattern, "case_ref", caseForm); err != nil {
+			return nil, err
+		}
 	}
 	payload := json.RawMessage(req.GetPayloadJson())
 	trimmed := bytes.TrimSpace(payload)
@@ -270,6 +277,7 @@ func (s *Service) propose(ctx context.Context, req *agentv1.ProposeRequest) (*ag
 	proposal, created, err := s.host.ProposalsService().Propose(ctx, proposals.Input{
 		Action: req.GetAction(), Title: req.GetTitle(), Payload: payload, IdempotencyKey: req.GetIdempotencyKey(),
 		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call), AsOf: asOf,
+		CaseRef: req.GetCaseRef(),
 	})
 	if err != nil {
 		return nil, err
@@ -326,6 +334,8 @@ func (s *Service) RecordNoAction(ctx context.Context, req *agentv1.RecordNoActio
 		"action": logged(req.GetAction(), actionPattern), "reason": logged(req.GetReason(), reasonPattern), "titleChars": utf8.RuneCountInString(req.GetTitle()),
 		"runId": logged(req.GetRunId(), runPattern), "idempotencyKeyChars": utf8.RuneCountInString(req.GetIdempotencyKey()),
 		"rationaleChars": utf8.RuneCountInString(req.GetRationale()), "evidenceItems": len(req.GetEvidence()),
+		// The case names someone else's request: its length only, as for the key.
+		"caseRefChars": utf8.RuneCountInString(req.GetCaseRef()),
 	}
 	return serve(s, ctx, "record_no_action", arguments, req.GetRunId(), func(ctx context.Context) (*agentv1.RecordNoActionResponse, error) {
 		return s.recordNoAction(ctx, req)
@@ -352,7 +362,12 @@ func (s *Service) recordNoAction(ctx context.Context, req *agentv1.RecordNoActio
 		}
 	}
 	if req.GetIdempotencyKey() == "" {
-		return nil, fault.New(fault.InvalidArgument, "idempotency_key is required: name the case, with the key you would have proposed under")
+		return nil, fault.New(fault.InvalidArgument, "idempotency_key is required: name this record with the key you would have proposed under")
+	}
+	if req.GetCaseRef() != "" {
+		if err := requireMatch(req.GetCaseRef(), runPattern, "case_ref", caseForm); err != nil {
+			return nil, err
+		}
 	}
 	evidence := make([]proposals.Evidence, 0, len(req.GetEvidence()))
 	for _, e := range req.GetEvidence() {
@@ -361,7 +376,7 @@ func (s *Service) recordNoAction(ctx context.Context, req *agentv1.RecordNoActio
 	call, _ := callFrom(ctx)
 	record, created, err := s.host.ProposalsService().RecordNoAction(ctx, proposals.NoActionInput{
 		IdempotencyKey: req.GetIdempotencyKey(), Action: req.GetAction(), Reason: req.GetReason(), Title: req.GetTitle(),
-		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call),
+		Rationale: req.GetRationale(), Evidence: evidence, Provenance: provenance(req.GetProvenance(), call), CaseRef: req.GetCaseRef(),
 	})
 	if errors.Is(err, proposals.ErrNotRecorded) {
 		return &agentv1.RecordNoActionResponse{
@@ -447,7 +462,10 @@ func (s *Service) GetProposal(ctx context.Context, req *agentv1.GetProposalReque
 }
 
 func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsRequest) (*agentv1.ListProposalsResponse, error) {
-	arguments := map[string]any{"status": logged(req.GetStatus(), statusPattern), "runId": logged(req.GetRunId(), runPattern), "limit": req.GetLimit()}
+	arguments := map[string]any{
+		"status": logged(req.GetStatus(), statusPattern), "runId": logged(req.GetRunId(), runPattern), "limit": req.GetLimit(),
+		"caseRefChars": utf8.RuneCountInString(req.GetCaseRef()),
+	}
 	return serve(s, ctx, "list_proposals", arguments, "", func(ctx context.Context) (*agentv1.ListProposalsResponse, error) {
 		if req.GetStatus() != "" {
 			if err := requireMatch(req.GetStatus(), statusPattern, "status", statusForm); err != nil {
@@ -459,6 +477,11 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 				return nil, err
 			}
 		}
+		if req.GetCaseRef() != "" {
+			if err := requireMatch(req.GetCaseRef(), runPattern, "case_ref", caseForm); err != nil {
+				return nil, err
+			}
+		}
 		// Not given is 20; past the contract's 100 is 100, so an agent that
 		// asks for more gets as many as it may, not fewer than it asked.
 		limit := min(int(req.GetLimit()), 100)
@@ -466,7 +489,7 @@ func (s *Service) ListProposals(ctx context.Context, req *agentv1.ListProposalsR
 			limit = 20
 		}
 		a, _ := actor.From(ctx)
-		list, err := s.host.ProposalsService().List(ctx, proposals.Filter{Status: req.GetStatus(), AgentId: &a.Id, RunId: req.GetRunId(), Limit: limit})
+		list, err := s.host.ProposalsService().List(ctx, proposals.Filter{Status: req.GetStatus(), AgentId: &a.Id, RunId: req.GetRunId(), CaseRef: req.GetCaseRef(), Limit: limit})
 		if err != nil {
 			return nil, err
 		}

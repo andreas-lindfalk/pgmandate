@@ -67,7 +67,7 @@ func (k *Kernel) ExecuteProposal(ctx context.Context, tenantId, proposalId uuid.
 	// A mandate granted while the execution ran, as when an owner replaces
 	// one, is in force only for a transaction that begins after it: the
 	// execution is run again, at once. It wrote nothing the first time.
-	for attempt := 1; errors.Is(err, errGrantedSince) && attempt < executionAttempts; attempt++ {
+	for attempt := 1; errors.Is(err, ErrGrantedSince) && attempt < executionAttempts; attempt++ {
 		done, skipped, err = k.Proposals.Execute(ctx, proposalId, k.basisFor)
 	}
 	switch {
@@ -110,12 +110,14 @@ func (k *Kernel) ExecuteProposal(ctx context.Context, tenantId, proposalId uuid.
 	}
 }
 
-// errGrantedSince is basisFor's answer when no mandate in force allows a
+// ErrGrantedSince is basisFor's answer when no mandate in force allows a
 // proposal and one that covers its action was granted after the execution's
 // transaction began. executionAttempts is how many times an execution is
 // run before that is left to the job's own retry: mandates granted faster
-// than executions run are no tenant's.
-var errGrantedSince = errors.New("a mandate that covers the action was granted after this execution began")
+// than executions run are no tenant's. ExecuteProposal returns it, wrapped,
+// when every attempt met a newer grant; the proposal still waits, and the
+// job runs it again later.
+var ErrGrantedSince = errors.New("a mandate that covers the action was granted after this execution began")
 
 const executionAttempts = 4
 
@@ -127,7 +129,7 @@ func (k *Kernel) basisFor(ctx context.Context, tx pgx.Tx, proposal Proposal, sub
 		return ExecutionBasis{}, "", err
 	}
 	if resolution.Reason != "" && resolution.GrantedSince {
-		return ExecutionBasis{}, "", errGrantedSince
+		return ExecutionBasis{}, "", ErrGrantedSince
 	}
 	if resolution.Reason != "" {
 		return ExecutionBasis{}, resolution.Reason, nil

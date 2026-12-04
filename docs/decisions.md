@@ -2,6 +2,20 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-04: a case reference
+
+Built as the first part of [design-try-second-round.md](design-try-second-round.md) sets out. Migrations `0023` to `0025`.
+
+- **An agent may name the case a proposal or a record of no action is about** (`case_ref`), in a run id's form. It is optional, and nothing that decides reads it.
+- **It is part of what the key names, only when given.** A request without one hashes as it did before, so a key an agent used under 0.3.x is still the same request; the same key with another case is a conflict. A test holds the old hashes.
+- **A retry that names a case gets back a proposal made without one,** under the same key and with all else the same. During a deploy a server older than case references takes the request, drops the case and stores the proposal without it; the agent's retry reaches a new server, whose hash has the case. Refusing it would break "done once", the principle that a repeat returns the first answer; accepting it does nothing twice, and the proposal keeps no case. The other way stays a conflict.
+- **The export names the latest attempt** (`latestAttempt`) beside `earlierAttempt`, since an export without records of no action, or without some dry runs, may not hold the attempt that set one aside.
+- **A case is the agent's own.** Two agents that name the same ticket make two cases, since each attempt is judged by that agent's mandates and an evaluation is per agent.
+- **An attempt is a run's.** A proposal is an earlier attempt when a proposal or record of no action of another run, at the same case by the same agent, came after it; one made without a run id is a run of its own. Order is by when it was made, then by id, so two made in the same instant are still ordered. The database answers the question (`mandate.has_later_attempt`), for the export now and for the try next.
+- **It stays off the permanent log,** which holds its digest; the call log holds its length. It can name a customer's ticket, so it is treated as the payload's ids are.
+- **A proposal's page lists at most 50 attempts,** the newest, and says when there are more; the inbox filters by case from the address, in every view. The agent's `list_proposals` finds its own by case and leaves out records of no action, as it always has.
+- **The index is built `CONCURRENTLY`, and a file that does that sets no level,** so `0025` sets the level alone. Tests a mandate carries take `0026`.
+
 ## 2026-12-04: the roadmap no longer waits on a pilot
 
 - **The pre-pilot ended.** It evaluated pgmandate on a support agent's past cases, and its verdict was that pgmandate is promising. The team does not take it further now, for its low volume and its timing; nothing in pgmandate was the reason ([feedback.md](feedback.md#4-december-2026-the-pre-pilots-conclusion)).

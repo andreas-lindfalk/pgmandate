@@ -38,7 +38,7 @@ const (
 
 Start with list_actions: it shows every action you may propose, the schema of its payload, its risk, how long a proposal for it waits for a decision, and whether one of your mandates covers it. Its autonomy says in words what is carried out without a person, and any limit on that: an action may name the payload field that says whom or what a proposal is for (keyField), and cap how many are carried out for one such key within a time. Then propose. Read "outcome" and "next" in the proposal of each answer: they say whether the action was allowed, whether it has been carried out by the system that carries it out, what that system answered ("result" or "refusal"), or that it waits for a person and why.
 
-Every proposal needs an idempotency_key, used once per agent for a proposal that was taken. Make it from your run id and the step, such as <run id>:<step>, and send the same key only to retry the same request. A call refused with invalid_argument, permission_denied or not_found stored nothing: correct it and send it again under the same key; one refused with rate_limited stored nothing either, so send it again unchanged after retryAfterSeconds. A conflict on the key means it was already used for another request: to retry that one, read it with get_proposal; for a new request, use a new key. After internal or canceled a proposal may have been stored: send the same call under the same key, and you get that proposal back rather than a second one. Your run id should come from whoever started you; if you were given none, use suggestedRunId from list_actions for this whole run and remember it. Give the same run id as run_id, so a later run can find this one's proposals with list_proposals.
+Every proposal needs an idempotency_key, used once per agent for a proposal that was taken. Make it from your run id and the step, such as <run id>:<step>, and send the same key only to retry the same request. A call refused with invalid_argument, permission_denied or not_found stored nothing: correct it and send it again under the same key; one refused with rate_limited stored nothing either, so send it again unchanged after retryAfterSeconds. A conflict on the key means it was already used for another request: to retry that one, read it with get_proposal; for a new request, use a new key. After internal or canceled a proposal may have been stored: send the same call under the same key, and you get that proposal back rather than a second one. Your run id should come from whoever started you; if you were given none, use suggestedRunId from list_actions for this whole run and remember it. Give the same run id as run_id, so a later run can find this one's proposals with list_proposals. When your work answers a case, such as a ticket, give its id as case_ref, the same in every attempt at that case, with your run_id: a new attempt takes a new key, but the same case_ref.
 
 Every proposal also needs a rationale: your account for the person who decides, of what you were asked, what you found and why this action follows. Add evidence, the things you looked at with an id or a query that finds each again, so the person can check rather than trust you. Both are kept for good with the proposal: refer to people by id, never put credentials, tokens or personal data (names, emails, phone or card numbers) in them, and summarise what you read in your own words rather than pasting it. A mandate never reads the rationale; it decides on the payload.
 
@@ -83,12 +83,13 @@ type proposeInput struct {
 	Title          string          `json:"title" jsonschema:"a short title for the person who may decide it, 1 to 200 characters"`
 	Payload        map[string]any  `json:"payload" jsonschema:"the fields, shaped like the action's schema"`
 	RunId          string          `json:"run_id,omitempty" jsonschema:"your own id for this chain of work, so the log can group what belongs together: 1 to 100 letters, digits and . _ : -"`
-	IdempotencyKey string          `json:"idempotency_key" jsonschema:"required: your name for this one request, 1 to 200 printable ASCII characters without spaces. A key is used once per agent, ever: make it from this run and this step, such as <run id>:<step>, never a name that comes back, such as weekly-report. Send the same key whenever you send the same request again: you then get the first proposal back, with what has happened to it, and nothing is done twice; the first title, rationale and evidence stand, and what you send again in them is ignored. The same key with another action or payload is refused"`
+	IdempotencyKey string          `json:"idempotency_key" jsonschema:"required: your name for this one request, 1 to 200 printable ASCII characters without spaces. A key is used once per agent, ever: make it from this run and this step, such as <run id>:<step>, never a name that comes back, such as weekly-report. Send the same key whenever you send the same request again: you then get the first proposal back, with what has happened to it, and nothing is done twice; the first title, rationale and evidence stand, and what you send again in them is ignored. The same key with another action, payload, as_of or case_ref is refused"`
 	Rationale      string          `json:"rationale" jsonschema:"required: your account for the person who decides, up to 8000 characters: what you were asked, what you found, and why this action follows from it. It is kept with the proposal for good: refer to people by id, never include credentials, tokens or personal data, and summarise in your own words rather than pasting what you read"`
 	Evidence       []evidenceInput `json:"evidence,omitempty" jsonschema:"what you looked at, up to 20 items, so the person can check it rather than trust you"`
 	Model          string          `json:"model,omitempty" jsonschema:"the model you run on, such as its id; a label of up to 100 characters: letters, digits and . _ : / @ + ( ) -, with spaces turned into -"`
 	AgentVersion   string          `json:"agent_version,omitempty" jsonschema:"your own version or your instructions' version, if your host gives you one; a label like model"`
 	AsOf           string          `json:"as_of,omitempty" jsonschema:"only when you replay a past case in a dry run: the case's cutoff, in RFC 3339 such as 2026-11-01T09:00:00Z, so the facts the action is checked against are the ones of that time. Leave it out otherwise: a live proposal with it is refused"`
+	CaseRef        string          `json:"case_ref,omitempty" jsonschema:"the case this answers, such as the ticket's id: the same in every attempt at that case, whether a retry or a run under new instructions, while idempotency_key changes with each attempt. 1 to 100 letters, digits and . _ : -; leave it out when you work on no case. Give run_id with it: an attempt is what one run made for the case. Nothing that decides reads it: it lets a person, and you with list_proposals, see the attempts at one case together"`
 	// raw is the call's arguments as they arrived. The SDK decodes the
 	// arguments into Go values, which turns every number into a float64;
 	// the payload is read from here instead, so no digit is lost.
@@ -122,7 +123,8 @@ func (in proposeInput) rawPayload() (json.RawMessage, error) {
 }
 
 type noActionInput struct {
-	IdempotencyKey string          `json:"idempotency_key" jsonschema:"required: your name for the case, made like a proposal's key, such as <run id>:<step>: one key per case, whether you propose or record that you do not. The same key again returns the first record"`
+	IdempotencyKey string          `json:"idempotency_key" jsonschema:"required: your name for this record, made like a proposal's key, such as <run id>:<step>: the key you would have proposed under. The same key again returns the first record"`
+	CaseRef        string          `json:"case_ref,omitempty" jsonschema:"the case, as for propose: the same whether an attempt at it proposes or records that it does not"`
 	Action         string          `json:"action" jsonschema:"the action you considered, from list_actions, or none when no action fits"`
 	Reason         string          `json:"reason" jsonschema:"why you propose nothing: no_change_needed (the case needs nothing written), already_done, no_action_fits, needs_info, against_policy or other"`
 	Title          string          `json:"title" jsonschema:"a short title for the person who judges it, 1 to 200 characters"`
@@ -144,9 +146,10 @@ type withdrawInput struct {
 }
 
 type listInput struct {
-	Status string `json:"status,omitempty" jsonschema:"only this status: pending (waits for a person), approved (a person approved it), rejected, executed (a mandate allowed it without a person), withdrawn (you took it back), expired (nobody decided it in time), and for a dry run would_allow (a mandate would have allowed it) or dismissed (a person set it aside). Approved and executed say who allowed it, not that it was carried out: read delivery and result for that"`
-	RunId  string `json:"run_id,omitempty" jsonschema:"only the proposals you made under this run id (1 to 100 letters, digits and . _ : -): how a new run picks up what an earlier one left waiting"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"at most this many, newest first, 1 to 100 (default 20)"`
+	Status  string `json:"status,omitempty" jsonschema:"only this status: pending (waits for a person), approved (a person approved it), rejected, executed (a mandate allowed it without a person), withdrawn (you took it back), expired (nobody decided it in time), and for a dry run would_allow (a mandate would have allowed it) or dismissed (a person set it aside). Approved and executed say who allowed it, not that it was carried out: read delivery and result for that"`
+	RunId   string `json:"run_id,omitempty" jsonschema:"only the proposals you made under this run id (1 to 100 letters, digits and . _ : -): how a new run picks up what an earlier one left waiting"`
+	CaseRef string `json:"case_ref,omitempty" jsonschema:"only the proposals you made for this case, as you named it in propose: your earlier attempts at it, and what became of them. Records of no action are not listed, as with every filter here"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many, newest first, 1 to 100 (default 20)"`
 }
 
 func register(server *sdk.Server, service *agentapi.Service) {
@@ -165,7 +168,7 @@ func register(server *sdk.Server, service *agentapi.Service) {
 			}
 			req := &agentv1.ProposeRequest{
 				Action: in.Action, Title: in.Title, PayloadJson: string(payload), RunId: in.RunId, IdempotencyKey: in.IdempotencyKey,
-				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion},
+				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion}, CaseRef: in.CaseRef,
 			}
 			if in.AsOf != "" {
 				// A time that cannot be read is sent on as one that is not
@@ -185,7 +188,7 @@ func register(server *sdk.Server, service *agentapi.Service) {
 		func(ctx context.Context, in noActionInput) (proto.Message, error) {
 			req := &agentv1.RecordNoActionRequest{
 				IdempotencyKey: in.IdempotencyKey, Action: in.Action, Reason: in.Reason, Title: in.Title, RunId: in.RunId,
-				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion},
+				Rationale: in.Rationale, Provenance: &agentv1.Provenance{Model: in.Model, AgentVersion: in.AgentVersion}, CaseRef: in.CaseRef,
 			}
 			for _, e := range in.Evidence {
 				req.Evidence = append(req.Evidence, &agentv1.Evidence{Source: e.Source, Ref: e.Ref, Summary: e.Summary})
@@ -203,9 +206,9 @@ func register(server *sdk.Server, service *agentapi.Service) {
 			return service.WithdrawProposal(ctx, &agentv1.WithdrawProposalRequest{ProposalId: in.ProposalId, Reason: in.Reason})
 		})
 
-	add(server, "list_proposals", "List your proposals, newest first, by status or by the run id you gave when you proposed them.", true, true,
+	add(server, "list_proposals", "List your proposals, newest first, by status, by the run id you gave when you proposed them, or by the case they answer.", true, true,
 		func(ctx context.Context, in listInput) (proto.Message, error) {
-			return service.ListProposals(ctx, &agentv1.ListProposalsRequest{Status: in.Status, RunId: in.RunId, Limit: clamp(in.Limit)})
+			return service.ListProposals(ctx, &agentv1.ListProposalsRequest{Status: in.Status, RunId: in.RunId, CaseRef: in.CaseRef, Limit: clamp(in.Limit)})
 		})
 }
 

@@ -32,16 +32,16 @@ An agent may say which case a proposal answers: `case_ref` on `propose` and `rec
 
 - **It names the request the agent answers,** such as a ticket's id: the same in every attempt at that case. It is not the idempotency key, which names one request to pgmandate, and changes with each attempt so that a new attempt is not taken for a repeat. It is not the key field of a cap per key ([design-limits-per-key.md](design-limits-per-key.md)), which says whom a proposal is for.
 - **It has a run id's form,** `[A-Za-z0-9._:-]`, 1 to 100 characters, and is the agent's word. Nothing that decides reads it: not a mandate, not a condition, not a cap. Like the rationale, it informs people and figures.
-- **It is fixed on the proposal when it is made.** The same idempotency key with another case reference, or without one, is a conflict, as `as_of` is.
+- **It is fixed on the proposal when it is made.** The same idempotency key with another case reference, or without the one it was made with, is a conflict, as `as_of` is. A request that names a case does get back a proposal made under its key without one, all else the same: a server older than case references, during a deploy, stores the proposal so, and the agent's retry must still get the first answer.
 - **It is an id, and may be personal data,** a pseudonymous one. The log names it by digest, as it does the rationale, so erasure (roadmap item 9) treats it as it treats the payload.
 - **Where it shows:**
   - the agent's view of a proposal carries it, and `list_proposals` filters by it, so an agent can read its own earlier attempts at a case;
   - a proposal's page in the inbox names the case and lists its other attempts, newest first, each with its outcome and verdict, and the inbox filters by it, in the address;
-  - the export carries `caseRef`, and `earlierAttempt: true` on a proposal with a later attempt at the same case by the same agent.
+  - the export carries `caseRef`, and `earlierAttempt: true` on a proposal with a later attempt at the same case by the same agent, with `latestAttempt`, the id of the agent's newest proposal at the case, which an export narrowed by kind or dry run may not hold.
 
-**An attempt** is the proposals one run of an agent made for one case: the same agent, case reference and run id. A proposal with a case reference and no run id is an attempt of its own. Records of no action are attempts too, so a case first proposed and then, under a new prompt, recorded as needing nothing, has the record as its latest attempt.
+**An attempt** is the proposals one run of an agent made for one case: the same agent, case reference and run id. A proposal with a case reference and no run id is an attempt of its own, so two such proposals at one case, such as a reply and then a close, make the first an earlier attempt: an agent that names a case gives a run id too, and is told so. Records of no action are attempts too, so a case first proposed and then, under a new prompt, recorded as needing nothing, has the record as its latest attempt.
 
-**The latest attempt** at a case is the one with the proposal made last. Two runs that answer one case at the same time, interleaved, are rare; where they happen, each proposal with a proposal of another run after it is earlier, so only the proposals of the run that ended last are kept.
+**The latest attempt** at a case is the one with the proposal made last. Two runs that answer one case at the same time, interleaved, are rare; where they happen, each proposal with a proposal of another run after it is earlier, so only the proposals after which no other run's came are kept: some of the run that ended last, those it made after the other run's last.
 
 Cases are per agent. Two agents answering one ticket, such as one that triages and one that refunds, do two pieces of work, and neither sets the other aside.
 
@@ -158,9 +158,10 @@ It is judged as the first proposal of its month, so the budget, an "at most" and
 ## How it is built
 
 **Migrations:**
-- **`0023`:** `proposals.case_ref text`, nullable. No `CHECK`, which would read the whole table under a lock that stops every proposal ([schema.md](schema.md#columns-and-constraints)): a trigger of its own, `proposals_case`, holds its form on insert and refuses any change to it after. Existing proposals have none, and are judged as today. Sets the level to 23.
-- **`0024`:** an index `CONCURRENTLY` on `(tenant_id, agent_id, case_ref, created_at) WHERE case_ref IS NOT NULL`, alone in its file, for the try's question "is there a later attempt" and for the filters. Every existing row has no case reference, so it builds at once.
-- **`0025`:** `mandates.examples jsonb NOT NULL DEFAULT '[]'` with `mandate.valid_examples` (the shape, at most 20, at most 64 KiB in all); `mandates` is small, so the check's read of it is brief. `mandates_guard` replaced ("as in 0001"), so that an owner may change `examples`, on a mandate not revoked, and nothing else but the revocation; `mandates_examples`, the check above, on insert and on a change of `examples`. A new event kind, `mandate.examples_set`. Sets the level to 25.
+- **`0023`:** `proposals.case_ref text`, nullable. No `CHECK`, which would read the whole table under a lock that stops every proposal ([schema.md](schema.md#columns-and-constraints)): a trigger of its own, `proposals_case_ref`, holds its form on insert and refuses any change to it after. `mandate.has_later_attempt` answers the try's question, "is there a later attempt", for a proposal and an optional end, so the service and an export ask the database the one way. Existing proposals have none, and are judged as today. Sets the level to 23.
+- **`0024`:** an index `CONCURRENTLY` on `(tenant_id, agent_id, case_ref, created_at, id) WHERE case_ref IS NOT NULL`, alone in its file, for the try's question and for the filters. Every existing row has no case reference, so it builds at once. A file built `CONCURRENTLY` sets no level, and the newest migration must set one, so:
+- **`0025`:** sets the level to 25, and nothing else.
+- **`0026`:** `mandates.examples jsonb NOT NULL DEFAULT '[]'` with `mandate.valid_examples` (the shape, at most 20, at most 64 KiB in all); `mandates` is small, so the check's read of it is brief. `mandates_guard` replaced ("as in 0001"), so that an owner may change `examples`, on a mandate not revoked, and nothing else but the revocation; `mandates_examples`, the check above, on insert and on a change of `examples`. A new event kind, `mandate.examples_set`. Sets the level to 26.
 
 **A server one version older,** during a deploy, writes proposals without a case reference and mandates without examples, both of which the new schema accepts and reads as today. It cannot change examples, and does not judge them at an action change: an action changed through it in that window is not held to them. Nothing it does allows what it would not have allowed before.
 
@@ -191,6 +192,6 @@ It is judged as the first proposal of its month, so the budget, an "at most" and
 
 Each step lands on its own, with its tests.
 
-1. **The case reference** (`0023`, `0024`), on the agent contract, the inbox and the export.
+1. **The case reference** (`0023` to `0025`), on the agent contract, the inbox and the export.
 2. **The try, second round:** latest attempts, the terms, records of no action in context, the notes.
-3. **Tests a mandate carries** (`0025`).
+3. **Tests a mandate carries** (`0026`).

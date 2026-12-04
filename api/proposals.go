@@ -127,7 +127,7 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		DecidedAt: tsText(p.DecidedAt), DecisionNote: p.DecisionNote, CreatedAt: tsText(&p.CreatedAt), ExecutionBasis: toBasis(p.ExecutionBasis),
 		SkipReason: skipReason, ProposedPayloadJson: string(p.ProposedPayload), Rationale: p.Rationale, DryRun: p.DryRun,
 		Kind: p.Kind, NoActionReason: p.NoActionReason, AsOf: tsPtr(p.AsOf),
-		KeyField: p.KeyField, KeyJson: string(p.KeyValue),
+		KeyField: p.KeyField, KeyJson: string(p.KeyValue), CaseRef: p.CaseRef,
 		Provenance: &mandatev1.Provenance{
 			Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		},
@@ -205,7 +205,7 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 
 func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.ListProposalsRequest) (*mandatev1.ListProposalsResponse, error) {
 	filter := proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(),
-		Limit: int(req.GetLimit()), Action: req.GetAction(), Search: req.GetSearch(), Delivery: req.GetDelivery()}
+		Limit: int(req.GetLimit()), Action: req.GetAction(), Search: req.GetSearch(), Delivery: req.GetDelivery(), CaseRef: req.GetCaseRef()}
 	if utf8.RuneCountInString(filter.Search) > maxSearch {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a search is at most %d characters", maxSearch))
 	}
@@ -391,6 +391,11 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		return nil, fault.ToConnect(err)
 	}
 	resp := &mandatev1.GetProposalResponse{Proposal: out[0]}
+	if p.CaseRef != "" {
+		if err := h.caseAttempts(ctx, p, resp); err != nil {
+			return nil, fault.ToConnect(err)
+		}
+	}
 	if p.Kind == proposals.KindAction {
 		checks, err := h.kernel.Facts.History(ctx, id)
 		if err != nil {
@@ -437,6 +442,40 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		resp.History = append(resp.History, toEvent(e, names))
 	}
 	return resp, nil
+}
+
+// caseAttempts adds to a proposal's page what its agent made for its case,
+// and marks each that has a later attempt, the proposal itself included.
+func (h *proposalHandler) caseAttempts(ctx context.Context, p proposals.Proposal, resp *mandatev1.GetProposalResponse) error {
+	attempts, more, err := h.kernel.Proposals.Attempts(ctx, p.AgentId, p.CaseRef)
+	if err != nil {
+		return err
+	}
+	list := make([]proposals.Proposal, 0, len(attempts))
+	for _, a := range attempts {
+		list = append(list, a.Proposal)
+	}
+	views, err := h.enrich(ctx, list)
+	if err != nil {
+		return err
+	}
+	found := false
+	for i, a := range attempts {
+		views[i].EarlierAttempt = a.EarlierAttempt
+		if a.Proposal.Id == p.Id {
+			resp.Proposal.EarlierAttempt, found = a.EarlierAttempt, true
+		}
+	}
+	if !found {
+		// Older than the attempts read: there are later ones.
+		earlier, err := h.kernel.Proposals.EarlierAttempts(ctx, []proposals.Proposal{p})
+		if err != nil {
+			return err
+		}
+		_, resp.Proposal.EarlierAttempt = earlier[p.Id]
+	}
+	resp.CaseAttempts, resp.MoreCaseAttempts = views, more
+	return nil
 }
 
 func (h *proposalHandler) ApproveProposal(ctx context.Context, req *mandatev1.ApproveProposalRequest) (*mandatev1.ApproveProposalResponse, error) {

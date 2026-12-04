@@ -41,9 +41,12 @@ var NoActionReasons = []string{"no_change_needed", "already_done", "no_action_fi
 
 // NoActionInput is an agent's record that it proposes nothing for a case.
 type NoActionInput struct {
-	// IdempotencyKey names the case, as for a proposal: one key, whether
-	// the agent proposes or records that it does not.
+	// IdempotencyKey names this one record, as for a proposal: one key,
+	// whether the agent proposes or records that it does not.
 	IdempotencyKey string
+	// CaseRef names the case, as on a proposal: the same in every attempt
+	// at it, whether an attempt proposes or records that it does not.
+	CaseRef string
 	// Action is the action the agent considered, one it may propose, or
 	// NoneFits.
 	Action     string
@@ -86,7 +89,12 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 	if input.Action != NoneFits && !mandates.ValidKey(input.Action) {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the action is one you may propose, or none when none fits")
 	}
-	request, err := noActionHash(input.Action, input.Reason)
+	if err := checkCaseRef(input.CaseRef); err != nil {
+		return Proposal{}, false, err
+	}
+	request, err := newRequest(input.CaseRef, func(caseRef string) ([]byte, error) {
+		return noActionHash(input.Action, input.Reason, caseRef)
+	})
 	if err != nil {
 		return Proposal{}, false, err
 	}
@@ -160,8 +168,9 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 		}
 		id, err := q.InsertProposal(ctx, repo.InsertProposalParams{
 			Id: uuid.New(), TenantId: tenantId, AgentId: a.Id, Action: input.Action, Risk: risk, Title: title,
-			Payload: []byte(`{}`), Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request,
+			Payload: []byte(`{}`), Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request.hash,
 			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson, Kind: KindNoAction, NoActionReason: &reason,
+			CaseRef: optional(input.CaseRef),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			row, err := q.GetByIdempotencyKey(ctx, repo.GetByIdempotencyKeyParams{AgentId: a.Id, IdempotencyKey: input.IdempotencyKey})
@@ -197,11 +206,15 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 		// The log shows the risk as it is shown everywhere else: none for a
 		// record that names none and is not flagged.
 		logged := Proposal{Kind: KindNoAction, Action: input.Action, Risk: risk, Flags: flags}
-		_, err = events.Append(ctx, tx, events.Event{Type: "proposal.no_action", SubjectId: id, Payload: tagged(map[string]any{
+		fields := map[string]any{
 			"action": input.Action, "risk": logged.ShownRisk(), "reason": reason, "flags": flags, "titleChars": utf8.RuneCountInString(title),
-			"requestSha256": hex.EncodeToString(request), "rationaleSha256": rationaleDigest, "evidenceSha256": evidenceDigest,
+			"requestSha256": hex.EncodeToString(request.hash), "rationaleSha256": rationaleDigest, "evidenceSha256": evidenceDigest,
 			"evidenceItems": len(evidence), "provenance": provenance,
-		}, true)})
+		}
+		if err := logCaseRef(fields, result.CaseRef); err != nil {
+			return err
+		}
+		_, err = events.Append(ctx, tx, events.Event{Type: "proposal.no_action", SubjectId: id, Payload: tagged(fields, true)})
 		return err
 	})
 	if errors.Is(err, ErrNotRecorded) {
@@ -214,10 +227,15 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 }
 
 // noActionHash identifies a record of no action as its request: the kind,
-// the action considered and the reason. The kind keeps it apart from any
-// proposal of the action it names, whose hash has no kind.
-func noActionHash(action, reason string) ([]byte, error) {
-	canonical, err := events.Canonical(map[string]any{"kind": KindNoAction, "action": action, "reason": reason})
+// the action considered, the reason, and the case, if it names one. The
+// kind keeps it apart from any proposal of the action it names, whose hash
+// has no kind. Without a case, the hash is what it was before cases.
+func noActionHash(action, reason, caseRef string) ([]byte, error) {
+	fields := map[string]any{"kind": KindNoAction, "action": action, "reason": reason}
+	if caseRef != "" {
+		fields["caseRef"] = caseRef
+	}
+	canonical, err := events.Canonical(fields)
 	if err != nil {
 		return nil, err
 	}

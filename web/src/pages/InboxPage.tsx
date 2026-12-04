@@ -536,6 +536,70 @@ function Checks({ proposal, hasSchema }: { proposal: Proposal; hasSchema: boolea
   );
 }
 
+/**
+ * What the agent proposed, or recorded it would not, for the case this
+ * proposal belongs to, newest first, this one among them: what each
+ * became, and which a later run tried again. An attempt is a run's, so
+ * one run's proposals are counted as proposals, not attempts. The case is the agent's own name for it, so another agent's
+ * attempts are not here (docs/design-try-second-round.md, 1).
+ */
+function CaseAttempts({ proposal, attempts, more }: { proposal: Proposal; attempts: Proposal[]; more: boolean }) {
+  const all = `/inbox?view=history&case=${encodeURIComponent(proposal.caseRef)}&agent=${proposal.agentId}`;
+  return (
+    <section aria-labelledby="case-heading">
+      <p id="case-heading" className="label-mono mb-2 text-[12px] text-muted">
+        {more ? `The ${attempts.length} newest proposals` : countOf(attempts.length, "proposal", "proposals")} at case{" "}
+        <span className="font-mono normal-case [overflow-wrap:anywhere]">{proposal.caseRef}</span>
+      </p>
+      <Card>
+        <ol className="[&>li:first-child]:border-t-0">
+          {attempts.map((a) => {
+            const self = a.id === proposal.id;
+            return (
+              <li key={a.id} className="border-t border-border">
+                <Link
+                  to={`/inbox/${a.id}${window.location.search}`}
+                  aria-current={self || undefined}
+                  className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 text-[13px] hover:bg-row-hover", self && "bg-selected")}
+                >
+                  {isNoAction(a) ? (
+                    <>
+                      <Badge tone="accent">no action</Badge>
+                      <Badge tone={a.status === "pending" ? "warning" : "neutral"}>{noActionState(a)}</Badge>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono text-[12px] text-accent">{a.action}</span>
+                      <StatusBadge status={a.status} />
+                    </>
+                  )}
+                  {a.earlierAttempt ? (
+                    <span className="text-[12px] text-muted" title="The agent made another attempt at this case later">
+                      tried again later
+                    </span>
+                  ) : null}
+                  <span className="ml-auto whitespace-nowrap text-[12px] text-muted">
+                    {self ? "this one · " : ""}
+                    {a.runId ? `run ${a.runId} · ` : ""}
+                    {formatDateTime(a.createdAt)}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </Card>
+      <p className="mt-2 text-[12.5px] text-muted">
+        {more ? "Older ones are not shown here. " : ""}
+        <Link to={all} className="underline underline-offset-2 hover:text-foreground">
+          List the case in History
+        </Link>
+        , records of no action under their own filter.
+      </p>
+    </section>
+  );
+}
+
 /** The agent's account: its rationale, what it says it looked at, and who
  * wrote it. It argues for the proposal, so it comes after the facts,
  * folded, in the agent's colour, and hidden when it was flagged. */
@@ -1171,6 +1235,7 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
             </Badge>
           ))}
           {p.edited ? <Badge tone="accent">edited by the approver</Badge> : null}
+          {p.earlierAttempt ? <Badge tone="neutral">tried again later</Badge> : null}
         </div>
         <h2 ref={heading} tabIndex={-1} className="mt-3 font-serif text-[26px] leading-tight outline-none">
           {noAction ? "The agent proposed nothing" : action?.description || p.action}
@@ -1184,6 +1249,9 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           {pending && !noAction ? ` · waits until ${formatDateTime(p.expiresAt)}` : ""}
           {p.runId ? (
             <span title="The agent's own id for the run this proposal belongs to">{` · run ${p.runId}`}</span>
+          ) : null}
+          {p.caseRef ? (
+            <span title="The agent's own id for the case this proposal belongs to, such as a ticket" className="[overflow-wrap:anywhere]">{` · case ${p.caseRef}`}</span>
           ) : null}
         </p>
       </div>
@@ -1392,6 +1460,10 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
         </>
       )}
       <Account proposal={p} />
+      {/* A case of one has nothing more to show than its name above. */}
+      {p.caseRef && (one.data.caseAttempts.length > 1 || one.data.moreCaseAttempts) ? (
+        <CaseAttempts proposal={p} attempts={one.data.caseAttempts} more={one.data.moreCaseAttempts} />
+      ) : null}
 
       {judging ? (
         <div className="flex flex-col gap-3 border-t border-border pt-5">
@@ -1527,6 +1599,8 @@ export function InboxPage() {
   const agentId = params.get("agent") ?? "";
   const action = params.get("action") ?? "";
   const mandateId = params.get("mandate") ?? "";
+  // An agent's own id for a case, as a proposal's attempts link to it.
+  const caseRef = params.get("case") ?? "";
   const query = view === "history" ? (params.get("q") ?? "") : "";
   const anyTime = params.get("window") === "all";
   const search = params.toString() ? `?${params.toString()}` : "";
@@ -1537,7 +1611,7 @@ export function InboxPage() {
   // epoch, which the server takes as given.
   const since = sinceDate ? timestampFromDate(sinceDate) : query && anyTime ? timestampFromDate(new Date(0)) : undefined;
   const list = useInfiniteQuery({
-    queryKey: ["proposals", tab, agentId, action, mandateId, delivery, decidedBy, check, family, sinceParam, query, anyTime],
+    queryKey: ["proposals", tab, agentId, action, mandateId, caseRef, delivery, decidedBy, check, family, sinceParam, query, anyTime],
     queryFn: ({ pageParam }) =>
       api.proposals.listProposals({
         status: current.status,
@@ -1546,6 +1620,7 @@ export function InboxPage() {
         agentId,
         action,
         mandateId,
+        caseRef,
         delivery,
         decidedBy,
         check,
@@ -1656,7 +1731,7 @@ export function InboxPage() {
       focusPanel();
     }
   };
-  const filtered = !!(agentId || action || mandateId || query || decidedBy || check || family || sinceDate || (view === "history" && delivery));
+  const filtered = !!(agentId || action || mandateId || caseRef || query || decidedBy || check || family || sinceDate || (view === "history" && delivery));
   return (
     // From 1280px the inbox fills the window like a mail client: the list and
     // the proposal each scroll on their own, and the page itself does not, so
@@ -1760,6 +1835,18 @@ export function InboxPage() {
             <span className="text-muted">What a mandate allowed:</span>
             <Badge tone="accent">{mandate ? mandate.policyRef : shortId(mandateId)}</Badge>
             <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ mandate: "" })}>
+              show every proposal
+            </button>
+          </p>
+        ) : null}
+        {caseRef ? (
+          <p className="mb-4 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-muted">Case:</span>
+            <Badge tone="accent">
+              <span className="font-mono [overflow-wrap:anywhere]">{caseRef}</span>
+            </Badge>
+            <span className="text-[12.5px] text-muted">{agentId ? "the agent's own id for it" : "as each agent named it: pick an agent for one agent's case"}</span>
+            <button type="button" className="text-[12.5px] text-muted underline underline-offset-2 hover:text-foreground" onClick={() => choose({ case: "" })}>
               show every proposal
             </button>
           </p>

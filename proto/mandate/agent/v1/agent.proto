@@ -140,8 +140,8 @@ message ProposeRequest {
   string run_id = 4;
   // Required: the name of this one request, 1 to 200 printable ASCII
   // characters without spaces, used once per agent. The same key again
-  // returns the first proposal; with another action or payload it is
-  // refused.
+  // returns the first proposal; with another action, payload, as_of or
+  // case_ref it is refused.
   string idempotency_key = 5;
   // Required: the agent's account for the person who decides, up to 8000
   // characters.
@@ -154,6 +154,12 @@ message ProposeRequest {
   // time the facts of an action with a checker are asked as of. Refused on
   // a live proposal and after now. Part of what the idempotency key names.
   google.protobuf.Timestamp as_of = 9;
+  // The case this answers, such as the ticket's id: the same in every
+  // attempt at that case, a retry or a run under a new prompt, while the
+  // idempotency key changes with each. In the form of a run id; empty for
+  // none. Nothing that decides reads it. Part of what the idempotency key
+  // names.
+  string case_ref = 10;
 }
 
 // One thing the agent looked at, so the person can check it rather than
@@ -194,10 +200,10 @@ message ProposeResponse {
 }
 
 message RecordNoActionRequest {
-  // Required: the name of the case, as for propose: one key per case,
-  // whether you propose or record that you do not. The same key again
-  // returns the first record; with another action or reason, or a key used
-  // for a proposal, it is refused.
+  // Required: the name of this one record, as for propose: the key you
+  // would have proposed under. The same key again returns the first
+  // record; with another action, reason or case, or a key used for a
+  // proposal, it is refused.
   string idempotency_key = 1;
   // As for propose.
   string run_id = 2;
@@ -215,6 +221,9 @@ message RecordNoActionRequest {
   // What you looked at, up to 20 items.
   repeated Evidence evidence = 7;
   Provenance provenance = 8;
+  // The case, as for propose: the same whether an attempt at it proposes
+  // or records that it does not.
+  string case_ref = 9;
 }
 
 message RecordNoActionResponse {
@@ -259,6 +268,9 @@ message ListProposalsRequest {
   string run_id = 2;
   // 1 to 100; 20 when not given.
   int32 limit = 3;
+  // Only the proposals made for this case, in the form propose takes:
+  // your earlier attempts at it. Empty for all.
+  string case_ref = 4;
 }
 
 message ListProposalsResponse {
@@ -352,6 +364,8 @@ message Proposal {
   string facts = 27;
   // The time a dry run asked the facts as of, as you gave it.
   google.protobuf.Timestamp as_of = 28;
+  // The case it answers, as you gave it.
+  string case_ref = 29;
 }
 
 message ExecutionBasis {
