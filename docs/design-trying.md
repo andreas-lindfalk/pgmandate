@@ -1,6 +1,6 @@
 # Trying a mandate before it is granted
 
-Status: the try is built. Suspending and lifting a mandate wait behind facts a system attests (roadmap item 4); shadow waits for the pilot.
+Status: the try is built. Suspending and lifting a mandate wait behind facts a system attests (roadmap item 4); shadow is on the roadmap's menu. The try's second round is [design-try-second-round.md](design-try-second-round.md).
 
 The roadmap's third item for the dry run ([roadmap.md](roadmap.md#for-the-dry-run)). A person about to grant a mandate sees what it would have done to the proposals already made, and how that compares with what people decided, or said they would have. Nothing is granted and nothing is written.
 
@@ -95,7 +95,7 @@ Suspending and lifting change a mandate row, which the database today lets chang
 
 1. **The try,** as above, with its index.
 2. **Suspend and lift,** with a migration: small, and the step toward a mandate that stops itself. It waits behind facts a system attests (roadmap item 4), which a dry run needs first.
-3. **Shadow,** when the pilot asks for it. Until then, a person who wants a shadow's figures tries the draft again with `-since` the day they first tried it.
+3. **Shadow,** when it is the most useful next thing. Until then, a person who wants a shadow's figures tries the draft again with `-since` the day they first tried it.
 
 ## Not in this note
 

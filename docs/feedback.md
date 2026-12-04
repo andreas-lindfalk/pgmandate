@@ -8,6 +8,15 @@ The status of each point is one of:
 - **Decided:** answered without building, with why.
 - **Open:** not yet placed.
 
+## 4 December 2026: the pre-pilot's conclusion
+
+The pre-pilot, an evaluation of pgmandate on a support agent's past cases run locally, came to an end.
+
+| Point | Status |
+|---|---|
+| The results were positive, and pgmandate is promising for the agent it was tried with | Decided: recorded here; the pre-pilot's earlier rounds below hold its points one by one |
+| The team does not take it into use now: the volume of cases is low, and the timing is not right. Nothing in pgmandate was the reason | Decided: no pilot is planned, and the roadmap no longer waits for one ([decisions.md](decisions.md#2026-12-04-the-roadmap-no-longer-waits-on-a-pilot)) |
+
 ## 3 December 2026: a cap per customer, from the documents alone
 
 A fresh walker, given the README, model.md, quickstart.md, running.md, agents.md, receivers.md and scope.md, the command line's help, a running server and nothing else, set "at most one refund per customer in 90 days without a person" in a setup file ([design-limits-per-key.md](design-limits-per-key.md)). It reached all four goals with no failed command and no rescue: the first refund carried out, the second for the same customer waiting with the reason, one for another customer carried out, and what the owner is told. Its stumbles:

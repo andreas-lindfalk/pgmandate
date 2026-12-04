@@ -2,7 +2,7 @@
 
 What comes next, in order, and why. What pgmandate is and is not is in [scope.md](scope.md), and the roadmap stays inside it. Nothing here has a date.
 
-0.1.0 is built and released, 0.1.1 to 0.1.5 followed, then 0.2.0, then 0.3.0, and then 0.3.1 with limits per key. A first pilot is being prepared, starting in a dry run, and a pre-pilot evaluation runs from `main`. From here work goes to `main` as it is ready; a release is cut when someone outside needs a fixed version, not on a schedule. The order follows the pilot, a review of the project and of the field in November 2026, and the feedback from use, each point of which is tracked in [feedback.md](feedback.md); [decisions.md](decisions.md) says what changed and why.
+0.1.0 is built and released, 0.1.1 to 0.1.5 followed, then 0.2.0, then 0.3.0, and then 0.3.1 with limits per key. A pre-pilot evaluated pgmandate on a support agent's past cases and ended in December 2026: its verdict was that pgmandate is promising, and the team does not take it further now, for its low volume and its timing, not for anything in pgmandate. No pilot is planned. From here work goes to `main` as it is ready; a release is cut when someone outside needs a fixed version, not on a schedule. The order follows what makes pgmandate better for the next team that picks it up: what the pre-pilot found, a review of the project and of the field in November 2026, and the feedback from use, each point of which is tracked in [feedback.md](feedback.md); [decisions.md](decisions.md) says what changed and why.
 
 pgmandate has one maintainer, working evenings. What follows is an order and a menu, not a promise.
 
@@ -13,17 +13,17 @@ pgmandate should be useful to teams other than its author's. Two milestones, in 
 1. **A first pilot goes live:** one agent's change to one real system goes through pgmandate, with the agent's credential to that system removed.
 2. **The measure, as it was: one team outside its author runs an agent through it, with the agent's direct credentials removed.**
 
-Both depend more on real use than on more features. So the work is in four parts:
-- **[For a first pilot](#next-for-a-first-pilot):** what a team needs for a dry run, and then to go live. A short list comes [now](#now); the rest is built when a user needs it.
+Neither can be scheduled from here: they wait for a team with the volume and the moment for it. Work does not wait for them. What a team would need, and what makes pgmandate worth its trouble, is built in the order of what it is worth, with what the pre-pilot found as the best evidence of what a team needs. The work is in four parts:
+- **[What a team needs](#next-what-a-team-needs):** for a dry run, and then to go live. A short list comes [now](#now); the rest follows in turn.
 - **[Evidence](#evidence-alongside):** tests and reviews that turn the project's claims into things anyone can check. It adds no features, and runs alongside.
 - **[Being found](#being-found):** a write-up for each thing that ships.
-- **[After the pilot](#after-the-pilot-a-list-to-choose-from):** a list to choose from. What gets built follows what the pilot runs into.
+- **[After that](#after-that-a-list-to-choose-from):** a list to choose from, by what is most worth building next.
 
 [Later](#later-when-someone-needs-it) and [Deliberately not](#deliberately-not) are lists kept so that nothing done earlier closes a door, or opens one that should stay shut.
 
 One theme holds the first part together: **rules a person can trust before granting them.** A mandate lets an agent act without a person, so a person must be able to see what a rule would have done, and what bounds it, before signing it.
 
-**Checkpoint after the pilot's dry run.** Its figures decide what is built next. If they show that rules are not worth granting, or if no outside team is in sight, the list after the pilot waits and this roadmap is reviewed. A dry run before its actions have checkers (item 4) measures rules on what the agent claimed, which can overstate what they would allow; its *would allow* figures are read with that in mind, and against people's verdicts, until checked facts exist.
+**No checkpoint waits on a pilot.** An item once marked "when a user needs it" is built when it is the most useful next thing. When a team pilots, its figures reorder the list; until then, the pre-pilot's are the evidence. A dry run before its actions have checkers (item 4) measures rules on what the agent claimed, which can overstate what they would allow; its *would allow* figures are read with that in mind, and against people's verdicts.
 
 **How an item is built.** The roadmap says what each item must achieve and what it must not break. Before any code, an item gets a short design note in `docs/`, reviewed like code. The note covers its states, its migration, its contract changes and its tests.
 
@@ -53,16 +53,16 @@ Where an item has a design note, it is linked; [decisions.md](decisions.md) has 
 
 0.1.1 followed with the fixes from a review of the whole code base, among them two guards in the database (migrations `0002` and `0003`). 0.1.2 followed with what generated tests and a review of the races around a decision found: a stricter check of a condition's plan (migration `0004`), a number the canonical form spelled differently from `jsonb`, and a decision that now locks its action. 0.1.3 brought the first two items of [Next](#for-the-dry-run), fields a reviewer can read and verdicts (migration `0005`), the check of the log against a head kept outside the database, and the evidence below: an upgrade test on rows 0.1.0 wrote, a model of the rules, and numbers for the log's lock. 0.1.4 brought what planning the pilot's dry run asked for: an agent set to only propose, actions defined before they are connected (migration `0006`), and times in the decisions export. 0.1.5 brought what the pilot's first evaluation asked for: an export of every dry run with who wrote it and why it waited, and the payload a person would have approved on a dry run's edit (migration `0007`). 0.2.0 brings a decision not to act (migration `0008`), trying a mandate against the record before granting it, a server that refuses a schema older than itself (migrations `0009` to `0013`), and facts a system attests, item 4's first two steps: a checker beside the system that answers for every proposal, claims paired with its facts, and conditions that read them (migrations `0014` and `0015`). 0.3.0 brings what it takes to take pgmandate into use: checks that hold up against slow checkers (migration `0016`), a plain setup with `explain`, the overview and the lists (migrations `0017` and `0018`), the web UI overhaul, a stand-in checker, a tenant's setup as a file, a one-page README with the quickstart held to CI, and a showcase example.
 
-## Next: for a first pilot
+## Next: what a team needs
 
 ### Now
 
-The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, built when a user needs it.
+The roadmap had grown long for one maintainer working evenings. These come first, because they decide whether pgmandate is the right layer for an agent's writes at all: whether a rule can rest on facts rather than claims, whether a receiver can be written safely, and whether a rule can bound a write per customer as well as in all. Everything else below is a menu, taken in turn.
 
 - **Taking it into use, first,** in this order: the web UI overhaul ([design-ui-overhaul.md](design-ui-overhaul.md)) and a stand-in checker on the command line ([design-checker-standin.md](design-checker-standin.md)), setup from a file ([design-apply-file.md](design-apply-file.md)), a README that is easier to take in ([design-readme.md](design-readme.md)), and a showcase example that uses all of it as an outsider would ([design-portfolio-example.md](design-portfolio-example.md)), all built, and released as 0.3.0; then limits per key ([design-limits-per-key.md](design-limits-per-key.md)), built.
-- **Facts a system attests,** with as-of times for replays: item 4. Steps 1 and 2 are built ([design-facts.md](design-facts.md#building-it-in-steps)): the check, the facts and the pairs, and conditions that read the facts. Steps 3 to 5 wait for a user.
-- **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3.
-- **Tests a mandate carries:** with the try, item 3. Small, and useful from the first grant, before there is any history to try against.
+- **Facts a system attests,** with as-of times for replays: item 4. Steps 1 and 2 are built ([design-facts.md](design-facts.md#building-it-in-steps)): the check, the facts and the pairs, and conditions that read the facts. Steps 3 to 5 are on the menu; step 4 comes with item 6.
+- **The try, second round,** from the pre-pilot ([feedback.md](feedback.md#1-december-2026-the-upgrade-the-try-on-the-evaluation-and-a-checker)): the latest attempt per case with the case reference (item 5), the terms that failed counted per term, the records of no action given context, and a dry run's *would allow* marked as not counting the budget. With item 3 ([design-try-second-round.md](design-try-second-round.md)).
+- **Tests a mandate carries:** with the try, item 3, in the same note. Small, and useful from the first grant, before there is any history to try against.
 - **The receiver kit and its conformance test:** item 6.
 - **Limits per key:** item 7, built ([design-limits-per-key.md](design-limits-per-key.md)).
 
@@ -83,7 +83,7 @@ The items keep their numbers, so links to them hold. A dry run needs no receiver
    - The answer sets the rule against what people decided, or said they would have: how many it would have allowed, how many it would have left to a person and why, and which it would have allowed that a person rejected or edited. For an edit, it also says whether the rule would have allowed the payload the person approved. Records of no action where a person named an action the draft covers are counted beside it.
    - Each proposal is judged with the code an execution uses: the same gate, and the database's own functions for the risk and the condition. A test generates actions, proposals and drafts, grants each draft and executes the proposals, and requires the same answer, reason for reason.
    - **Tests a mandate carries** (now). An owner attaches examples to a mandate: payloads, or facts once item 4 is built, that it must allow, and examples that must wait. They run at the grant, and again whenever the action's schema or the mandate changes, and a failure blocks the change. A condition with `<` where `<=` was meant, or a field that is missing, is caught before any real proposal meets it, as policy tests catch it in a policy engine. It works on the first day, when there is no history to try against, and costs little beside the try.
-   - **A mandate's states are settled in the same note:** a draft is not stored, since a try is the draft; *in shadow* is a mandate that never allows, whose figures are a try over the proposals since it was granted; suspended by a person, allowing nothing until a person lifts it, with the database refusing it too; and ended, as today. Suspending and lifting wait behind item 4, with a migration. Shadow waits for the pilot to ask for it. Built with suspension, from the menu:
+   - **A mandate's states are settled in the same note:** a draft is not stored, since a try is the draft; *in shadow* is a mandate that never allows, whose figures are a try over the proposals since it was granted; suspended by a person, allowing nothing until a person lifts it, with the database refusing it too; and ended, as today. Suspending and lifting wait behind item 4, with a migration. Shadow is on the menu. Built with suspension, from the menu:
      - **One switch that stops everything:** every mandate of a tenant suspended at once and every waiting delivery held, logged, with one button to resume. It is the first thing an operator asks for in an incident.
      - **A second person to grant:** above a risk or a budget the owner sets, a grant waits for a second owner, both recorded. A mandate is where a person hands authority to a rule, the highest-stakes act in pgmandate; this is "two approvers for high risk" applied to grants.
      - **Re-certification:** a mandate due for review after a number of days shows its figures since the grant (allowed, objected to by people, refused by receivers), a try over that time, and lapses unless it is renewed.
@@ -97,7 +97,7 @@ The items keep their numbers, so links to them hold. A dry run needs no receiver
    - The basis and the log name the facts by digest and the key that signed them. The reviewer sees claims and facts side by side; the export carries both, and the share that disagree is the agent's accuracy on facts, without an answer key.
    - Dry runs and the try decide on the facts, and the try counts apart the proposals that have none. A dry run that replays past cases asks for the facts as of each case's cutoff, and the checker says whether it read the system of record or a copy.
 
-5. **What an evaluation reads, from the pre-pilot's second round** ([feedback.md](feedback.md#1-december-2026-an-evaluation-of-14-past-cases), points 1, 2, 3, 5 and 11). From the menu: built when the evaluation needs it. One design note, since each adds to what is recorded about a case and to the export.
+5. **What an evaluation reads, from the pre-pilot's second round** ([feedback.md](feedback.md#1-december-2026-an-evaluation-of-14-past-cases), points 1, 2, 3, 5 and 11). From the menu; the case reference comes first, with the try ([design-try-second-round.md](design-try-second-round.md)). One design note, since each adds to what is recorded about a case and to the export.
    - **A case reference** on `propose` and `record_no_action`: the request the agent answers, optional, set by the agent. The same case tried twice, as a retry or under a new prompt version, is then one case in the inbox and the export, and "a repeat is seen" and a host's routing have something to go on. It is not the per-key field of item 7, which says whom a proposal is for.
    - **A tally of their own for dry runs,** per mandate and per key, counting the latest attempt per case at the case's time, so that many dry runs do not each show *would allow* against the same last place. It needs the case reference: without it a second replay of the same cases would wait on the first ([design-limits-per-key.md](design-limits-per-key.md#what-it-does-not-do)).
    - **The export narrowed** by the agent's stated version and by a window, as the try is.
@@ -108,7 +108,7 @@ The items keep their numbers, so links to them hold. A dry run needs no receiver
 
 ### Before an agent goes live
 
-The pre-pilot's reviews put these ahead of everything that follows: the receiver is the real control, and personal data must be erasable before any action about end users goes live. Items 6 and 7 are on the [now](#now) list; items 8 to 11 come when a first live write is planned.
+The pre-pilot's reviews put these ahead of everything that follows: the receiver is the real control, and personal data must be erasable before any action about end users goes live. Items 6 and 7 are on the [now](#now) list; items 8 to 11 follow in turn, and a team that plans a live write brings them forward.
 
 6. **The receiver: a kit in Go, and a test any receiver can run.** The receiver is the work every system needs, and where a mistake does damage. It builds on facts a system attests (item 4): an action that carries only ids leaves a condition nothing to read but facts.
    - **The narrow pattern first:** a receiver that takes ids only and works out every fact and amount itself from its own records, such as "refund order O for customer C", where the receiver reads O, works out what was paid, and refuses a second refund of O or one past a cap per customer. A wrong or injected claim from the agent then cannot change the effect. It leads `receivers.md` and the kit's example.
@@ -181,7 +181,7 @@ Claims the project makes, turned into tests and write-ups. None of it adds a fea
 The project is of use only to teams that know it exists and can judge it quickly. Writing loses to code unless it is tied to it, so each thing that ships gets its write-up:
 1. **The fuzz and the model-based tests:** what they found, and how a claim became a test.
 2. **The try:** setting a rule against people's verdicts before granting it.
-3. **The pilot,** as a short case study with its figures, such as how often people agreed with the agent unedited and what share a rule would have covered, whatever they show, and where the team agrees to it.
+3. **A pilot,** when there is one, as a short case study with its figures, such as how often people agreed with the agent unedited and what share a rule would have covered, whatever they show, and where the team agrees to it.
 
 Beside those:
 - **Leading with what is still its own:** standing, bounded grants for agent writes, tried against the record before they are granted, with the database as a second gate. Signed delivery to a receiver that checks again is the right design, and no longer unique. For a dry run, its own value is *would allow*, worked out by the code that would enforce it; an evaluation platform is the substitute for the rest.
@@ -191,9 +191,9 @@ Beside those:
 - **The contracts as a short specification** of their own: the mandate as a grant, and the delivery contract with its test vectors. A reader should be able to build a receiver, or a second implementation, from it.
 - **Experience fed back to the standards work,** where a running implementation is useful input: the IETF's individual drafts on agent audit records and on the history of an agent's authority, and MCP's work on tool risk annotations. pgmandate builds against a standard once it is final, and exports to a draft's format only as a versioned adapter.
 
-## After the pilot: a list to choose from
+## After that: a list to choose from
 
-Each item has a reason to exist. Which ones get built, and when, follows what the pilot uses and runs into.
+Each item has a reason to exist. Which ones get built, and when, follows what is most worth building next, and what any team that uses pgmandate runs into.
 
 ### Not yet common
 

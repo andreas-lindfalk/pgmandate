@@ -2,6 +2,13 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-04: the roadmap no longer waits on a pilot
+
+- **The pre-pilot ended.** It evaluated pgmandate on a support agent's past cases, and its verdict was that pgmandate is promising. The team does not take it further now, for its low volume and its timing; nothing in pgmandate was the reason ([feedback.md](feedback.md#4-december-2026-the-pre-pilots-conclusion)).
+- **No pilot is planned, and work does not wait for one.** The roadmap had a checkpoint after a pilot's dry run, whose figures were to decide what is built next, and items marked "when a user needs it". Without a pilot in sight that would stop the work, though the evidence so far says the design is right. The aim and its measure stay: a team outside its author runs an agent through pgmandate. What gets built is what is most worth building next, with the pre-pilot's findings as the best evidence of what a team needs; a team that pilots later reorders the list.
+- **The order of the now list stands:** the try's second round with tests a mandate carries ([design-try-second-round.md](design-try-second-round.md)), then the receiver kit and its conformance test.
+- **Two headings of the roadmap are renamed,** *Next: what a team needs* and *After that: a list to choose from*. No link from outside the roadmap pointed at them.
+
 ## 2026-12-03: 0.3.1
 
 - **0.3.1 is cut with limits per key,** the entry below, a day after 0.3.0: the last of the items that decide whether pgmandate is the right layer for an agent's writes, and the fix for a deadlock between a replaced mandate and an execution under it, which 0.3.0 has.
