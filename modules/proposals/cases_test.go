@@ -364,6 +364,40 @@ func (s *CaseSuite) Test_TheAttemptsAtACaseAreSummaries() {
 	s.Require().Equal(second.ExpiresAt, waiting.ExpiresAt, "so one past its deadline shows as expired")
 }
 
+// The case index serves the question of a later attempt, and the inbox
+// narrowed to a case with no agent named, rather than reading every
+// proposal of the tenant until a page of the case is found.
+func (s *CaseSuite) Test_TheCaseIndexServesACaseWithOrWithoutItsAgent() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	s.propose(actor.WithRun(t.Agent, "run-1"), caseInput("run-1:1", "test.manual", "X"))
+	plan := func(query string, args ...any) string {
+		s.T().Helper()
+		var lines []string
+		s.Require().NoError(db.InTx(t.Owner, s.W.Pg.App, func(tx pgx.Tx) error {
+			// A test's table is so small that reading it all would be
+			// cheapest; the plan in question is the one for a large table.
+			if _, err := tx.Exec(t.Owner, `SET LOCAL enable_seqscan = off`); err != nil {
+				return err
+			}
+			rows, err := tx.Query(t.Owner, "EXPLAIN "+query, args...)
+			if err != nil {
+				return err
+			}
+			lines, err = pgx.CollectRows(rows, pgx.RowTo[string])
+			return err
+		}))
+		return strings.Join(lines, "\n")
+	}
+	// The count the inbox makes of a list narrowed to a case, on every page.
+	byCase := plan(`SELECT count(*) FROM mandate.proposals WHERE case_ref = $1`, "X")
+	s.Require().Contains(byCase, "proposals_case_idx", byCase)
+	s.Require().Regexp(`Index Cond: .*case_ref = `, byCase)
+	later := plan(`SELECT 1 FROM mandate.proposals q WHERE q.tenant_id = $1 AND q.agent_id = $2 AND q.case_ref = $3
+		AND (q.created_at, q.id) > ($4, $5) LIMIT 1`, t.Id, t.AgentId, "X", time.Unix(0, 0), uuid.Nil)
+	s.Require().Contains(later, "proposals_case_idx", later)
+	s.Require().Regexp(`Index Cond: .*agent_id = .*case_ref = |Index Cond: .*case_ref = .*agent_id = `, later)
+}
+
 // The database's own answer, with the end of a window: a later attempt
 // made at or after it does not count, so a try over a window keeps the
 // latest attempt within it (step 2 reads it so).
