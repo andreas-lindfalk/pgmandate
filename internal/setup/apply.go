@@ -203,10 +203,18 @@ func Describe(ctx context.Context, k *pgmandate.Kernel) (File, []string, error) 
 		}
 		written = append(written, h.terms)
 		t := h.terms
-		file.Mandates = append(file.Mandates, Mandate{
+		m := Mandate{
 			Agent: t.Agent, Actions: t.Actions, MaxRisk: t.MaxRisk, Budget: t.Budget, Condition: t.Condition, Policy: t.Policy,
 			Department: t.Department, Until: t.Until, AtMost: atMostOf(t.AtMost),
-		})
+		}
+		for _, e := range h.examples {
+			example, err := exampleOf(e, t.Actions)
+			if err != nil {
+				return File{}, nil, fmt.Errorf("mandate %s: %w", t.Policy, err)
+			}
+			m.Examples = append(m.Examples, example)
+		}
+		file.Mandates = append(file.Mandates, m)
 	}
 	// A steady order: by agent, then policy reference, then what it covers.
 	sort.SliceStable(file.Mandates, func(i, j int) bool {

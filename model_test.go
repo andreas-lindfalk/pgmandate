@@ -39,6 +39,9 @@ import (
 // the owner, the system and another tenant. After every step the database
 // must agree with the model, and these must hold:
 //
+//   - a mandate's examples never change what it allows: setting them keeps
+//     the mandate, its budget and its hour, and one its condition refutes
+//     is never kept;
 //   - a decided proposal stays decided;
 //   - a mandate never allows more than its budget, nor more within an
 //     hour than it says "at most";
@@ -158,6 +161,10 @@ type world struct {
 	// a sequence, so that each, and the month's budget, is what leaves a
 	// proposal to a person in some.
 	atMost, perKey int
+	// e draws when the owner sets the mandate's examples, and which, apart
+	// from the rest; examples counts the times.
+	e        *rand.Rand
+	examples int
 }
 
 // connectedFor says whether the action of a proposal is connected.
@@ -215,6 +222,7 @@ func (s *ModelSuite) newWorld(seed uint64) *world {
 	s.connect(w, true)
 	w.checker, w.f = testfix.NewChecker(s.T(), 7), rand.New(rand.NewPCG(seed^0xfac7, seed)) //nolint:gosec // a test's generator
 	w.m = rand.New(rand.NewPCG(seed^0x4e9a, seed))                                          //nolint:gosec // a test's generator
+	w.e = rand.New(rand.NewPCG(seed^0xe8a3, seed))                                          //nolint:gosec // a test's generator
 	w.k, w.carried = rand.New(rand.NewPCG(seed^0x6b65, seed)), map[string]int{}             //nolint:gosec // a test's generator
 	refund, err := s.W.Kernel.Actions.Define(w.t.Owner, actions.Input{
 		Key: refundAction, Description: "Refund a ticket", Risk: mandates.RiskLow, MayExecute: true,
@@ -241,6 +249,25 @@ func (w *world) mandate(replaces *uuid.UUID) mandates.Input {
 		Condition: `payload.priority <= 3 && (action == "tickets.create" || facts.priority <= 3)`,
 		Replaces:  replaces,
 	}
+}
+
+// setExamples gives the mandate one example of its condition, which
+// keeps the mandate, its budget, its hour and the cap's counts.
+func (s *ModelSuite) setExamples(w *world) {
+	priority := 1 + w.e.IntN(6)
+	e := mandates.Example{Name: "priority", Action: "tickets.create", Payload: json.RawMessage(fmt.Sprintf(`{"subject":"x","priority":%d}`, priority)), Expect: mandates.ExpectAllow}
+	if priority > 3 {
+		e.Expect, e.Because = mandates.ExpectWait, mandates.SkipConditionUnmet
+	}
+	m, _, err := s.W.Kernel.SetMandateExamples(w.t.Owner, w.mandateId, []mandates.Example{e})
+	w.note("set the mandate's example of priority %d (revoked already: %v) -> %v", priority, w.revoked, err)
+	if w.revoked {
+		s.Require().Error(err, w.history())
+		return
+	}
+	s.Require().NoError(err, w.history())
+	s.Require().Equal(w.mandateId, m.Id, w.history())
+	w.examples++
 }
 
 // connect defines the action with its webhook, or as not connected.
@@ -341,6 +368,9 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 			if w.hours > 0 {
 				reached["hours passed"]++
 			}
+			if w.examples > 0 {
+				reached["examples set"]++
+			}
 			for _, p := range w.proposals {
 				if p.action == refundAction {
 					reached["refund "+p.facts]++
@@ -373,7 +403,7 @@ func (s *ModelSuite) Test_TheDatabaseAgreesWithTheModel() {
 		for _, state := range []string{"proposal pending", "proposal executed", "proposal approved", "proposal rejected", "proposal withdrawn",
 			"proposal expired", "proposal would_allow", "delivery pending", "delivery done", "delivery refused", "delivery unknown", "delivery not_sent",
 			"budget spent", "attack", "verdict on a dry run", "verdict on a decision", "action disconnected", "record of no action", "expected action",
-			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts", "mandate replaced", "hours passed"} {
+			"refund agree", "refund disagree", "refund refused", "refund allowed on its facts", "mandate replaced", "hours passed", "examples set"} {
 			s.Require().Positive(reached[state], "the run never reached %s", state)
 		}
 		// The limits are each tight in a third of the sequences, and met
@@ -402,6 +432,12 @@ func (s *ModelSuite) step(w *world) {
 		w.hours++
 		return
 	}
+	// Now and then the owner sets the mandate's examples, drawn apart from
+	// the rest, beside the step: a sequence is the one it was without them,
+	// since examples never change what a mandate allows.
+	if w.e.IntN(8) == 0 {
+		s.setExamples(w)
+	}
 	switch op := w.r.IntN(100); {
 	case op < 22: // the agent proposes
 		priority := 1 + w.r.IntN(6)
@@ -415,7 +451,7 @@ func (s *ModelSuite) step(w *world) {
 		if w.r.IntN(4) == 0 {
 			reason := proposals.NoActionReasons[w.r.IntN(len(proposals.NoActionReasons))]
 			p, created, err := s.W.Kernel.Proposals.RecordNoAction(agent, proposals.NoActionInput{
-				IdempotencyKey: uuid.NewString(), Action: "tickets.create", Reason: reason, Title: "Nothing", Rationale: "Test.",
+				IdempotencyKey: uuid.NewString(), Action: "tickets.create", Reason: reason, Title: "Nothing", Rationale: "Test.", CaseRef: "ticket:1",
 			})
 			w.note("record no action (dry run %v) because %s -> %v", dry, reason, err)
 			if !dry {
@@ -433,7 +469,10 @@ func (s *ModelSuite) step(w *world) {
 		if w.f.IntN(4) == 0 {
 			action = refundAction
 		}
-		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: action, Title: "Ticket", Payload: payload})
+		// Each proposal names its ticket as its case, which no write may
+		// change after.
+		caseRef := map[string]string{"Ticket": "ticket:1", "Other ticket": "ticket:2"}[subject]
+		p, _, err := s.W.Kernel.Proposals.Propose(agent, proposals.Input{Rationale: "Test.", IdempotencyKey: uuid.NewString(), Action: action, Title: "Ticket", Payload: payload, CaseRef: caseRef})
 		if action == refundAction {
 			s.Require().NoError(err, w.history())
 			// The checker reads the ticket: what it holds agrees with the
@@ -778,6 +817,10 @@ func (s *ModelSuite) attack(w *world) {
 		{"the owner widens the mandate's at most", w.t.Owner, `UPDATE mandate.mandates SET at_most = '[]' WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner moves a proposal to another key", w.t.Owner, `UPDATE mandate.proposals SET key_value = '"Elsewhere"' WHERE id = $1`, p.id, "proposals"},
 		{"the agent takes its proposal's key away", w.t.Agent, `UPDATE mandate.proposals SET key_field = NULL, key_value = NULL WHERE id = $1`, p.id, "proposals"},
+		{"the agent moves its proposal to another case", w.t.Agent, `UPDATE mandate.proposals SET case_ref = 'ticket:elsewhere' WHERE id = $1`, p.id, "proposals"},
+		{"the system takes a proposal's case away", w.t.System, `UPDATE mandate.proposals SET case_ref = NULL WHERE id = $1`, p.id, "proposals"},
+		{"a person gives the mandate examples", w.t.Reviewer, `UPDATE mandate.mandates SET examples = '[{"name":"a","action":"tickets.create","payload":{"subject":"x","priority":1},"expect":"allow"}]' WHERE id = $1`, w.mandateId, "mandates"},
+		{"the owner says the mandate allows what its condition refuses", w.t.Owner, `UPDATE mandate.mandates SET examples = '[{"name":"a","action":"tickets.create","payload":{"subject":"x","priority":9},"expect":"allow"}]' WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner un-revokes the mandate", w.t.Owner, `UPDATE mandate.mandates SET revoked_at = NULL WHERE id = $1`, w.mandateId, "mandates"},
 		{"the owner deletes the last event", w.t.Owner, `DELETE FROM mandate.events WHERE tenant_id = (SELECT tenant_id FROM mandate.proposals WHERE id = $1) AND seq = (SELECT max(seq) FROM mandate.events)`, p.id, "events"},
 		{"the agent records a verdict", w.t.Agent, `INSERT INTO mandate.verdicts (tenant_id, proposal_id, verdict, decided_by) VALUES (mandate.current_tenant(), $1, 'approve', mandate.current_actor())`, p.id, "verdicts"},

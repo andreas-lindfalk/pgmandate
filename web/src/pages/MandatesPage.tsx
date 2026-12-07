@@ -19,6 +19,9 @@ import { agentLabels } from "@/lib/names";
 import { RiskBadge } from "@/components/ui/badges";
 import { useSession } from "@/lib/session";
 import { conditionFields, exampleFor } from "@/lib/conditions";
+import { ExampleList, ExamplesEditor } from "@/components/examples";
+import { covers, exampleOf, exampleProblem, type ExampleRow, exampleRow, exampleRows, isExampleError, isExampleRefusal, namesItsAction } from "@/lib/examples";
+import { prettyJson } from "@/lib/json";
 import {
   type AtMostRow,
   atMostClause,
@@ -31,12 +34,6 @@ import {
   windowSecondsOf,
   windowUnits,
 } from "@/lib/limits";
-
-/** Whether a mandate pattern covers an action key: the server's rule. */
-function covers(pattern: string, key: string) {
-  if (pattern === "*" || pattern === key) return true;
-  return pattern.endsWith(".*") && key.startsWith(pattern.slice(0, -1));
-}
 
 /**
  * The grant form, or for a reviewer the same terms without the grant: both
@@ -176,7 +173,20 @@ type GrantStart = {
   replaces?: string;
 };
 
-function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () => void; tryOnly?: boolean; start?: GrantStart; onClosed?: () => void }) {
+function GrantDialog({
+  onDone,
+  tryOnly = false,
+  start,
+  onClosed,
+  trigger = true,
+}: {
+  onDone: () => void;
+  tryOnly?: boolean;
+  start?: GrantStart;
+  onClosed?: () => void;
+  /** Without a button of its own: opened by its start alone. */
+  trigger?: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const actions = useQuery({ queryKey: ["actions"], queryFn: () => api.actions.listActions({}) });
@@ -200,6 +210,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const [replaceDropped, setReplaceDropped] = React.useState(false);
   const [since, setSince] = React.useState("");
   const [until, setUntil] = React.useState("");
+  // Judge an earlier attempt at a case too; by default only the latest
+  // attempt at each case is (docs/design-try-second-round.md, 2).
+  const [everyAttempt, setEveryAttempt] = React.useState(false);
   // The last try, with the terms it was for: shown only while they still are.
   const [tried, setTried] = React.useState<{ terms: string; result: TryMandateResponse } | null>(null);
   // Counts the dialog's openings and closings, so an answer that arrives
@@ -210,6 +223,12 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const [accountableFor, setAccountableFor] = React.useState<string | null>(null);
   // Where the caret was in the condition, for a field put in with a click.
   const caret = React.useRef<number | null>(null);
+  // Payloads the mandate must allow and payloads that must wait, judged as
+  // they are written and with the grant (docs/design-try-second-round.md, 6).
+  const [examples, setExamples] = React.useState<ExampleRow[]>([]);
+  // A change carries over the examples of the mandate it replaces, read
+  // once per opening: the mandate it replaces is named by the link.
+  const [examplesFrom, setExamplesFrom] = React.useState("");
 
   // A link that asks for a grant opens the dialog with its terms filled in,
   // to try against the record before granting: once per link, set while
@@ -239,6 +258,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     // A change keeps the "at most" of the mandate it replaces: without
     // them the replacement would allow more than it did.
     setAtMost(atMostFromParam(from?.atMost ?? ""));
+    // Its examples follow once the mandate is read.
+    setExamples([]);
+    setExamplesFrom("");
   }
 
   // Every field as an opening starts it, from a link's terms or none. A try
@@ -256,6 +278,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     setDays("90");
     setSince("");
     setUntil("");
+    setEveryAttempt(false);
     setTried(null);
     setAccountableFor(null);
   }
@@ -274,6 +297,19 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     if (!next) onClosed?.();
   };
 
+
+  // The examples of the mandate a change replaces, put in once they are
+  // read, set while rendering, once per opening.
+  const replacesId = open && !tryOnly && !replaceDropped ? (start?.replaces ?? "") : "";
+  const replaced = useQuery({
+    queryKey: ["mandates", "one", replacesId],
+    queryFn: () => api.mandates.getMandate({ id: replacesId }),
+    enabled: !!replacesId,
+  });
+  if (replacesId && replaced.data && examplesFrom !== replacesId) {
+    setExamplesFrom(replacesId);
+    setExamples(exampleRows(replaced.data.mandate?.examples ?? [], prettyJson));
+  }
 
   // "I am accountable" is for the terms as they were when it was ticked;
   // any change to them asks for it again.
@@ -308,7 +344,13 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const budgetValid = Number.isInteger(Number(budget)) && Number(budget) > 0;
   // Days are a whole number, 1 to 366, as the server holds them.
   const daysValid = days.trim() !== "" && Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 366;
-  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && atMostValid && accountable && stalePicked.length === 0;
+  // Every example is complete before the grant: the server refuses one
+  // that is not, whatever it expects. A change waits for the examples of
+  // the mandate it replaces, so it never drops them by being quick.
+  const namesAction = namesItsAction(patterns);
+  const examplesRead = !replacesId || examplesFrom === replacesId || replaced.isError;
+  const examplesComplete = examplesRead && examples.every((r) => !exampleProblem(r, examples, namesAction));
+  const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && atMostValid && accountable && stalePicked.length === 0 && examplesComplete;
   // A try needs only the terms that decide something.
   const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid && atMostValid;
   const showCondition = conditionOpen || !!condition;
@@ -364,10 +406,14 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
           ? "Remove what can no longer be granted."
           : !policy.trim()
             ? "Give the policy reference this mandate rests on."
-            : !accountable
+            : !examplesComplete
+              ? examplesRead
+                ? "Finish or remove the example that is not complete."
+                : "Reading the examples of the mandate it replaces."
+              : !accountable
               ? "Tick that you are accountable for this delegation."
               : "";
-  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), atMostTerms, since, until].join("|");
+  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), atMostTerms, since, until, everyAttempt].join("|");
 
   // The request and its terms are taken when Try is clicked, and travel with
   // the mutation: a term changed while it runs never relabels its answer.
@@ -398,6 +444,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
         // line reads them: from the start of since, up to the start of until.
         since: since ? timestampFromDate(new Date(`${since}T00:00:00Z`)) : undefined,
         until: until ? timestampFromDate(new Date(`${until}T00:00:00Z`)) : undefined,
+        everyAttempt,
       },
     });
   };
@@ -418,6 +465,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
         atMost: atMostSent,
         anyway,
         replaces: replacing ?? "",
+        examples: examples.map((r) => exampleOf(r)),
       }),
     onSuccess: (response) => {
       // What did not stop the grant is said with it.
@@ -429,7 +477,8 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     onError: (error) => {
       const text = errorText(error);
       if (isConditionError(text)) showConditionError();
-      else if (!isGrantProblem(text) && !isReplacedEnded(text)) toast.error("Could not grant", { description: text });
+      // A refusal of an example is shown beside the examples, without "anyway".
+      else if (!isGrantProblem(text) && !isReplacedEnded(text) && !isExampleRefusal(text) && !isExampleError(text)) toast.error("Could not grant", { description: text });
     },
   });
   // A grant that would not allow what it seems to is shown above the
@@ -446,7 +495,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   };
   // A refusal of the condition is shown at the field, where it can be fixed:
   // only when there is one, and the server's message is about it.
-  const isConditionError = (text: string) => !!condition.trim() && /\bcondition\b/i.test(text) && !isGrantProblem(text);
+  // An example's refusal may name the condition too, and is the examples'.
+  const isConditionError = (text: string) =>
+    !!condition.trim() && /\bcondition\b/i.test(text) && !isGrantProblem(text) && !isExampleRefusal(text) && !isExampleError(text);
   // Only the refusal of whichever ran last: an older one never stands beside
   // a newer answer.
   const latest = grant.submittedAt >= tryDraft.submittedAt ? grant : tryDraft;
@@ -480,6 +531,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   // "Grant it anyway" stands only beside the terms that were checked: an
   // edit since asks again, with a plain Grant.
   const grantProblem = latest === grant && isGrantProblem(refusal) && grant.variables?.terms === terms ? refusal : "";
+  // A grant an example refused: the owner said what they meant, so nothing
+  // grants past it, and there is no "anyway" (docs/design-try-second-round.md, 6).
+  const exampleRefusal = latest === grant && grant.isError && (isExampleRefusal(refusal) || isExampleError(refusal)) ? refusal : "";
   // Two agents may share a name: the options tell them apart (lib/names.ts).
   const optionLabels = agentLabels(agents.data?.agents ?? []);
   const agentOptions = (agents.data?.agents ?? [])
@@ -488,17 +542,19 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     .concat([{ value: "*", label: "Every agent of the tenant" }]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        {tryOnly ? (
-          <Button variant="secondary">
-            <FlaskConical /> Try a mandate
-          </Button>
-        ) : (
-          <Button>
-            <Plus /> Grant a mandate
-          </Button>
-        )}
-      </DialogTrigger>
+      {trigger ? (
+        <DialogTrigger asChild>
+          {tryOnly ? (
+            <Button variant="secondary">
+              <FlaskConical /> Try a mandate
+            </Button>
+          ) : (
+            <Button>
+              <Plus /> Grant a mandate
+            </Button>
+          )}
+        </DialogTrigger>
+      ) : null}
       <DialogContent
         keepOnOutsideClick
         className="w-[min(820px,calc(100vw-32px))]"
@@ -507,7 +563,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
           tryOnly
             ? "See what a mandate would have done to the proposals already made, and how that compares with what people decided. Nothing is granted."
             : replacing
-              ? "A mandate is never edited in place. Change what you need: granting puts a new mandate with these terms in its place, and revokes the old one at the same moment."
+              ? "A mandate's terms are never edited in place. Change what you need: granting puts a new mandate with these terms in its place, and revokes the old one at the same moment. Its examples come with it; to change only the examples, edit them on the mandate, which keeps its budget."
               : "A mandate lets an agent have actions carried out without anyone looking, within the limits you set here."
         }
       >
@@ -809,6 +865,29 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
             </Field>
             </div>
           )}
+          {tryOnly ? null : (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-[13px] font-medium">Examples</legend>
+              <p className="-mt-0.5 text-[12.5px] text-muted">
+                Payloads this mandate must allow, and payloads that must wait for a person, to catch a condition that does not say what you mean.
+                {replacing && replacesId && !replaced.data && !replaced.isError ? " Reading the examples of the mandate it replaces…" : ""}
+              </p>
+              {replacing && replaced.isError ? (
+                <p className="text-[12.5px] text-danger-ink">
+                  Could not read the examples of the mandate it replaces: {errorText(replaced.error)} Granting without them leaves them out.
+                </p>
+              ) : null}
+              <ExamplesEditor
+                rows={examples}
+                onChange={(next) => {
+                  setExamples(next);
+                  if (grant.isError) grant.reset();
+                }}
+                terms={{ agentId, patterns, maxRisk, condition }}
+                idPrefix="grant-example"
+              />
+            </fieldset>
+          )}
           <Card className="flex flex-col gap-3 p-4">
             <div>
               <p className="text-[13.5px] font-medium">Try it against the record</p>
@@ -854,12 +933,22 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
             </div>
             {/* Said once under the row, so the button lines up with the dates. */}
             <p className="-mt-1 text-[12px] text-muted">Leave a date empty to try from the start, or up to now.</p>
+            <label className="flex min-h-10 items-start gap-2 text-[13px] sm:min-h-0">
+              <input type="checkbox" className="mt-1" checked={everyAttempt} onChange={(e) => setEveryAttempt(e.target.checked)} aria-describedby="every-attempt-hint" />
+              <span>
+                Judge every attempt
+                <span id="every-attempt-hint" className="block text-[12px] text-muted">
+                  Where an agent named the case it answered, only its latest attempt at each case in this time is judged, so a case tried
+                  again counts once. Tick to judge the earlier ones too.
+                </span>
+              </span>
+            </label>
             {!canTry && loaded ? (
               <p className="text-[12.5px] text-muted">To try, choose an agent, at least one action and a whole budget.</p>
             ) : null}
             <div role="status" aria-live="polite">
               {tried && tried.terms === tryTerms ? (
-                <TryResults result={tried.result} everyAgent={agentId === "*"} windowed={!!since || !!until} />
+                <TryResults result={tried.result} everyAgent={agentId === "*"} windowed={!!since || !!until} everyAttempt={everyAttempt} />
               ) : tried ? (
                 <p className="text-[12.5px] text-muted">The terms have changed since the last try. Try again to see what these would have done.</p>
               ) : null}
@@ -921,6 +1010,15 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
               </div>
             </Card>
           ) : null}
+          {exampleRefusal && !tryOnly ? (
+            <Card className="border-danger/50 p-3 text-[13px]" role="alert">
+              <p className="font-medium">{isExampleRefusal(exampleRefusal) ? "An example of the mandate does not hold." : "An example cannot be taken as it is."}</p>
+              <p className="mt-1 text-muted">{refusalDetail(exampleRefusal)}</p>
+              <p className="mt-1">
+                Change the condition or the example. A grant does not go past an example: it says what you meant the mandate to do.
+              </p>
+            </Card>
+          ) : null}
           {grantProblem && !tryOnly ? (
             <Card className="border-danger/50 p-3 text-[13px]" role="alert">
               <p className="font-medium">This mandate would not do what it seems to.</p>
@@ -959,6 +1057,12 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
       </DialogContent>
     </Dialog>
   );
+}
+
+/** What an example's refusal says of each example, without the heading and the advice the card gives itself. */
+function refusalDetail(text: string) {
+  const detail = text.replace(/^an example of the mandate does not hold: /, "").replace(/\. Change the condition or the example; an example is not granted anyway$/, ".");
+  return detail ? detail[0].toUpperCase() + detail.slice(1) : detail;
 }
 
 /**
@@ -1024,6 +1128,7 @@ function TriedList({ title, total, list, empty }: { title: string; total: bigint
               <RiskBadge risk={p.risk} />
               <span className="min-w-0 flex-1 truncate italic text-muted">“{p.title}”</span>
               {p.dryRun ? <Badge tone="neutral">dry run</Badge> : null}
+              {p.caseRef ? <span className="font-mono text-[12px] text-muted">case {p.caseRef}</span> : null}
               <span className="w-full text-muted">
                 {verdictText(p)}
                 {p.allowed ? "" : ` · ${tryReasonText(p.reason, p.reasonText)}`}
@@ -1056,13 +1161,115 @@ function CountsRow({ name, counts }: { name: string; counts?: TryCounts }) {
   );
 }
 
-function Missed({ count }: { count: bigint }) {
-  if (count === 0n) return null;
+/**
+ * The records of no action in the part of the record tried: what the
+ * figures above cannot see, since no mandate allows what was never
+ * proposed (docs/design-try-second-round.md, 4).
+ */
+function NoActions({ result, everyAgent }: { result: TryMandateResponse; everyAgent: boolean }) {
+  const records = result.noActions?.records ?? 0n;
+  const considered = result.noActions?.considered ?? 0n;
+  if (records === 0n && result.missed === 0n) return null;
   return (
-    <p>
-      <span className="font-medium">{String(count)}</span> {count === 1n ? "time" : "times"} the agent proposed nothing where a person said it should
-      have proposed one of these actions. No mandate can allow what was never proposed.
-    </p>
+    <section className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-medium">Records of no action</h4>
+      <p>
+        {everyAgent ? "The agents recorded that they" : "The agent recorded that it"} would do nothing <span className="font-medium">{String(records)}</span> {records === 1n ? "time" : "times"}
+        {considered > 0n ? (
+          <>
+            , {String(considered)} of them after considering one of these actions: a person agreed with {String(result.noActions?.agreed ?? 0n)} and
+            rejected {String(result.noActions?.rejected ?? 0n)}
+          </>
+        ) : null}
+        .
+      </p>
+      {result.missed > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.missed)}</span> {result.missed === 1n ? "time" : "times"} a person said it should have proposed
+          one of these actions.
+        </p>
+      ) : null}
+      <p className="text-[12px] text-muted">No mandate can allow what was never proposed: these are beside the figures above, not in them.</p>
+    </section>
+  );
+}
+
+/** What a try set aside as earlier attempts at a case (docs/design-try-second-round.md, 2). */
+function EarlierAttempts({ result, everyAgent }: { result: TryMandateResponse; everyAgent: boolean }) {
+  if (result.earlierAttempts === 0n && result.earlierMissed === 0n) return null;
+  return (
+    <>
+      {result.earlierAttempts > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.earlierAttempts)}</span> earlier {result.earlierAttempts === 1n ? "attempt" : "attempts"} at a case{" "}
+          {result.earlierAttempts === 1n ? "was" : "were"} set aside: {everyAgent ? "an agent" : "the agent"} tried{" "}
+          {result.earlierAttempts === 1n ? "that case" : "those cases"} again later in this time, and only the latest attempt is judged. People rejected or edited{" "}
+          <span className="font-medium">{String(result.earlierObjected)}</span> of them. What was carried out of them, by a person or a mandate, still counts
+          under an action&apos;s cap per key, since it happened. Tick Judge every attempt to see them judged.
+        </p>
+      ) : null}
+      {/* A miss a later attempt set aside, which it may not have corrected: never out of sight. */}
+      {result.earlierMissed > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.earlierMissed)}</span> {result.earlierMissed === 1n ? "record" : "records"} of no action that a person
+          said should have proposed one of these actions {result.earlierMissed === 1n ? "was" : "were"} set aside by a later attempt at the case, which
+          may or may not have corrected {result.earlierMissed === 1n ? "it" : "them"}.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The comparisons of the condition that stood in the way of what it left
+ * with condition_not_met, the most failed first, never with a value
+ * (docs/design-try-second-round.md, 3).
+ */
+function Terms({ result }: { result: TryMandateResponse }) {
+  if (result.terms.length === 0 && result.conditionWhole === 0n) return null;
+  return (
+    <section className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-medium">What stood in the way of the condition</h4>
+      {result.terms.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <caption className="sr-only">Each comparison of the condition, and the proposals it did not hold for</caption>
+            <thead>
+              <tr className="text-muted">
+                <th scope="col" className="pr-3 text-left font-normal">Comparison</th>
+                <th scope="col" className="pl-3 text-right font-normal">Failed</th>
+                <th scope="col" className="pl-3 text-right font-normal">Enough alone</th>
+                <th scope="col" className="pl-3 text-right font-normal">Could not compare</th>
+                <th scope="col" className="pl-3 text-right font-normal">People approved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* A comparison as the condition writes it: not a reason, so not through tryReasonText. */}
+              {result.terms.map(({ text: comparison, failed, alone, unknown, approved }) => (
+                <tr key={comparison} className="border-t border-border">
+                  <th scope="row" className="py-1 pr-3 text-left font-normal">
+                    <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{comparison}</code>
+                  </th>
+                  <td className="py-1 pl-3 text-right font-mono">{String(failed)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(alone)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(unknown)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(approved)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {result.conditionWhole > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.conditionWhole)}</span> did not meet the condition as a whole, where no one comparison could be named.
+        </p>
+      ) : null}
+      <p className="text-[12px] text-muted">
+        Enough alone: the condition would have held had only that comparison held, so loosening it is enough. Could not compare: the field was missing,
+        or of another type, which is for the agent to correct rather than a limit to move. The values are on each proposal&apos;s page.
+      </p>
+    </section>
   );
 }
 
@@ -1116,14 +1323,29 @@ function WindowedNote({ result, everyAgent }: { result: TryMandateResponse; ever
 }
 
 /** What a draft would have done to the record (docs/design-trying.md). */
-function TryResults({ result, everyAgent, windowed }: { result: TryMandateResponse; everyAgent: boolean; windowed: boolean }) {
+function TryResults({
+  result,
+  everyAgent,
+  windowed,
+  everyAttempt,
+}: {
+  result: TryMandateResponse;
+  everyAgent: boolean;
+  windowed: boolean;
+  everyAttempt: boolean;
+}) {
   if (result.judged === 0n) {
     return (
       <div className="flex flex-col gap-2 text-[13px]">
         <p className="text-muted">
-          No proposal of these actions by {everyAgent ? "any agent" : "this agent"} was made{windowed ? " in that time" : " yet"}, so there is nothing to try it on.
+          {result.earlierAttempts > 0n
+            ? "Nothing was judged: every proposal of these actions made" +
+              (windowed ? " in that time" : "") +
+              ` was an earlier attempt at a case ${everyAgent ? "its agent" : "the agent"} tried again later, so it was set aside.`
+            : `No proposal of these actions by ${everyAgent ? "any agent" : "this agent"} was made${windowed ? " in that time" : " yet"}, so there is nothing to try it on.`}
         </p>
-        <Missed count={result.missed} />
+        <EarlierAttempts result={result} everyAgent={everyAgent} />
+        <NoActions result={result} everyAgent={everyAgent} />
       </div>
     );
   }
@@ -1170,14 +1392,18 @@ function TryResults({ result, everyAgent, windowed }: { result: TryMandateRespon
         />
         {result.passedByReason.length ? <ReasonList reasons={result.passedByReason} /> : null}
       </div>
-      <Missed count={result.missed} />
+      <Terms result={result} />
+      <EarlierAttempts result={result} everyAgent={everyAgent} />
+      <NoActions result={result} everyAgent={everyAgent} />
       <FactsCounts result={result} />
       <WindowedNote result={result} everyAgent={everyAgent} />
       <p className="text-[12px] text-muted">
         A condition reads the payload as the agent wrote it, so these figures rest on the agent&apos;s claims, except that where an action has a
         checker, a claim paired with a fact is judged against the facts checked when the proposal was made. Each
-        proposal is judged as if this mandate had been granted when it was made, and been the only one, with the actions as they are now. Dry runs
-        count against the budget as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.
+        proposal is judged as if this mandate had been granted when it was made, and been the only one, with the actions as they are now.
+        {everyAttempt ? " Every attempt at a case is judged." : " Where the agent named the case it answered, only its latest attempt at each case in this time is judged."}{" "}
+        Dry runs count against the budget as though they had been live. It is not what would have happened, and an approval only shows that nobody
+        objected.
       </p>
     </div>
   );
@@ -1241,6 +1467,21 @@ function MandateRow({
     },
     onError: (error) => toast.error("Could not revoke", { description: errorText(error) }),
   });
+  // Its examples, changed in place by an owner: the mandate stays, and its
+  // budget and "at most" keep counting (docs/design-try-second-round.md, 6).
+  const [editingExamples, setEditingExamples] = React.useState(false);
+  const examplesTrigger = useFocusBack(editingExamples);
+  const [exampleDraft, setExampleDraft] = React.useState<ExampleRow[]>([]);
+  const draftNamesAction = namesItsAction(mandate.actions);
+  const draftComplete = exampleDraft.every((r) => !exampleProblem(r, exampleDraft, draftNamesAction));
+  const saveExamples = useMutation({
+    mutationFn: () => api.mandates.setMandateExamples({ id: mandate.id, examples: exampleDraft.map((r) => exampleOf(r)) }),
+    onSuccess: () => {
+      toast.success("Examples saved", { description: `${mandate.policyRef} is the same mandate, and its budget keeps counting.` });
+      onChanged();
+      setEditingExamples(false);
+    },
+  });
   const spent = Number(mandate.spentCount);
   const budget = Number(mandate.budgetCount);
   const share = budget ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
@@ -1256,6 +1497,9 @@ function MandateRow({
   // An "at most" whose window is full now: what the mandate covers waits,
   // as with a spent budget, until the window has room.
   const windowFull = !ended && mandate.atMost.some((a, i) => mandate.spentWithin[i] !== undefined && mandate.spentWithin[i] >= a.count);
+  // Examples an action defined since, made stricter, no longer holds:
+  // judged when the mandate is read, while it is in force.
+  const notHolding = ended ? [] : mandate.exampleResults.filter((r) => !r.holds);
   return (
     <li id={`mandate-${mandate.id}`} className={cn("scroll-mt-4 border-t border-border px-5 py-4 first:border-t-0", linked && "bg-selected")} aria-current={linked || undefined}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -1276,6 +1520,7 @@ function MandateRow({
             ) : (
               <Badge tone="success">in force</Badge>
             )}
+            {notHolding.length > 0 ? <Badge tone="warning">an example no longer holds</Badge> : null}
             {mandate.department ? <Badge tone="neutral">{mandate.department}</Badge> : null}
           </div>
           {/* What it does, as one sentence: who, what, how far, on what. */}
@@ -1383,11 +1628,78 @@ function MandateRow({
           ) : null}
         </p>
       ) : null}
-      <p className="mt-2 text-[12.5px]">
+      {notHolding.length > 0 ? (
+        <p className="mt-2 text-[13px] text-warning-ink">
+          {mandate.policyRef} has {notHolding.length === 1 ? "an example that no longer holds" : `${notHolding.length} examples that no longer hold`}. An
+          action it covers was defined again since, and is stricter now than when the examples were written: most often, a payload an example
+          says it must allow now waits for a person. Change the example or the mandate, or define the action as it was.
+        </p>
+      ) : null}
+      {editingExamples ? (
+        <div className="mt-3 flex flex-col gap-3 rounded-[var(--radius-control)] border border-border p-3">
+          <div>
+            <p className="text-[13px] font-medium">Examples of {mandate.policyRef}</p>
+            <p className="text-[12.5px] text-muted">
+              Changing the examples keeps this mandate: what it allows does not change, and its budget and its &ldquo;at most&rdquo; keep counting. The
+              new set must hold.
+            </p>
+          </div>
+          <ExamplesEditor
+            rows={exampleDraft}
+            onChange={(next) => {
+              setExampleDraft(next);
+              if (saveExamples.isError) saveExamples.reset();
+            }}
+            terms={{ agentId: mandate.agentId, patterns: mandate.actions, maxRisk: mandate.maxRisk, condition: mandate.condition }}
+            idPrefix={`examples-${mandate.id}`}
+            focusFirst
+          />
+          {saveExamples.isError ? (
+            <p role="alert" className="text-[12.5px] text-danger-ink">
+              {isExampleRefusal(errorText(saveExamples.error)) ? refusalDetail(errorText(saveExamples.error)) : errorText(saveExamples.error)}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {!draftComplete ? <p className="mr-auto text-[12.5px] text-muted">Finish or remove the example that is not complete.</p> : null}
+            <Button type="button" variant="ghost" onClick={() => setEditingExamples(false)}>
+              Cancel
+            </Button>
+            <Button type="button" loading={saveExamples.isPending} disabled={!draftComplete} onClick={() => saveExamples.mutate()}>
+              Save the examples
+            </Button>
+          </div>
+        </div>
+      ) : mandate.examples.length > 0 ? (
+        <details className="mt-3" open={notHolding.length > 0}>
+          <summary className="inline-flex min-h-10 cursor-pointer items-center text-[12.5px] text-muted sm:min-h-0">
+            Examples · {mandate.examples.length}
+            {notHolding.length > 0 ? `, ${notHolding.length} no longer ${notHolding.length === 1 ? "holds" : "hold"}` : ""}
+          </summary>
+          <div className="mt-2">
+            <ExampleList examples={mandate.examples} results={ended ? [] : mandate.exampleResults} />
+          </div>
+          {ended ? <p className="mt-1 text-[12px] text-muted">Not judged: the mandate is no longer in force.</p> : null}
+        </details>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 text-[12.5px]">
         <Link to={`/inbox?view=history&mandate=${mandate.id}`} className="inline-flex min-h-10 items-center underline underline-offset-2 sm:min-h-0">
           What it allowed
         </Link>
-      </p>
+        {canRevoke && !ended && !editingExamples ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            ref={examplesTrigger()}
+            onClick={() => {
+              setExampleDraft(mandate.examples.length ? exampleRows(mandate.examples, prettyJson) : [exampleRow()]);
+              saveExamples.reset();
+              setEditingExamples(true);
+            }}
+          >
+            {mandate.examples.length ? "Edit the examples" : "Add examples"}
+          </Button>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -1401,10 +1713,11 @@ export function MandatesPage() {
   const list0 = useQuery({ queryKey: ["mandates", includeEnded], queryFn: () => api.mandates.listMandates({ includeEnded }) });
   // The mandate a link names, marked, and scrolled to once its row is there.
   const { hash } = useLocation();
-  // /mandates?grant=1&agent=…&action=…&risk=…: a grant to start from.
+  // /mandates?grant=1&agent=…&action=…&risk=…: a grant to start from;
+  // try=1 instead, the same terms to try, for anyone of the tenant.
   const [params, setParams] = useSearchParams();
-  const grantStart: GrantStart | undefined =
-    params.get("grant") && params.get("agent") && params.get("action")
+  const linkStart: GrantStart | undefined =
+    (params.get("grant") || params.get("try")) && params.get("agent") && params.get("action")
       ? {
           agentId: params.get("agent")!,
           actions: params.get("action")!.split(","),
@@ -1417,6 +1730,12 @@ export function MandatesPage() {
           replaces: params.get("replaces") ?? undefined,
         }
       : undefined;
+  const tryStart = linkStart && params.get("try") ? linkStart : undefined;
+  const grantStart = linkStart && !tryStart ? linkStart : undefined;
+  // Each dialog ends only its own kind of link: closing the grant dialog
+  // leaves a try link's dialog open.
+  const endTryLink = () => tryStart && setParams(new URLSearchParams(), { replace: true });
+  const endGrantLink = () => grantStart && setParams(new URLSearchParams(), { replace: true });
   const linked = hash.startsWith("#mandate-") ? hash.slice("#mandate-".length) : "";
   const scrolled = React.useRef("");
   React.useEffect(() => {
@@ -1449,15 +1768,20 @@ export function MandatesPage() {
           <input type="checkbox" checked={includeEnded} onChange={(e) => setIncludeEnded(e.target.checked)} /> Show ended
         </label>
         {session.isOwner ? (
-          <GrantDialog onDone={refresh} start={grantStart} onClosed={() => grantStart && setParams(new URLSearchParams(), { replace: true })} />
+          <>
+            {/* A try link opens a try for an owner too, without a second button: the mandate it names may be in force already. */}
+            {tryStart ? <GrantDialog onDone={refresh} tryOnly trigger={false} start={tryStart} onClosed={endTryLink} /> : null}
+            <GrantDialog onDone={refresh} start={grantStart} onClosed={endGrantLink} />
+          </>
         ) : (
-          <GrantDialog onDone={refresh} tryOnly />
+          <GrantDialog onDone={refresh} tryOnly start={tryStart} onClosed={endTryLink} />
         )}
       </PageHeader>
       <div className="max-w-5xl px-6 py-6 lg:px-8">
         <p className="mb-6 max-w-2xl text-[15px] leading-relaxed text-foreground/85">
           A mandate lets an agent have actions carried out without a person, within the limits it states. Whatever no mandate allows waits in the
-          inbox. To change a mandate, use <span className="font-medium">Change</span>: a new one with your terms takes its place in one step.
+          inbox. To change a mandate, use <span className="font-medium">Change</span>: a new one with your terms takes its place in one step. Its
+          examples are changed in place, and keep the mandate and its budget.
           {session.isOwner ? "" : " You are a reviewer here; owners grant, change and revoke mandates."}
         </p>
         {mandates.isError && mandates.data ? <StaleNote error={mandates.error} className="mb-2" /> : null}

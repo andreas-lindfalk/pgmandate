@@ -42,6 +42,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate"
 	"github.com/andreas-lindfalk/pgmandate/api"
 	"github.com/andreas-lindfalk/pgmandate/examples/webhook"
+	"github.com/andreas-lindfalk/pgmandate/internal/setup"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/auth"
@@ -83,9 +84,10 @@ const usage = `pgmandate: agents propose, a person or a mandate decides, Postgre
                                      time. No record: refused, and the proposal waits for a person. Its
                                      facts are a file's, answered as a replica's: not for production
   pgmandate propose -token mnd_... -action a.b -title T -rationale WHY -payload '{...}' [-evidence '[...]'] [-key K] [-run R] [-url U] [-brief]
-                    [-as-of 2026-11-01T09:00:00Z]
+                    [-as-of 2026-11-01T09:00:00Z] [-case REF]
                                      propose as an agent over MCP, as any agent would, and print the answer;
-                                     -as-of, for a dry run that replays a past case, checks the facts as of then
+                                     -as-of, for a dry run that replays a past case, checks the facts as of then;
+                                     -case names the case it answers, the same in every attempt at it
 
 The commands below act on the database directly, as the person named with -as. Run migrate or serve first.
 Where a command takes -as, -tenant may be left out: it is then the one tenant that person belongs to.
@@ -155,7 +157,7 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   action's cap per key; which mandates cover it, with their budget left this month and
                   each "at most".
   pgmandate grant -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N -policy REF
-                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-at-most 20/1h] [-anyway]
+                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-at-most 20/1h] [-anyway] [-examples FILE]
                   -budget is how many executions it may allow per month. -at-most bounds them within a
                   rolling window too, as a count and a window (1m to 366d): 20/1h is at most 20 in any
                   hour. Up to three, repeated or comma separated. Without -agent the mandate
@@ -163,11 +165,21 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   facts.* for an action with a checker: fields compared with literals (== != < <= > >= in),
                   combined with && || !. A grant that would allow nothing as written (a pattern that names
                   no action, a risk below every action it covers) is refused with why, unless -anyway.
+                  -examples names a file of examples the mandate carries, a YAML or JSON list as a setup
+                  file writes them: payloads it must allow, and payloads that must wait for a person,
+                  each judged as an execution would judge it under this mandate alone. One that does not
+                  hold refuses the grant, and -anyway does not pass it. Use made-up ids in them.
+  pgmandate examples -tenant ID -mandate ID [-as EMAIL -f FILE]
+                  Without -f, the mandate's examples as a file, each with whether it holds against the
+                  actions as they are now. With -f, as an owner, sets them in place: the mandate stays,
+                  and its budget and "at most" keep counting. The new set must hold; [] removes them.
   pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
-                [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-limit 50] [-json]
+                [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-every-attempt] [-limit 50] [-json]
                   What the mandate would have done to the proposals already made, against what
                   people decided. Nothing is granted or written. -limit caps each list shown.
                   -at-most is the draft's, as for grant; an action's cap per key is counted as it is now.
+                  Where an agent named the case it answered, only its latest attempt at each case in
+                  the window is judged, and the earlier ones are counted apart; -every-attempt judges all.
   pgmandate agent limits -tenant ID -as EMAIL -agent ID -per-minute 30 -per-hour 300
                   How many proposals the agent may make; the database refuses the rest.
   pgmandate notify set -tenant ID -as EMAIL -kind slack|discord < address-file   (or -url https://hooks.slack.com/...)
@@ -176,9 +188,11 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   agent, why it waits and a link, nothing the agent wrote. notify remove turns it off.
   pgmandate revoke -tenant ID -as EMAIL -mandate ID
   pgmandate mandates -tenant ID [-all]                         each mandate, with what it has allowed this month and
-                                                               within each "at most" now
+                                                               within each "at most" now, and its examples that no
+                                                               longer hold
   pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50] [-no-actions]
-                                                               -no-actions lists the records of no action instead
+                    [-case REF]                                -no-actions lists the records of no action instead;
+                                                               -case only what was made for one case
   pgmandate approve -tenant ID -as EMAIL -proposal ID [-note TEXT] [-confirm]
   pgmandate reject -tenant ID -as EMAIL -proposal ID [-note TEXT] [-reason R]
   pgmandate dismiss -tenant ID -as EMAIL -proposal ID [-note TEXT]   set a waiting dry run aside
@@ -196,7 +210,9 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
   pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-no-actions] [-with-account] [-with-signatures]
                                                                decided proposals as JSON lines (an eval set), with verdicts and
                                                                who wrote each, and the facts checked for each; -dry-runs adds
-                                                               the dry runs a mandate would have allowed or a person judged,
+                                                               the dry runs a mandate would have allowed (would_allow: judged
+                                                               against what live executions spent, so several may share a
+                                                               budget's last place; try counts them in turn) or a person judged,
                                                                -all-dry-runs every dry run, -no-actions the records of no action
                                                                among them, -with-account the agent's rationale and evidence,
                                                                and -with-signatures the bytes each checker signed
@@ -493,7 +509,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 			return fmt.Errorf("%s needs a subcommand", command)
 		}
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
-	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
+	case "grant", "try", "revoke", "mandates", "examples", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
 		return admin(ctx, cfg, command, args, out)
 	case "plan", "apply", "setup":
 		return setupCommand(ctx, cfg, command, args, out)
@@ -1196,6 +1212,7 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	key := flags.String("key", "", "the idempotency key; <run>:1 when empty. Send the same key to retry")
 	brief := flags.Bool("brief", false, "print what happened in a few lines instead of the answer")
 	asOf := flags.String("as-of", "", "for a dry run that replays a past case: its cutoff, in RFC 3339, the time the facts are checked as of")
+	caseRef := flags.String("case", "", "the case it answers, such as ticket:48211: the same in every attempt at it, while -key changes")
 	if err := flags.Parse(args); err != nil {
 		return helpOr(err, "propose", flags, out)
 	}
@@ -1233,6 +1250,9 @@ func proposeCommand(ctx context.Context, cfg config, args []string, out io.Write
 	}
 	if *asOf != "" {
 		call["as_of"] = *asOf
+	}
+	if *caseRef != "" {
+		call["case_ref"] = *caseRef
 	}
 	fields, err := json.Marshal(call)
 	if err != nil {
@@ -1355,10 +1375,12 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	withAccount := flags.Bool("with-account", false, "for export: the agent's rationale and evidence too")
 	withSignatures := flags.Bool("with-signatures", false, "for export: the bytes each checker signed, and its signature, so the facts verify without pgmandate")
 	noActions := flags.Bool("no-actions", false, "for proposals: the records of no action instead; for export: the records of no action among the dry runs")
+	caseRef := flags.String("case", "", "for proposals: only what was made for this case, as the agent named it")
 	expectedAction := flags.String("expected-action", "", "for verdict: with -verdict reject of a record of no action, the action that should have been proposed")
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
 	sinceText := flags.String("since", "", "for try: only proposals made from this day (2006-01-02, UTC) or time (RFC 3339)")
 	untilText := flags.String("until", "", "for try: only proposals made before this day or time")
+	everyAttempt := flags.Bool("every-attempt", false, "for try: judge every proposal, an earlier attempt at a case too")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -1375,7 +1397,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	perKeyFlag := flags.String("per-key", "", "for action define: the cap per key, a count and a window such as 1/90d; left out, it is kept, and empty removes it")
 	var atMostTexts []string
 	flags.Func("at-most", "for grant and try: at most so many executions within a rolling window, such as 20/1h; up to three, repeated or comma separated", collect(&atMostTexts))
-	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to")
+	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to; never past an example")
+	examplesFile := flags.String("examples", "", "for grant: a file of examples the mandate carries, a YAML or JSON list")
+	setFile := flags.String("f", "", "for examples: a file of examples to set on the mandate, a YAML or JSON list; [] removes them")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpOr(err, command, flags, out)
@@ -1402,11 +1426,12 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"facts-schema", []string{"action define"}}, {"facts-schema-file", []string{"action define"}}, {"check-url", []string{"action define"}}, {"fact-keys", []string{"action define"}},
 		{"fact-pairs", []string{"action define"}}, {"facts-valid-for", []string{"action define"}}, {"check-within", []string{"action define"}}, {"with-signatures", []string{"export"}},
 		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
-		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}},
+		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}}, {"case", []string{"proposals"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
-		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
+		{"since", []string{"try"}}, {"until", []string{"try"}}, {"every-attempt", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
 		{"json", []string{"actions", "explain", "tenant create", "agent create", "agent token", "sign-in-link", "try"}},
 		{"key-field", []string{"action define"}}, {"per-key", []string{"action define"}}, {"at-most", []string{"grant", "try"}},
+		{"examples", []string{"grant"}}, {"f", []string{"examples"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
 			return fmt.Errorf("%s: -%s is for %s", command, only.flag, listed(only.commands))
@@ -1417,6 +1442,18 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	atMost, err := parseAtMost(atMostTexts)
 	if err != nil {
 		return fmt.Errorf("%s: -at-most: %w", command, err)
+	}
+	// So is a file of examples that does not read.
+	var examples []mandates.Example
+	switch {
+	case given["examples"]:
+		if examples, err = setup.ReadExamples(*examplesFile); err != nil {
+			return fmt.Errorf("%s: -examples: %w", command, err)
+		}
+	case given["f"]:
+		if examples, err = setup.ReadExamples(*setFile); err != nil {
+			return fmt.Errorf("%s: -f: %w", command, err)
+		}
 	}
 
 	pool, err := openApp(ctx, cfg)
@@ -1733,6 +1770,15 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 				fmt.Fprintf(out, "note: %s\n", note)
 			}
 		}
+		// Made stricter, it is defined all the same, and says which
+		// mandates now carry an example that no longer holds.
+		notHoldingNow, err := kernel.ExamplesNoLongerHolding(scoped, defined.Key)
+		if err != nil {
+			fmt.Fprintf(out, "note: defined; the examples over it could not be judged now: %v\n", err)
+		}
+		for _, note := range notHoldingNow {
+			fmt.Fprintf(out, "note: %s\n", oneLine(note))
+		}
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
 				defined.ConnectorAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
@@ -1843,6 +1889,22 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			input.AgentId = &id
 		}
+		input.Examples = examples
+		if len(examples) > 0 {
+			// The grant's own refusals first, then the examples, each on a
+			// line of its own: one that does not hold refuses the grant,
+			// whatever -anyway says.
+			if err := kernel.Mandates.Validate(scoped, input); err != nil {
+				return err
+			}
+			results, err := kernel.CheckExamples(scoped, draftOf(input), examples)
+			if err != nil {
+				return err
+			}
+			if notHolding(out, results) {
+				return errors.New("grant: nothing was granted. Change the condition or the example: -anyway does not grant past an example")
+			}
+		}
 		m, notes, err := kernel.GrantChecked(scoped, input, *anyway)
 		if err != nil {
 			return err
@@ -1850,6 +1912,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		// Just granted: it has allowed nothing yet, in the month or in any
 		// of its windows.
 		printMandate(out, m, 0, make([]int64, len(m.AtMost)))
+		judged, err := kernel.JudgeExamples(scoped, []mandates.Mandate{m})
+		if err != nil {
+			fmt.Fprintf(out, "note: granted; its examples could not be judged again now: %v\n", err)
+		}
+		printExampleMarks(out, judged[m.Id])
 		for _, note := range notes {
 			fmt.Fprintf(out, "note: %s\n", note)
 		}
@@ -1868,7 +1935,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			draft.AgentId = &id
 		}
-		var window pgmandate.TryWindow
+		window := pgmandate.TryWindow{EveryAttempt: *everyAttempt}
 		if window.Since, err = parseWhen(*sinceText, "-since"); err != nil {
 			return err
 		}
@@ -1882,7 +1949,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if *jsonOut {
 			return printJson(out, tryJson(result, *limit))
 		}
-		printTry(out, result, *limit)
+		printTry(out, result, *limit, *everyAttempt)
 	case "revoke":
 		id, err := uuid.Parse(*mandateId)
 		if err != nil {
@@ -1909,11 +1976,49 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		judged, err := kernel.JudgeExamples(scoped, list)
+		if err != nil {
+			return err
+		}
 		for _, m := range list {
 			printMandate(out, m, spent[m.Id], within[m.Id])
+			printExampleMarks(out, judged[m.Id])
+		}
+	case "examples":
+		id, err := uuid.Parse(*mandateId)
+		if err != nil {
+			return errors.New("examples: -mandate must be a mandate id")
+		}
+		m, err := kernel.Mandates.Get(scoped, id)
+		if err != nil {
+			return err
+		}
+		if !given["f"] {
+			judged, err := kernel.JudgeExamples(scoped, []mandates.Mandate{m})
+			if err != nil {
+				return err
+			}
+			return printExamples(out, m, judged[m.Id])
+		}
+		if *as == "" {
+			return errors.New("examples -f needs -as, the email of an owner: an owner sets a mandate's examples")
+		}
+		// Judged first, to say each that does not hold on a line of its
+		// own; the set judges them again with the actions locked.
+		draft := mandates.Draft{AgentId: m.AgentId, Actions: m.Actions, MaxRisk: m.MaxRisk, BudgetCount: m.BudgetCount, Condition: m.Condition, AtMost: m.AtMost}
+		if results, err := kernel.CheckExamples(scoped, draft, examples); err == nil && notHolding(out, results) {
+			return errors.New("examples: they were not set. Change the example, or grant a mandate with another condition")
+		}
+		m, results, err := kernel.SetMandateExamples(scoped, id, examples)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "mandate %s carries %s; it stays in force, and its budget and \"at most\" keep counting\n", m.Id, plural(int64(len(m.Examples)), "1 example", fmt.Sprintf("%d examples", len(m.Examples))))
+		for _, r := range results {
+			fmt.Fprintf(out, "  %s  %s\n", map[bool]string{true: "holds", false: "not judged"}[r.Judged], oneLine(r.String()))
 		}
 	case "proposals":
-		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions})
+		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions, CaseRef: *caseRef})
 		if err != nil {
 			return err
 		}
@@ -1960,6 +2065,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			if d, ok := delivered[p.Id]; ok {
 				printDelivery(out, d)
 			}
+		}
+		if slices.ContainsFunc(list, func(p proposals.Proposal) bool { return p.Status == proposals.StatusWouldAllow }) {
+			fmt.Fprintln(out, wouldAllowNote)
 		}
 	case "approve", "reject", "dismiss", "verdict":
 		id, err := uuid.Parse(*proposalId)
@@ -2204,7 +2312,7 @@ func parseWhen(text, flag string) (*time.Time, error) {
 	return &at, nil
 }
 
-func printTry(out io.Writer, r proposals.TryResult, limit int) {
+func printTry(out io.Writer, r proposals.TryResult, limit int, everyAttempt bool) {
 	fmt.Fprintf(out, "%d %s judged: %d allowed, %d left to a person\n", r.Judged, plural(r.Judged, "proposal", "proposals"), r.Allowed, r.Left)
 	if r.Left > 0 {
 		fmt.Fprintf(out, "  left: %s\n", reasonCounts(r.LeftByReason))
@@ -2227,9 +2335,74 @@ func printTry(out io.Writer, r proposals.TryResult, limit int) {
 	fmt.Fprintln(out)
 	printTried(out, r.Passed, limit)
 	fmt.Fprintf(out, "proposals the agent should have made: %d (records of no action a person rejected naming an action this covers)\n", r.Missed)
+	printTryTerms(out, r)
+	printTryNoActions(out, r)
+	printTryAttempts(out, r)
 	printTryFacts(out, r)
 	printTryWindows(out, r)
+	printTryBasis(out, everyAttempt)
 }
+
+// printTryTerms counts the comparisons that stood in the way of the
+// proposals left with condition_not_met (docs/design-try-second-round.md,
+// 3), when any was.
+func printTryTerms(out io.Writer, r proposals.TryResult) {
+	if len(r.Terms) == 0 && r.ConditionWhole == 0 {
+		return
+	}
+	fmt.Fprintf(out, "in the way of the condition (%d left for condition_not_met): failed, alone enough to loosen, could not compare, a person approved\n",
+		r.LeftByReason[mandates.SkipConditionUnmet])
+	for _, t := range r.Terms {
+		fmt.Fprintf(out, "  %s: %d failed, %d alone, %d unknown, %d approved\n", t.Text, t.Failed, t.Alone, t.Unknown, t.Approved)
+	}
+	if r.ConditionWhole > 0 {
+		fmt.Fprintf(out, "  the condition as a whole: %d, where no single comparison could be named\n", r.ConditionWhole)
+	}
+}
+
+// printTryNoActions says how many records of no action the try's part of
+// the record holds (docs/design-try-second-round.md, 4).
+func printTryNoActions(out io.Writer, r proposals.TryResult) {
+	n := r.NoActions
+	if n.Records == 0 {
+		return
+	}
+	fmt.Fprintf(out, "records of no action: %d, of which %d considered an action this covers: a person agreed with %d and rejected %d. No mandate allows what was never proposed\n",
+		n.Records, n.Considered, n.Agreed, n.Rejected)
+}
+
+// printTryAttempts says what the try set aside as earlier attempts at a
+// case (docs/design-try-second-round.md, 2).
+func printTryAttempts(out io.Writer, r proposals.TryResult) {
+	if r.EarlierAttempts > 0 {
+		fmt.Fprintf(out, "earlier attempts set aside: %d, of which a person rejected or edited %d. The agent tried those cases again later in the window; -every-attempt judges them.\n"+
+			"  What was carried out of them, by a person or a mandate, still counts under an action's cap per key, since it happened\n",
+			r.EarlierAttempts, r.EarlierObjected)
+	}
+	if r.EarlierMissed > 0 {
+		fmt.Fprintf(out, "records of no action set aside by a later attempt, which a person rejected naming an action this covers: %d. -every-attempt counts them as proposals the agent should have made\n",
+			r.EarlierMissed)
+	}
+}
+
+// printTryBasis says what every try's figures rest on, as the web app says
+// under every result: which attempts at a case were judged among it.
+func printTryBasis(out io.Writer, everyAttempt bool) {
+	fmt.Fprintln(out, "what these figures rest on: each proposal is judged as if this mandate had been granted when it was made, and been the only one,")
+	fmt.Fprintln(out, "  with the actions as they are now. A condition reads the payload as the agent wrote it, so they rest on the agent's claims,")
+	fmt.Fprintln(out, "  except that a claim paired with a fact is judged against the facts checked for the proposal. Dry runs count against the budget")
+	fmt.Fprintln(out, "  as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.")
+	if everyAttempt {
+		fmt.Fprintln(out, "  Every attempt at a case is judged.")
+	} else {
+		fmt.Fprintln(out, "  Where the agent named the case it answered, only its latest attempt at each case in this time is judged.")
+	}
+}
+
+// wouldAllowNote says what a dry run's would_allow rests on
+// (docs/design-try-second-round.md, 5), as the inbox does on each.
+const wouldAllowNote = "note: a dry run spends nothing, so each would_allow was judged against what live executions had spent: several dry runs can each\n" +
+	"  be allowed the same last place in a budget, an \"at most\" or a cap. pgmandate try counts them in turn."
 
 // printTryWindows says how a try's counts within rolling windows differ
 // from an execution's (docs/design-limits-per-key.md, section 8), when any
@@ -2304,6 +2477,9 @@ func printTried(out io.Writer, list proposals.TryList, limit int) {
 		if p.DryRun {
 			line += ", dry run"
 		}
+		if p.CaseRef != "" {
+			line += ", case " + p.CaseRef
+		}
 		fmt.Fprintln(out, line)
 	}
 	if shown := min(len(list.Proposals), limit); int64(shown) < list.Total {
@@ -2334,6 +2510,84 @@ func printMandate(out io.Writer, m mandates.Mandate, spent int64, within []int64
 		}
 		fmt.Fprintf(out, "  at most %d within %s, %d now\n", a.Count, mandates.FormatWindow(a.Window()), now)
 	}
+}
+
+// draftOf is a grant's terms as a draft its examples are judged under.
+func draftOf(input mandates.Input) mandates.Draft {
+	return mandates.Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition, AtMost: input.AtMost}
+}
+
+// notHolding prints the examples that do not hold, each on a line of its
+// own, and says whether there were any.
+func notHolding(out io.Writer, results []pgmandate.ExampleResult) bool {
+	var lines []string
+	for _, r := range results {
+		if !r.Holds() {
+			lines = append(lines, oneLine(r.String()))
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	fmt.Fprintf(out, "%s:\n", plural(int64(len(lines)), "An example does not hold", fmt.Sprintf("%d examples do not hold", len(lines))))
+	for _, line := range lines {
+		fmt.Fprintf(out, "  %s\n", line)
+	}
+	return true
+}
+
+// printExampleMarks says, under a mandate, how many examples it carries,
+// and marks each that no longer holds against the actions as they are now.
+// A mandate not in force has none judged, and says nothing of them.
+func printExampleMarks(out io.Writer, results []pgmandate.ExampleResult) {
+	if len(results) == 0 {
+		return
+	}
+	failing := 0
+	for _, r := range results {
+		if !r.Holds() {
+			failing++
+			fmt.Fprintf(out, "  ! an example no longer holds: %s\n", oneLine(r.String()))
+		}
+	}
+	if failing == 0 {
+		fmt.Fprintf(out, "  %s, each holds\n", plural(int64(len(results)), "1 example", fmt.Sprintf("%d examples", len(results))))
+	}
+}
+
+// printExamples prints a mandate's examples as a file examples -f takes,
+// each under a comment that says whether it holds.
+func printExamples(out io.Writer, m mandates.Mandate, results []pgmandate.ExampleResult) error {
+	fmt.Fprintf(out, "# The examples of mandate %s (%s); pgmandate examples -f sets them.\n", m.Id, oneLine(m.PolicyRef))
+	if len(m.Examples) == 0 {
+		fmt.Fprintln(out, "# It carries none.\n[]")
+		return nil
+	}
+	if len(results) != len(m.Examples) {
+		fmt.Fprintln(out, "# Not judged: the mandate is no longer in force.")
+	}
+	for i, e := range m.Examples {
+		if i < len(results) {
+			state := "holds"
+			if !results[i].Holds() {
+				state = "does not hold"
+			}
+			fmt.Fprintf(out, "# %s: %s\n", state, oneLine(results[i].String()))
+		}
+		written, err := setup.MarshalExample(e, m.Actions)
+		if err != nil {
+			return err
+		}
+		if _, err := out.Write(written); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oneLine is a text on one line, for a line of the output or a comment.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func printAction(out io.Writer, e actions.Action) {
@@ -2505,6 +2759,9 @@ func printProposal(out io.Writer, p proposals.Proposal) {
 		extra += " (considered " + p.Action + ", " + p.NoActionReason + ")"
 	case p.DryRun:
 		extra += " (dry run: never carried out)"
+	}
+	if p.CaseRef != "" {
+		extra += " case " + p.CaseRef
 	}
 	risk := p.ShownRisk()
 	if risk == "" {

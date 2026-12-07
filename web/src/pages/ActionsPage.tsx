@@ -742,8 +742,17 @@ function ActionRow({
           {savedNotes.map((note) => (
             <p key={note} className="flex items-start gap-1.5">
               <Info className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
-              <span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
                 <span className="font-medium">Saved.</span> {note}
+                {/* A stricter action leaves a mandate's example that must be allowed waiting: the mandate is where it is changed. */}
+                {/ has an example that no longer holds: /.test(note) ? (
+                  <>
+                    {" "}
+                    <Link to="/mandates" className="underline underline-offset-2">
+                      See the mandates
+                    </Link>
+                  </>
+                ) : null}
               </span>
             </p>
           ))}
@@ -805,6 +814,9 @@ function TenantActionsPage() {
     setSaved(defined && notes?.length ? { key: defined.key, notes } : null);
     queryClient.invalidateQueries({ queryKey: ["actions"] });
     queryClient.invalidateQueries({ queryKey: ["agents", "explain"] });
+    // A mandate's examples are judged against the actions as they are now.
+    queryClient.invalidateQueries({ queryKey: ["mandates"] });
+    queryClient.invalidateQueries({ queryKey: ["overview"] });
     // A new audience, for the receiver or the checker, is shown at once: it
     // is what they are configured with.
     if ((defined?.audience && defined.audience !== before?.audience) || (defined?.checkAudience && defined.checkAudience !== before?.checkAudience)) {

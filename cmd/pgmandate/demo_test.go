@@ -29,6 +29,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/examples/webhook"
 	"github.com/andreas-lindfalk/pgmandate/internal/testfix"
 	"github.com/andreas-lindfalk/pgmandate/modules/auth"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
 	"github.com/andreas-lindfalk/pgmandate/pkg/events"
@@ -210,6 +211,17 @@ func TestDemoAndCommandLine(t *testing.T) {
 	// The command line works against the same database.
 	t.Setenv("MANDATE_DATABASE_URL", pg.OwnerUrl)
 	t.Setenv("MANDATE_APP_PASSWORD", "app")
+	// Listed, a dry run a mandate would allow says what that rests on
+	// (docs/design-try-second-round.md, 5); nothing else does.
+	var wouldAllowTenant string
+	require.NoError(t, pg.Owner.QueryRow(ctx, `SELECT tenant_id::text FROM mandate.proposals WHERE status = 'would_allow' LIMIT 1`).Scan(&wouldAllowTenant))
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", wouldAllowTenant, "-status", "would_allow"}, &out))
+	require.Contains(t, out.String(), "would_allow")
+	require.True(t, strings.HasSuffix(out.String(), wouldAllowNote+"\n"), out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", wouldAllowTenant, "-status", "executed"}, &out))
+	require.NotContains(t, out.String(), "a dry run spends nothing")
 	out.Reset()
 	require.NoError(t, run(ctx, "tenant", []string{"create", "-name", "Cli Co", "-owner", "cli@test.example", "-owner-name", "Cli"}, &out))
 	tenantId := submatch(t, `tenant ([0-9a-f-]{36})`, out.String())
@@ -536,6 +548,65 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-limit", "-1"), &out), "0 or more")
 	require.ErrorContains(t, run(ctx, "try", append(slices.Clone(tryArgs), "-days", "30"), &out), "no -days or -department")
 	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-since", "2026-01-01"}, &out), "-since is for try")
+	// A dry run that names its case, and the list of one case.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Stapler", "-rationale", "Tried.",
+		"-payload", `{"subject":"Stapler"}`, "-run", "dry-5", "-case", "ticket:9"}, &out))
+	require.Contains(t, out.String(), `"caseRef": "ticket:9"`)
+	casedId := submatch(t, `"proposalId": "([0-9a-f-]{36})"`, out.String())
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket:9"}, &out))
+	require.Regexp(t, `(?m)^`+casedId+` pending .*"Stapler" \(dry run: never carried out\) case ticket:9$`, out.String())
+	require.Equal(t, 1, strings.Count(out.String(), "\n"), "only the case's")
+	out.Reset()
+	require.NoError(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket:10"}, &out))
+	require.Empty(t, out.String())
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-case", "ticket 9"}, &out), "a case filter is")
+	require.ErrorContains(t, run(ctx, "export", []string{"-tenant", tenantId, "-case", "ticket:9"}, &out), "-case is for proposals")
+	require.ErrorContains(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Stapler", "-rationale", "Tried.",
+		"-payload", `{"subject":"Stapler"}`, "-run", "dry-6", "-case", "ticket 9"}, &out), "refused")
+	require.Contains(t, out.String(), "case_ref")
+	// A second attempt at the case: a try judges the latest, and counts the
+	// first apart, unless every attempt is asked for.
+	out.Reset()
+	require.NoError(t, run(ctx, "propose", []string{"-token", agentToken, "-url", mcpServer.URL + "/mcp", "-action", "tickets.create", "-title", "Stapler", "-rationale", "Tried again.",
+		"-payload", `{"subject":"Stapler"}`, "-run", "dry-7", "-case", "ticket:9"}, &out))
+	out.Reset()
+	require.NoError(t, run(ctx, "try", tryArgs, &out))
+	tried = out.String()
+	require.Contains(t, tried, "4 proposals judged:", tried)
+	require.Contains(t, tried, "earlier attempts set aside: 1, of which a person rejected or edited 0. ")
+	require.Contains(t, tried, "in the way of the condition (1 left for condition_not_met): failed, alone enough to loosen, could not compare, a person approved\n"+
+		"  payload.subject != \"Toner\": 1 failed, 1 alone, 0 unknown, 0 approved\n")
+	require.Contains(t, tried, "records of no action: 2, of which 1 considered an action this covers: a person agreed with 0 and rejected 1. ")
+	require.Regexp(t, `(?m)^  \d{4}-\d\d-\d\d `+editedId+` tickets\.create "Paper": edit \(wrong_facts\), the payload approved would be allowed too, dry run$`, tried)
+	require.Contains(t, tried, "what these figures rest on: each proposal is judged as if this mandate had been granted when it was made")
+	require.Contains(t, tried, "\n  Where the agent named the case it answered, only its latest attempt at each case in this time is judged.\n")
+	out.Reset()
+	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-every-attempt"), &out))
+	require.Contains(t, out.String(), "5 proposals judged:")
+	require.NotContains(t, out.String(), "earlier attempts set aside")
+	require.Contains(t, out.String(), "\n  Every attempt at a case is judged.\n")
+	require.NotContains(t, out.String(), "only its latest attempt")
+	out.Reset()
+	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-every-attempt", "-json"), &out))
+	var triedOut struct {
+		Judged          int64 `json:"judged"`
+		EarlierAttempts int64 `json:"earlierAttempts"`
+		Terms           []struct {
+			Text   string `json:"text"`
+			Failed int64  `json:"failed"`
+		} `json:"terms"`
+		NoActions struct {
+			Records int64 `json:"records"`
+		} `json:"noActions"`
+	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &triedOut))
+	require.EqualValues(t, 5, triedOut.Judged)
+	require.Zero(t, triedOut.EarlierAttempts)
+	require.Equal(t, `payload.subject != "Toner"`, triedOut.Terms[0].Text)
+	require.EqualValues(t, 2, triedOut.NoActions.Records)
+	require.ErrorContains(t, run(ctx, "proposals", []string{"-tenant", tenantId, "-every-attempt"}, &out), "-every-attempt is for try")
 	// An agent set to only propose, and an action not connected yet.
 	out.Reset()
 	require.NoError(t, run(ctx, "agent", []string{"create", "-tenant", tenantId, "-as", "cli@test.example", "-name", "evaluator", "-only-proposes"}, &out))
@@ -1095,11 +1166,42 @@ func TestTheTrySaysWhatRestsOnFacts(t *testing.T) {
 		"dry runs judged on a replica's facts where the system of record is required: 5, of which 1 allowed; live, they would have waited\n", out.String())
 }
 
+// The try's printout counts the comparisons in the way, the records of no
+// action and the earlier attempts, and only when there is something to say.
+func TestTheTryCountsWhatItSetsAside(t *testing.T) {
+	var out bytes.Buffer
+	printTryTerms(&out, proposals.TryResult{})
+	printTryNoActions(&out, proposals.TryResult{})
+	printTryAttempts(&out, proposals.TryResult{})
+	require.Empty(t, out.String())
+	r := proposals.TryResult{
+		LeftByReason: map[string]int64{mandates.SkipConditionUnmet: 5},
+		Terms: []proposals.TryTerm{
+			{Text: "payload.amount <= 200", Failed: 4, Alone: 3, Unknown: 1, Approved: 2},
+			{Text: `payload.reason == "damaged"`, Failed: 1},
+		},
+		ConditionWhole:  1,
+		NoActions:       proposals.TryNoActions{Records: 6, Considered: 4, Agreed: 2, Rejected: 1},
+		EarlierAttempts: 3, EarlierObjected: 1, EarlierMissed: 2,
+	}
+	printTryTerms(&out, r)
+	printTryNoActions(&out, r)
+	printTryAttempts(&out, r)
+	require.Equal(t, "in the way of the condition (5 left for condition_not_met): failed, alone enough to loosen, could not compare, a person approved\n"+
+		"  payload.amount <= 200: 4 failed, 3 alone, 1 unknown, 2 approved\n"+
+		"  payload.reason == \"damaged\": 1 failed, 0 alone, 0 unknown, 0 approved\n"+
+		"  the condition as a whole: 1, where no single comparison could be named\n"+
+		"records of no action: 6, of which 4 considered an action this covers: a person agreed with 2 and rejected 1. No mandate allows what was never proposed\n"+
+		"earlier attempts set aside: 3, of which a person rejected or edited 1. The agent tried those cases again later in the window; -every-attempt judges them.\n"+
+		"  What was carried out of them, by a person or a mandate, still counts under an action's cap per key, since it happened\n"+
+		"records of no action set aside by a later attempt, which a person rejected naming an action this covers: 2. -every-attempt counts them as proposals the agent should have made\n", out.String())
+}
+
 // Every command answers -h with its part of the usage and its flags, not
 // with an error.
 func TestEveryCommandAnswersHelp(t *testing.T) {
 	ctx := context.Background()
-	for _, command := range [][]string{{"receiver"}, {"checker"}, {"checker", "key"}, {"plan"}, {"apply"}, {"setup"}, {"agent", "token"}, {"propose"}, {"grant"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
+	for _, command := range [][]string{{"receiver"}, {"checker"}, {"checker", "key"}, {"plan"}, {"apply"}, {"setup"}, {"agent", "token"}, {"propose"}, {"grant"}, {"examples"}, {"action", "define"}, {"explain"}, {"verify-export"}} {
 		var out bytes.Buffer
 		require.NoError(t, run(ctx, command[0], append(command[1:], "-h"), &out), command)
 		require.Contains(t, out.String(), "pgmandate "+strings.Join(command, " "), command)

@@ -14,7 +14,232 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/mandates.proto.
  */
 export const file_mandate_v1_mandates: GenFile = /*@__PURE__*/
-  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxIqQDCgdNYW5kYXRlEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2FjdGlvbnMYAyADKAkSEAoIbWF4X3Jpc2sYBCABKAkSFAoMYnVkZ2V0X2NvdW50GAUgASgDEhMKC3NwZW50X2NvdW50GAYgASgDEhIKCnBvbGljeV9yZWYYByABKAkSEgoKZGVwYXJ0bWVudBgIIAEoCRISCgpncmFudGVkX2J5GAkgASgJEi4KCnZhbGlkX2Zyb20YCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3ZhbGlkX3VudGlsGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXZva2VkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZXZva2VkX2J5GA0gASgJEhEKCWNvbmRpdGlvbhgOIAEoCRIjCgdhdF9tb3N0GA8gAygLMhIubWFuZGF0ZS52MS5BdE1vc3QSFAoMc3BlbnRfd2l0aGluGBAgAygDIiwKE0xpc3RNYW5kYXRlc1JlcXVlc3QSFQoNaW5jbHVkZV9lbmRlZBgBIAEoCCI9ChRMaXN0TWFuZGF0ZXNSZXNwb25zZRIlCghtYW5kYXRlcxgBIAMoCzITLm1hbmRhdGUudjEuTWFuZGF0ZSLwAQoTR3JhbnRNYW5kYXRlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdhY3Rpb25zGAIgAygJEhAKCG1heF9yaXNrGAMgASgJEhQKDGJ1ZGdldF9jb3VudBgEIAEoAxISCgpwb2xpY3lfcmVmGAUgASgJEgwKBGRheXMYBiABKAUSEgoKZGVwYXJ0bWVudBgHIAEoCRIRCgljb25kaXRpb24YCCABKAkSDgoGYW55d2F5GAkgASgIEhAKCHJlcGxhY2VzGAogASgJEiMKB2F0X21vc3QYCyADKAsyEi5tYW5kYXRlLnYxLkF0TW9zdCJLChRHcmFudE1hbmRhdGVSZXNwb25zZRIkCgdtYW5kYXRlGAEgASgLMhMubWFuZGF0ZS52MS5NYW5kYXRlEg0KBW5vdGVzGAIgAygJIiIKFFJldm9rZU1hbmRhdGVSZXF1ZXN0EgoKAmlkGAEgASgJIhcKFVJldm9rZU1hbmRhdGVSZXNwb25zZSLsAQoRVHJ5TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEQoJY29uZGl0aW9uGAUgASgJEikKBXNpbmNlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASIwoHYXRfbW9zdBgIIAMoCzISLm1hbmRhdGUudjEuQXRNb3N0IjsKFUNoZWNrQ29uZGl0aW9uUmVxdWVzdBIPCgdhY3Rpb25zGAEgAygJEhEKCWNvbmRpdGlvbhgCIAEoCSIpChZDaGVja0NvbmRpdGlvblJlc3BvbnNlEg8KB3Byb2JsZW0YASABKAkiSAoJVHJ5Q291bnRzEg8KB2FwcHJvdmUYASABKAMSDAoEZWRpdBgCIAEoAxIOCgZyZWplY3QYAyABKAMSDAoEbm9uZRgEIAEoAyI4CglUcnlSZWFzb24SDgoGcmVhc29uGAEgASgJEg0KBWNvdW50GAIgASgDEgwKBHRleHQYAyABKAkitwIKDVRyaWVkUHJvcG9zYWwSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDgoGYWN0aW9uGAMgASgJEg0KBXRpdGxlGAQgASgJEgwKBHJpc2sYBSABKAkSDgoGc3RhdHVzGAYgASgJEg8KB2RyeV9ydW4YByABKAgSLwoLcHJvcG9zZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB2FsbG93ZWQYCSABKAgSDgoGcmVhc29uGAogASgJEg8KB3ZlcmRpY3QYCyABKAkSFgoOdmVyZGljdF9yZWFzb24YDCABKAkSGQoMZWRpdF9hbGxvd2VkGA0gASgISACIAQESEwoLcmVhc29uX3RleHQYDiABKAlCDwoNX2VkaXRfYWxsb3dlZCK+BAoSVHJ5TWFuZGF0ZVJlc3BvbnNlEg4KBmp1ZGdlZBgBIAEoAxIPCgdhbGxvd2VkGAIgASgDEgwKBGxlZnQYAyABKAMSLQoObGVmdF9ieV9yZWFzb24YBCADKAsyFS5tYW5kYXRlLnYxLlRyeVJlYXNvbhIxChJhbGxvd2VkX2J5X3ZlcmRpY3QYBSABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIuCg9sZWZ0X2J5X3ZlcmRpY3QYBiABKAsyFS5tYW5kYXRlLnYxLlRyeUNvdW50cxIWCg5vYmplY3RlZF9jb3VudBgHIAEoAxIrCghvYmplY3RlZBgIIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIUCgxwYXNzZWRfY291bnQYCSABKAMSLwoQcGFzc2VkX2J5X3JlYXNvbhgKIAMoCzIVLm1hbmRhdGUudjEuVHJ5UmVhc29uEikKBnBhc3NlZBgLIAMoCzIZLm1hbmRhdGUudjEuVHJpZWRQcm9wb3NhbBIOCgZtaXNzZWQYDCABKAMSFQoNd2l0aG91dF9mYWN0cxgNIAEoAxIZChFmYWN0c19rZXlfcmVtb3ZlZBgOIAEoAxIUCgxhc19vZl9qdWRnZWQYDyABKAMSFQoNYXNfb2ZfYWxsb3dlZBgQIAEoAxIWCg5yZXBsaWNhX2p1ZGdlZBgRIAEoAxIXCg9yZXBsaWNhX2FsbG93ZWQYEiABKAMSEAoId2luZG93ZWQYEyABKAMysgMKDk1hbmRhdGVTZXJ2aWNlElEKDExpc3RNYW5kYXRlcxIfLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVxdWVzdBogLm1hbmRhdGUudjEuTGlzdE1hbmRhdGVzUmVzcG9uc2USUQoMR3JhbnRNYW5kYXRlEh8ubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXF1ZXN0GiAubWFuZGF0ZS52MS5HcmFudE1hbmRhdGVSZXNwb25zZRJUCg1SZXZva2VNYW5kYXRlEiAubWFuZGF0ZS52MS5SZXZva2VNYW5kYXRlUmVxdWVzdBohLm1hbmRhdGUudjEuUmV2b2tlTWFuZGF0ZVJlc3BvbnNlEksKClRyeU1hbmRhdGUSHS5tYW5kYXRlLnYxLlRyeU1hbmRhdGVSZXF1ZXN0Gh4ubWFuZGF0ZS52MS5UcnlNYW5kYXRlUmVzcG9uc2USVwoOQ2hlY2tDb25kaXRpb24SIS5tYW5kYXRlLnYxLkNoZWNrQ29uZGl0aW9uUmVxdWVzdBoiLm1hbmRhdGUudjEuQ2hlY2tDb25kaXRpb25SZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_mandate_v1_actions]);
+  fileDesc("ChltYW5kYXRlL3YxL21hbmRhdGVzLnByb3RvEgptYW5kYXRlLnYxInkKDk1hbmRhdGVFeGFtcGxlEgwKBG5hbWUYASABKAkSDgoGYWN0aW9uGAIgASgJEhQKDHBheWxvYWRfanNvbhgDIAEoCRISCgpmYWN0c19qc29uGAQgASgJEg4KBmV4cGVjdBgFIAEoCRIPCgdiZWNhdXNlGAYgASgJIo4BCg1FeGFtcGxlUmVzdWx0EgwKBG5hbWUYASABKAkSDgoGYWN0aW9uGAIgASgJEg0KBWhvbGRzGAMgASgIEg4KBmp1ZGdlZBgEIAEoCBIOCgZyZWFzb24YBSABKAkSEwoLcmVhc29uX3RleHQYBiABKAkSDQoFdW5tZXQYByADKAkSDAoEdGV4dBgIIAEoCSKMAQoUQ2hlY2tFeGFtcGxlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIRCgljb25kaXRpb24YBCABKAkSLAoIZXhhbXBsZXMYBSADKAsyGi5tYW5kYXRlLnYxLk1hbmRhdGVFeGFtcGxlIkMKFUNoZWNrRXhhbXBsZXNSZXNwb25zZRIqCgdyZXN1bHRzGAEgAygLMhkubWFuZGF0ZS52MS5FeGFtcGxlUmVzdWx0IlUKGVNldE1hbmRhdGVFeGFtcGxlc1JlcXVlc3QSCgoCaWQYASABKAkSLAoIZXhhbXBsZXMYAiADKAsyGi5tYW5kYXRlLnYxLk1hbmRhdGVFeGFtcGxlIkIKGlNldE1hbmRhdGVFeGFtcGxlc1Jlc3BvbnNlEiQKB21hbmRhdGUYASABKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUihgQKB01hbmRhdGUSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHYWN0aW9ucxgDIAMoCRIQCghtYXhfcmlzaxgEIAEoCRIUCgxidWRnZXRfY291bnQYBSABKAMSEwoLc3BlbnRfY291bnQYBiABKAMSEgoKcG9saWN5X3JlZhgHIAEoCRISCgpkZXBhcnRtZW50GAggASgJEhIKCmdyYW50ZWRfYnkYCSABKAkSLgoKdmFsaWRfZnJvbRgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLdmFsaWRfdW50aWwYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnJldm9rZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnJldm9rZWRfYnkYDSABKAkSEQoJY29uZGl0aW9uGA4gASgJEiMKB2F0X21vc3QYDyADKAsyEi5tYW5kYXRlLnYxLkF0TW9zdBIUCgxzcGVudF93aXRoaW4YECADKAMSLAoIZXhhbXBsZXMYESADKAsyGi5tYW5kYXRlLnYxLk1hbmRhdGVFeGFtcGxlEjIKD2V4YW1wbGVfcmVzdWx0cxgSIAMoCzIZLm1hbmRhdGUudjEuRXhhbXBsZVJlc3VsdCIsChNMaXN0TWFuZGF0ZXNSZXF1ZXN0EhUKDWluY2x1ZGVfZW5kZWQYASABKAgiPQoUTGlzdE1hbmRhdGVzUmVzcG9uc2USJQoIbWFuZGF0ZXMYASADKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUiHwoRR2V0TWFuZGF0ZVJlcXVlc3QSCgoCaWQYASABKAkiOgoSR2V0TWFuZGF0ZVJlc3BvbnNlEiQKB21hbmRhdGUYASABKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUingIKE0dyYW50TWFuZGF0ZVJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHYWN0aW9ucxgCIAMoCRIQCghtYXhfcmlzaxgDIAEoCRIUCgxidWRnZXRfY291bnQYBCABKAMSEgoKcG9saWN5X3JlZhgFIAEoCRIMCgRkYXlzGAYgASgFEhIKCmRlcGFydG1lbnQYByABKAkSEQoJY29uZGl0aW9uGAggASgJEg4KBmFueXdheRgJIAEoCBIQCghyZXBsYWNlcxgKIAEoCRIjCgdhdF9tb3N0GAsgAygLMhIubWFuZGF0ZS52MS5BdE1vc3QSLAoIZXhhbXBsZXMYDCADKAsyGi5tYW5kYXRlLnYxLk1hbmRhdGVFeGFtcGxlIksKFEdyYW50TWFuZGF0ZVJlc3BvbnNlEiQKB21hbmRhdGUYASABKAsyEy5tYW5kYXRlLnYxLk1hbmRhdGUSDQoFbm90ZXMYAiADKAkiIgoUUmV2b2tlTWFuZGF0ZVJlcXVlc3QSCgoCaWQYASABKAkiFwoVUmV2b2tlTWFuZGF0ZVJlc3BvbnNlIoMCChFUcnlNYW5kYXRlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdhY3Rpb25zGAIgAygJEhAKCG1heF9yaXNrGAMgASgJEhQKDGJ1ZGdldF9jb3VudBgEIAEoAxIRCgljb25kaXRpb24YBSABKAkSKQoFc2luY2UYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKBXVudGlsGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgdhdF9tb3N0GAggAygLMhIubWFuZGF0ZS52MS5BdE1vc3QSFQoNZXZlcnlfYXR0ZW1wdBgJIAEoCCI7ChVDaGVja0NvbmRpdGlvblJlcXVlc3QSDwoHYWN0aW9ucxgBIAMoCRIRCgljb25kaXRpb24YAiABKAkiKQoWQ2hlY2tDb25kaXRpb25SZXNwb25zZRIPCgdwcm9ibGVtGAEgASgJIkgKCVRyeUNvdW50cxIPCgdhcHByb3ZlGAEgASgDEgwKBGVkaXQYAiABKAMSDgoGcmVqZWN0GAMgASgDEgwKBG5vbmUYBCABKAMiOAoJVHJ5UmVhc29uEg4KBnJlYXNvbhgBIAEoCRINCgVjb3VudBgCIAEoAxIMCgR0ZXh0GAMgASgJIskCCg1UcmllZFByb3Bvc2FsEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg4KBmFjdGlvbhgDIAEoCRINCgV0aXRsZRgEIAEoCRIMCgRyaXNrGAUgASgJEg4KBnN0YXR1cxgGIAEoCRIPCgdkcnlfcnVuGAcgASgIEi8KC3Byb3Bvc2VkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdhbGxvd2VkGAkgASgIEg4KBnJlYXNvbhgKIAEoCRIPCgd2ZXJkaWN0GAsgASgJEhYKDnZlcmRpY3RfcmVhc29uGAwgASgJEhkKDGVkaXRfYWxsb3dlZBgNIAEoCEgAiAEBEhMKC3JlYXNvbl90ZXh0GA4gASgJEhAKCGNhc2VfcmVmGA8gASgJQg8KDV9lZGl0X2FsbG93ZWQi9QUKElRyeU1hbmRhdGVSZXNwb25zZRIOCgZqdWRnZWQYASABKAMSDwoHYWxsb3dlZBgCIAEoAxIMCgRsZWZ0GAMgASgDEi0KDmxlZnRfYnlfcmVhc29uGAQgAygLMhUubWFuZGF0ZS52MS5UcnlSZWFzb24SMQoSYWxsb3dlZF9ieV92ZXJkaWN0GAUgASgLMhUubWFuZGF0ZS52MS5UcnlDb3VudHMSLgoPbGVmdF9ieV92ZXJkaWN0GAYgASgLMhUubWFuZGF0ZS52MS5UcnlDb3VudHMSFgoOb2JqZWN0ZWRfY291bnQYByABKAMSKwoIb2JqZWN0ZWQYCCADKAsyGS5tYW5kYXRlLnYxLlRyaWVkUHJvcG9zYWwSFAoMcGFzc2VkX2NvdW50GAkgASgDEi8KEHBhc3NlZF9ieV9yZWFzb24YCiADKAsyFS5tYW5kYXRlLnYxLlRyeVJlYXNvbhIpCgZwYXNzZWQYCyADKAsyGS5tYW5kYXRlLnYxLlRyaWVkUHJvcG9zYWwSDgoGbWlzc2VkGAwgASgDEhUKDXdpdGhvdXRfZmFjdHMYDSABKAMSGQoRZmFjdHNfa2V5X3JlbW92ZWQYDiABKAMSFAoMYXNfb2ZfanVkZ2VkGA8gASgDEhUKDWFzX29mX2FsbG93ZWQYECABKAMSFgoOcmVwbGljYV9qdWRnZWQYESABKAMSFwoPcmVwbGljYV9hbGxvd2VkGBIgASgDEhAKCHdpbmRvd2VkGBMgASgDEhgKEGVhcmxpZXJfYXR0ZW1wdHMYFCABKAMSGAoQZWFybGllcl9vYmplY3RlZBgVIAEoAxIiCgV0ZXJtcxgWIAMoCzITLm1hbmRhdGUudjEuVHJ5VGVybRIXCg9jb25kaXRpb25fd2hvbGUYFyABKAMSLAoKbm9fYWN0aW9ucxgYIAEoCzIYLm1hbmRhdGUudjEuVHJ5Tm9BY3Rpb25zEhYKDmVhcmxpZXJfbWlzc2VkGBkgASgDIlkKB1RyeVRlcm0SDAoEdGV4dBgBIAEoCRIOCgZmYWlsZWQYAiABKAMSDQoFYWxvbmUYAyABKAMSDwoHdW5rbm93bhgEIAEoAxIQCghhcHByb3ZlZBgFIAEoAyJVCgxUcnlOb0FjdGlvbnMSDwoHcmVjb3JkcxgBIAEoAxISCgpjb25zaWRlcmVkGAIgASgDEg4KBmFncmVlZBgDIAEoAxIQCghyZWplY3RlZBgEIAEoAzK6BQoOTWFuZGF0ZVNlcnZpY2USUQoMTGlzdE1hbmRhdGVzEh8ubWFuZGF0ZS52MS5MaXN0TWFuZGF0ZXNSZXF1ZXN0GiAubWFuZGF0ZS52MS5MaXN0TWFuZGF0ZXNSZXNwb25zZRJLCgpHZXRNYW5kYXRlEh0ubWFuZGF0ZS52MS5HZXRNYW5kYXRlUmVxdWVzdBoeLm1hbmRhdGUudjEuR2V0TWFuZGF0ZVJlc3BvbnNlElEKDEdyYW50TWFuZGF0ZRIfLm1hbmRhdGUudjEuR3JhbnRNYW5kYXRlUmVxdWVzdBogLm1hbmRhdGUudjEuR3JhbnRNYW5kYXRlUmVzcG9uc2USVAoNUmV2b2tlTWFuZGF0ZRIgLm1hbmRhdGUudjEuUmV2b2tlTWFuZGF0ZVJlcXVlc3QaIS5tYW5kYXRlLnYxLlJldm9rZU1hbmRhdGVSZXNwb25zZRJLCgpUcnlNYW5kYXRlEh0ubWFuZGF0ZS52MS5UcnlNYW5kYXRlUmVxdWVzdBoeLm1hbmRhdGUudjEuVHJ5TWFuZGF0ZVJlc3BvbnNlElcKDkNoZWNrQ29uZGl0aW9uEiEubWFuZGF0ZS52MS5DaGVja0NvbmRpdGlvblJlcXVlc3QaIi5tYW5kYXRlLnYxLkNoZWNrQ29uZGl0aW9uUmVzcG9uc2USVAoNQ2hlY2tFeGFtcGxlcxIgLm1hbmRhdGUudjEuQ2hlY2tFeGFtcGxlc1JlcXVlc3QaIS5tYW5kYXRlLnYxLkNoZWNrRXhhbXBsZXNSZXNwb25zZRJjChJTZXRNYW5kYXRlRXhhbXBsZXMSJS5tYW5kYXRlLnYxLlNldE1hbmRhdGVFeGFtcGxlc1JlcXVlc3QaJi5tYW5kYXRlLnYxLlNldE1hbmRhdGVFeGFtcGxlc1Jlc3BvbnNlQkNaQWdpdGh1Yi5jb20vYW5kcmVhcy1saW5kZmFsay9wZ21hbmRhdGUvZ2VuL2dvL21hbmRhdGUvdjE7bWFuZGF0ZXYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_mandate_v1_actions]);
+
+/**
+ * An example a mandate carries: a payload it must allow, or one that must
+ * wait for a person.
+ *
+ * @generated from message mandate.v1.MandateExample
+ */
+export type MandateExample = Message<"mandate.v1.MandateExample"> & {
+  /**
+   * What it shows, such as "a cent over"; unique within the mandate.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The action it proposes; may be left out when the mandate covers one
+   * action by its key.
+   *
+   * @generated from field: string action = 2;
+   */
+  action: string;
+
+  /**
+   * The payload, a JSON object.
+   *
+   * @generated from field: string payload_json = 3;
+   */
+  payloadJson: string;
+
+  /**
+   * For an action that declares facts: the facts it is judged against,
+   * taken as attested now, a JSON object; empty for none.
+   *
+   * @generated from field: string facts_json = 4;
+   */
+  factsJson: string;
+
+  /**
+   * allow or wait.
+   *
+   * @generated from field: string expect = 5;
+   */
+  expect: string;
+
+  /**
+   * For a wait, optionally the reason it must wait for, a skip reason as
+   * an execution writes it, such as condition_not_met; empty for any.
+   *
+   * @generated from field: string because = 6;
+   */
+  because: string;
+};
+
+/**
+ * Describes the message mandate.v1.MandateExample.
+ * Use `create(MandateExampleSchema)` to create a new message.
+ */
+export const MandateExampleSchema: GenMessage<MandateExample> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 0);
+
+/**
+ * An example as judged against the actions.
+ *
+ * @generated from message mandate.v1.ExampleResult
+ */
+export type ExampleResult = Message<"mandate.v1.ExampleResult"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string action = 2;
+   */
+  action: string;
+
+  /**
+   * Whether it does what it expects.
+   *
+   * @generated from field: bool holds = 3;
+   */
+  holds: boolean;
+
+  /**
+   * False for an action that is builtin code the server does not have: it
+   * is not judged, and holds.
+   *
+   * @generated from field: bool judged = 4;
+   */
+  judged: boolean;
+
+  /**
+   * Why it would wait for a person; empty when it would be allowed.
+   *
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * reason as a sentence for the people who decide.
+   *
+   * @generated from field: string reason_text = 6;
+   */
+  reasonText: string;
+
+  /**
+   * For condition_not_met, the comparisons that stood in the way, each
+   * with the value it found.
+   *
+   * @generated from field: repeated string unmet = 7;
+   */
+  unmet: string[];
+
+  /**
+   * What it expects and what it would do, as a sentence.
+   *
+   * @generated from field: string text = 8;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message mandate.v1.ExampleResult.
+ * Use `create(ExampleResultSchema)` to create a new message.
+ */
+export const ExampleResultSchema: GenMessage<ExampleResult> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 1);
+
+/**
+ * @generated from message mandate.v1.CheckExamplesRequest
+ */
+export type CheckExamplesRequest = Message<"mandate.v1.CheckExamplesRequest"> & {
+  /**
+   * The draft's terms, as for a grant: empty agent_id is every agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: repeated string actions = 2;
+   */
+  actions: string[];
+
+  /**
+   * @generated from field: string max_risk = 3;
+   */
+  maxRisk: string;
+
+  /**
+   * @generated from field: string condition = 4;
+   */
+  condition: string;
+
+  /**
+   * @generated from field: repeated mandate.v1.MandateExample examples = 5;
+   */
+  examples: MandateExample[];
+};
+
+/**
+ * Describes the message mandate.v1.CheckExamplesRequest.
+ * Use `create(CheckExamplesRequestSchema)` to create a new message.
+ */
+export const CheckExamplesRequestSchema: GenMessage<CheckExamplesRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 2);
+
+/**
+ * @generated from message mandate.v1.CheckExamplesResponse
+ */
+export type CheckExamplesResponse = Message<"mandate.v1.CheckExamplesResponse"> & {
+  /**
+   * @generated from field: repeated mandate.v1.ExampleResult results = 1;
+   */
+  results: ExampleResult[];
+};
+
+/**
+ * Describes the message mandate.v1.CheckExamplesResponse.
+ * Use `create(CheckExamplesResponseSchema)` to create a new message.
+ */
+export const CheckExamplesResponseSchema: GenMessage<CheckExamplesResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 3);
+
+/**
+ * @generated from message mandate.v1.SetMandateExamplesRequest
+ */
+export type SetMandateExamplesRequest = Message<"mandate.v1.SetMandateExamplesRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The whole new set; none removes them all.
+   *
+   * @generated from field: repeated mandate.v1.MandateExample examples = 2;
+   */
+  examples: MandateExample[];
+};
+
+/**
+ * Describes the message mandate.v1.SetMandateExamplesRequest.
+ * Use `create(SetMandateExamplesRequestSchema)` to create a new message.
+ */
+export const SetMandateExamplesRequestSchema: GenMessage<SetMandateExamplesRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 4);
+
+/**
+ * @generated from message mandate.v1.SetMandateExamplesResponse
+ */
+export type SetMandateExamplesResponse = Message<"mandate.v1.SetMandateExamplesResponse"> & {
+  /**
+   * @generated from field: mandate.v1.Mandate mandate = 1;
+   */
+  mandate?: Mandate | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.SetMandateExamplesResponse.
+ * Use `create(SetMandateExamplesResponseSchema)` to create a new message.
+ */
+export const SetMandateExamplesResponseSchema: GenMessage<SetMandateExamplesResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 5);
 
 /**
  * @generated from message mandate.v1.Mandate
@@ -111,6 +336,20 @@ export type Mandate = Message<"mandate.v1.Mandate"> & {
    * @generated from field: repeated int64 spent_within = 16;
    */
   spentWithin: bigint[];
+
+  /**
+   * The examples it carries, and, while it is in force, each as judged
+   * against the actions now, in the same order: one that no longer holds
+   * was made so by an action defined since that became stricter.
+   *
+   * @generated from field: repeated mandate.v1.MandateExample examples = 17;
+   */
+  examples: MandateExample[];
+
+  /**
+   * @generated from field: repeated mandate.v1.ExampleResult example_results = 18;
+   */
+  exampleResults: ExampleResult[];
 };
 
 /**
@@ -118,7 +357,7 @@ export type Mandate = Message<"mandate.v1.Mandate"> & {
  * Use `create(MandateSchema)` to create a new message.
  */
 export const MandateSchema: GenMessage<Mandate> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 0);
+  messageDesc(file_mandate_v1_mandates, 6);
 
 /**
  * @generated from message mandate.v1.ListMandatesRequest
@@ -135,7 +374,7 @@ export type ListMandatesRequest = Message<"mandate.v1.ListMandatesRequest"> & {
  * Use `create(ListMandatesRequestSchema)` to create a new message.
  */
 export const ListMandatesRequestSchema: GenMessage<ListMandatesRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 1);
+  messageDesc(file_mandate_v1_mandates, 7);
 
 /**
  * @generated from message mandate.v1.ListMandatesResponse
@@ -152,7 +391,41 @@ export type ListMandatesResponse = Message<"mandate.v1.ListMandatesResponse"> & 
  * Use `create(ListMandatesResponseSchema)` to create a new message.
  */
 export const ListMandatesResponseSchema: GenMessage<ListMandatesResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 2);
+  messageDesc(file_mandate_v1_mandates, 8);
+
+/**
+ * @generated from message mandate.v1.GetMandateRequest
+ */
+export type GetMandateRequest = Message<"mandate.v1.GetMandateRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message mandate.v1.GetMandateRequest.
+ * Use `create(GetMandateRequestSchema)` to create a new message.
+ */
+export const GetMandateRequestSchema: GenMessage<GetMandateRequest> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 9);
+
+/**
+ * @generated from message mandate.v1.GetMandateResponse
+ */
+export type GetMandateResponse = Message<"mandate.v1.GetMandateResponse"> & {
+  /**
+   * @generated from field: mandate.v1.Mandate mandate = 1;
+   */
+  mandate?: Mandate | undefined;
+};
+
+/**
+ * Describes the message mandate.v1.GetMandateResponse.
+ * Use `create(GetMandateResponseSchema)` to create a new message.
+ */
+export const GetMandateResponseSchema: GenMessage<GetMandateResponse> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 10);
 
 /**
  * @generated from message mandate.v1.GrantMandateRequest
@@ -232,6 +505,15 @@ export type GrantMandateRequest = Message<"mandate.v1.GrantMandateRequest"> & {
    * @generated from field: repeated mandate.v1.AtMost at_most = 11;
    */
   atMost: AtMost[];
+
+  /**
+   * Optional, up to 20: payloads it must allow and payloads that must
+   * wait, judged before the grant. One that does not hold refuses the
+   * grant with FailedPrecondition, and anyway does not reach it.
+   *
+   * @generated from field: repeated mandate.v1.MandateExample examples = 12;
+   */
+  examples: MandateExample[];
 };
 
 /**
@@ -239,7 +521,7 @@ export type GrantMandateRequest = Message<"mandate.v1.GrantMandateRequest"> & {
  * Use `create(GrantMandateRequestSchema)` to create a new message.
  */
 export const GrantMandateRequestSchema: GenMessage<GrantMandateRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 3);
+  messageDesc(file_mandate_v1_mandates, 11);
 
 /**
  * @generated from message mandate.v1.GrantMandateResponse
@@ -264,7 +546,7 @@ export type GrantMandateResponse = Message<"mandate.v1.GrantMandateResponse"> & 
  * Use `create(GrantMandateResponseSchema)` to create a new message.
  */
 export const GrantMandateResponseSchema: GenMessage<GrantMandateResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 4);
+  messageDesc(file_mandate_v1_mandates, 12);
 
 /**
  * @generated from message mandate.v1.RevokeMandateRequest
@@ -281,7 +563,7 @@ export type RevokeMandateRequest = Message<"mandate.v1.RevokeMandateRequest"> & 
  * Use `create(RevokeMandateRequestSchema)` to create a new message.
  */
 export const RevokeMandateRequestSchema: GenMessage<RevokeMandateRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 5);
+  messageDesc(file_mandate_v1_mandates, 13);
 
 /**
  * @generated from message mandate.v1.RevokeMandateResponse
@@ -294,7 +576,7 @@ export type RevokeMandateResponse = Message<"mandate.v1.RevokeMandateResponse"> 
  * Use `create(RevokeMandateResponseSchema)` to create a new message.
  */
 export const RevokeMandateResponseSchema: GenMessage<RevokeMandateResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 6);
+  messageDesc(file_mandate_v1_mandates, 14);
 
 /**
  * @generated from message mandate.v1.TryMandateRequest
@@ -350,6 +632,15 @@ export type TryMandateRequest = Message<"mandate.v1.TryMandateRequest"> & {
    * @generated from field: repeated mandate.v1.AtMost at_most = 8;
    */
   atMost: AtMost[];
+
+  /**
+   * Judge every proposal. Without it, a proposal the agent made a later
+   * attempt at the same case after, within the window, is not judged but
+   * counted among earlier_attempts.
+   *
+   * @generated from field: bool every_attempt = 9;
+   */
+  everyAttempt: boolean;
 };
 
 /**
@@ -357,7 +648,7 @@ export type TryMandateRequest = Message<"mandate.v1.TryMandateRequest"> & {
  * Use `create(TryMandateRequestSchema)` to create a new message.
  */
 export const TryMandateRequestSchema: GenMessage<TryMandateRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 7);
+  messageDesc(file_mandate_v1_mandates, 15);
 
 /**
  * @generated from message mandate.v1.CheckConditionRequest
@@ -381,7 +672,7 @@ export type CheckConditionRequest = Message<"mandate.v1.CheckConditionRequest"> 
  * Use `create(CheckConditionRequestSchema)` to create a new message.
  */
 export const CheckConditionRequestSchema: GenMessage<CheckConditionRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 8);
+  messageDesc(file_mandate_v1_mandates, 16);
 
 /**
  * @generated from message mandate.v1.CheckConditionResponse
@@ -402,7 +693,7 @@ export type CheckConditionResponse = Message<"mandate.v1.CheckConditionResponse"
  * Use `create(CheckConditionResponseSchema)` to create a new message.
  */
 export const CheckConditionResponseSchema: GenMessage<CheckConditionResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 9);
+  messageDesc(file_mandate_v1_mandates, 17);
 
 /**
  * How many proposals had each verdict; none when nobody gave one.
@@ -436,7 +727,7 @@ export type TryCounts = Message<"mandate.v1.TryCounts"> & {
  * Use `create(TryCountsSchema)` to create a new message.
  */
 export const TryCountsSchema: GenMessage<TryCounts> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 10);
+  messageDesc(file_mandate_v1_mandates, 18);
 
 /**
  * How many proposals the draft left to a person for one reason, a skip
@@ -469,7 +760,7 @@ export type TryReason = Message<"mandate.v1.TryReason"> & {
  * Use `create(TryReasonSchema)` to create a new message.
  */
 export const TryReasonSchema: GenMessage<TryReason> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 11);
+  messageDesc(file_mandate_v1_mandates, 19);
 
 /**
  * @generated from message mandate.v1.TriedProposal
@@ -553,6 +844,13 @@ export type TriedProposal = Message<"mandate.v1.TriedProposal"> & {
    * @generated from field: string reason_text = 14;
    */
   reasonText: string;
+
+  /**
+   * The case the agent named, empty for none.
+   *
+   * @generated from field: string case_ref = 15;
+   */
+  caseRef: string;
 };
 
 /**
@@ -560,7 +858,7 @@ export type TriedProposal = Message<"mandate.v1.TriedProposal"> & {
  * Use `create(TriedProposalSchema)` to create a new message.
  */
 export const TriedProposalSchema: GenMessage<TriedProposal> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 12);
+  messageDesc(file_mandate_v1_mandates, 20);
 
 /**
  * @generated from message mandate.v1.TryMandateResponse
@@ -632,6 +930,9 @@ export type TryMandateResponse = Message<"mandate.v1.TryMandateResponse"> & {
   /**
    * Records of no action a person rejected naming an action the draft
    * covers: proposals the agent should have made, which no rule can allow.
+   * The latest attempts at their cases only, unless every_attempt: those
+   * a later attempt set aside are in earlier_missed (through 0.3.1, every
+   * record counted here).
    *
    * @generated from field: int64 missed = 12;
    */
@@ -691,6 +992,56 @@ export type TryMandateResponse = Message<"mandate.v1.TryMandateResponse"> & {
    * @generated from field: int64 windowed = 19;
    */
   windowed: bigint;
+
+  /**
+   * Proposals not judged because the agent made a later attempt at their
+   * case within the window, and how many of them a person rejected or
+   * edited: a case reference is the agent's word, and this keeps what it
+   * set aside in sight. Both 0 with every_attempt.
+   *
+   * @generated from field: int64 earlier_attempts = 20;
+   */
+  earlierAttempts: bigint;
+
+  /**
+   * @generated from field: int64 earlier_objected = 21;
+   */
+  earlierObjected: bigint;
+
+  /**
+   * The comparisons of the condition that stood in the way of the
+   * proposals left with condition_not_met, the most failed first.
+   *
+   * @generated from field: repeated mandate.v1.TryTerm terms = 22;
+   */
+  terms: TryTerm[];
+
+  /**
+   * Of the proposals left with condition_not_met, those where the
+   * service's evaluator named no comparison, counted under the condition
+   * as a whole.
+   *
+   * @generated from field: int64 condition_whole = 23;
+   */
+  conditionWhole: bigint;
+
+  /**
+   * The records of no action in the try's part of the record, latest
+   * attempts only unless every_attempt; missed is the part of them a
+   * person rejected naming an action the draft covers.
+   *
+   * @generated from field: mandate.v1.TryNoActions no_actions = 24;
+   */
+  noActions?: TryNoActions | undefined;
+
+  /**
+   * Records of no action set aside as earlier attempts that a person
+   * rejected naming an action the draft covers: a later attempt at the
+   * case may or may not have corrected them. 0 with every_attempt.
+   *
+   * @generated from field: int64 earlier_missed = 25;
+   */
+  earlierMissed: bigint;
 };
 
 /**
@@ -698,7 +1049,97 @@ export type TryMandateResponse = Message<"mandate.v1.TryMandateResponse"> & {
  * Use `create(TryMandateResponseSchema)` to create a new message.
  */
 export const TryMandateResponseSchema: GenMessage<TryMandateResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_mandates, 13);
+  messageDesc(file_mandate_v1_mandates, 21);
+
+/**
+ * A comparison of a draft's condition, as the condition writes it, over
+ * the proposals it stood in the way of. Never a value: the proposals'
+ * pages hold those.
+ *
+ * @generated from message mandate.v1.TryTerm
+ */
+export type TryTerm = Message<"mandate.v1.TryTerm"> & {
+  /**
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * Proposals it did not hold for.
+   *
+   * @generated from field: int64 failed = 2;
+   */
+  failed: bigint;
+
+  /**
+   * Of those, proposals that would have met the condition had this
+   * comparison alone held: loosening it is enough.
+   *
+   * @generated from field: int64 alone = 3;
+   */
+  alone: bigint;
+
+  /**
+   * Of those, proposals where it could not be compared: the field was
+   * missing, or of another type, which is the agent's to correct rather
+   * than a limit to move.
+   *
+   * @generated from field: int64 unknown = 4;
+   */
+  unknown: bigint;
+
+  /**
+   * Of those, proposals a person approved unedited.
+   *
+   * @generated from field: int64 approved = 5;
+   */
+  approved: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.TryTerm.
+ * Use `create(TryTermSchema)` to create a new message.
+ */
+export const TryTermSchema: GenMessage<TryTerm> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 22);
+
+/**
+ * @generated from message mandate.v1.TryNoActions
+ */
+export type TryNoActions = Message<"mandate.v1.TryNoActions"> & {
+  /**
+   * Records of no action.
+   *
+   * @generated from field: int64 records = 1;
+   */
+  records: bigint;
+
+  /**
+   * Of them, those that considered an action the draft covers, and of
+   * those, how many a person agreed were right not to act and how many a
+   * person rejected.
+   *
+   * @generated from field: int64 considered = 2;
+   */
+  considered: bigint;
+
+  /**
+   * @generated from field: int64 agreed = 3;
+   */
+  agreed: bigint;
+
+  /**
+   * @generated from field: int64 rejected = 4;
+   */
+  rejected: bigint;
+};
+
+/**
+ * Describes the message mandate.v1.TryNoActions.
+ * Use `create(TryNoActionsSchema)` to create a new message.
+ */
+export const TryNoActionsSchema: GenMessage<TryNoActions> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_mandates, 23);
 
 /**
  * @generated from service mandate.v1.MandateService
@@ -711,6 +1152,17 @@ export const MandateService: GenService<{
     methodKind: "unary";
     input: typeof ListMandatesRequestSchema;
     output: typeof ListMandatesResponseSchema;
+  },
+  /**
+   * GetMandate reads one mandate, ended or not, as ListMandates lists it:
+   * for a page that names one, such as a dry run's basis.
+   *
+   * @generated from rpc mandate.v1.MandateService.GetMandate
+   */
+  getMandate: {
+    methodKind: "unary";
+    input: typeof GetMandateRequestSchema;
+    output: typeof GetMandateResponseSchema;
   },
   /**
    * @generated from rpc mandate.v1.MandateService.GrantMandate
@@ -752,6 +1204,33 @@ export const MandateService: GenService<{
     methodKind: "unary";
     input: typeof CheckConditionRequestSchema;
     output: typeof CheckConditionResponseSchema;
+  },
+  /**
+   * CheckExamples judges a draft's examples against the actions as they
+   * are now, as a grant would, while a person writes them: each as an
+   * execution would judge a proposal of its payload under the draft alone
+   * (docs/design-try-second-round.md, 6). An example whose payload does not
+   * fit its action is refused. Any person of the tenant may; nothing is
+   * written.
+   *
+   * @generated from rpc mandate.v1.MandateService.CheckExamples
+   */
+  checkExamples: {
+    methodKind: "unary";
+    input: typeof CheckExamplesRequestSchema;
+    output: typeof CheckExamplesResponseSchema;
+  },
+  /**
+   * SetMandateExamples changes the examples of a mandate in force, in
+   * place, as an owner. The new set must hold; the mandate's budget and
+   * its "at most" keep counting.
+   *
+   * @generated from rpc mandate.v1.MandateService.SetMandateExamples
+   */
+  setMandateExamples: {
+    methodKind: "unary";
+    input: typeof SetMandateExamplesRequestSchema;
+    output: typeof SetMandateExamplesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mandate_v1_mandates, 0);

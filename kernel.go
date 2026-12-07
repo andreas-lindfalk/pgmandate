@@ -140,6 +140,7 @@ func New(pool *pgxpool.Pool, opts Options) *Kernel {
 		return k.Deliveries.Enqueue(ctx, tx, proposal, action.Webhook.Url, action.Webhook.Audience)
 	})
 	k.Actions.SetOnMoved(k.Deliveries.Retarget)
+	k.Actions.SetOnDefined(k.onActionDefined)
 	k.Facts = facts.New(pool, opts.Queue, facts.Options{AllowPrivate: opts.AllowPrivateConnectors, Signer: opts.Signer})
 	k.Facts.SetOnChecked(k.afterCheck)
 	k.Proposals.SetFacts(k.Facts)
@@ -835,6 +836,12 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	if err != nil {
 		return nil, err
 	}
+	// Which are earlier attempts at their case, over the whole record, so a
+	// reader can keep the latest attempt of each.
+	earlier, err := k.Proposals.EarlierAttempts(ctx, list)
+	if err != nil {
+		return nil, err
+	}
 	still := func(p proposals.Proposal) bool { return p.Status == proposals.StatusPending && !p.PastDeadline }
 	// The mandates of each agent whose proposal a condition held back, read
 	// once for all its proposals.
@@ -881,6 +888,9 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 	out := make([]proposals.Exported, 0, len(list))
 	for _, p := range list {
 		e := proposals.NewExported(p, verdicts[p.Id], opts.WithAccount)
+		if latest, ok := earlier[p.Id]; ok {
+			e.EarlierAttempt, e.LatestAttempt = true, &latest
+		}
 		// Only one that still waits has a reason: past its deadline it reads
 		// as expired.
 		if reason := reasons[p.Id]; reason != "" && still(p) {
@@ -906,6 +916,10 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 // proposals were made: from Since, before Until. Nil leaves an end open.
 type TryWindow struct {
 	Since, Until *time.Time
+	// EveryAttempt judges every proposal in the window. Without it, only
+	// the latest attempt at each case within the window is judged, and the
+	// earlier ones are counted apart (docs/design-try-second-round.md, 2).
+	EveryAttempt bool
 }
 
 // CheckCondition checks a condition as a grant of these actions would, and
@@ -952,7 +966,7 @@ func (k *Kernel) TryMandate(ctx context.Context, draft mandates.Draft, window Tr
 	// schema changed meanwhile is either seen by both or by neither.
 	return k.Proposals.Try(ctx, proposals.TryInput{
 		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, AtMost: draft.AtMost,
-		Since: window.Since, Until: window.Until,
+		Since: window.Since, Until: window.Until, EveryAttempt: window.EveryAttempt,
 		Check: func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error) {
 			return k.Mandates.CheckDraftIn(ctx, tx, draft)
 		},

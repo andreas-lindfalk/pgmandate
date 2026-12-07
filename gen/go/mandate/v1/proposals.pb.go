@@ -104,8 +104,11 @@ type GetOverviewResponse struct {
 	// what a person must follow up, and what went wrong in the window with
 	// nothing left to do in pgmandate.
 	AttentionGroups []*AttentionGroup `protobuf:"bytes,10,rep,name=attention_groups,json=attentionGroups,proto3" json:"attention_groups,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The mandates in force with an example that no longer holds against
+	// the actions as they are now.
+	ExamplesNotHolding []*ExamplesNotHolding `protobuf:"bytes,11,rep,name=examples_not_holding,json=examplesNotHolding,proto3" json:"examples_not_holding,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *GetOverviewResponse) Reset() {
@@ -208,6 +211,75 @@ func (x *GetOverviewResponse) GetAttentionGroups() []*AttentionGroup {
 	return nil
 }
 
+func (x *GetOverviewResponse) GetExamplesNotHolding() []*ExamplesNotHolding {
+	if x != nil {
+		return x.ExamplesNotHolding
+	}
+	return nil
+}
+
+// A mandate in force with examples that no longer hold.
+type ExamplesNotHolding struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MandateId string                 `protobuf:"bytes,1,opt,name=mandate_id,json=mandateId,proto3" json:"mandate_id,omitempty"`
+	PolicyRef string                 `protobuf:"bytes,2,opt,name=policy_ref,json=policyRef,proto3" json:"policy_ref,omitempty"`
+	// The examples that no longer hold, as sentences.
+	Examples      []string `protobuf:"bytes,3,rep,name=examples,proto3" json:"examples,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExamplesNotHolding) Reset() {
+	*x = ExamplesNotHolding{}
+	mi := &file_mandate_v1_proposals_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExamplesNotHolding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExamplesNotHolding) ProtoMessage() {}
+
+func (x *ExamplesNotHolding) ProtoReflect() protoreflect.Message {
+	mi := &file_mandate_v1_proposals_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExamplesNotHolding.ProtoReflect.Descriptor instead.
+func (*ExamplesNotHolding) Descriptor() ([]byte, []int) {
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ExamplesNotHolding) GetMandateId() string {
+	if x != nil {
+		return x.MandateId
+	}
+	return ""
+}
+
+func (x *ExamplesNotHolding) GetPolicyRef() string {
+	if x != nil {
+		return x.PolicyRef
+	}
+	return ""
+}
+
+func (x *ExamplesNotHolding) GetExamples() []string {
+	if x != nil {
+		return x.Examples
+	}
+	return nil
+}
+
 // What needs attention of one kind, next step, action and receiver host:
 // one line for what one outage left behind.
 type AttentionGroup struct {
@@ -236,7 +308,7 @@ type AttentionGroup struct {
 
 func (x *AttentionGroup) Reset() {
 	*x = AttentionGroup{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[2]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -248,7 +320,7 @@ func (x *AttentionGroup) String() string {
 func (*AttentionGroup) ProtoMessage() {}
 
 func (x *AttentionGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[2]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -261,7 +333,7 @@ func (x *AttentionGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttentionGroup.ProtoReflect.Descriptor instead.
 func (*AttentionGroup) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{2}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AttentionGroup) GetKind() string {
@@ -351,7 +423,7 @@ type OverviewRow struct {
 
 func (x *OverviewRow) Reset() {
 	*x = OverviewRow{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[3]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -363,7 +435,7 @@ func (x *OverviewRow) String() string {
 func (*OverviewRow) ProtoMessage() {}
 
 func (x *OverviewRow) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[3]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -376,7 +448,7 @@ func (x *OverviewRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewRow.ProtoReflect.Descriptor instead.
 func (*OverviewRow) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{3}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *OverviewRow) GetKey() string {
@@ -469,7 +541,7 @@ type WaitingFamily struct {
 
 func (x *WaitingFamily) Reset() {
 	*x = WaitingFamily{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[4]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +553,7 @@ func (x *WaitingFamily) String() string {
 func (*WaitingFamily) ProtoMessage() {}
 
 func (x *WaitingFamily) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[4]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +566,7 @@ func (x *WaitingFamily) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitingFamily.ProtoReflect.Descriptor instead.
 func (*WaitingFamily) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{4}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WaitingFamily) GetFamily() string {
@@ -540,7 +612,7 @@ type Attention struct {
 
 func (x *Attention) Reset() {
 	*x = Attention{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[5]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -552,7 +624,7 @@ func (x *Attention) String() string {
 func (*Attention) ProtoMessage() {}
 
 func (x *Attention) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[5]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -565,7 +637,7 @@ func (x *Attention) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attention.ProtoReflect.Descriptor instead.
 func (*Attention) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{5}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Attention) GetProposalId() string {
@@ -654,7 +726,7 @@ type BudgetUse struct {
 
 func (x *BudgetUse) Reset() {
 	*x = BudgetUse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[6]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -666,7 +738,7 @@ func (x *BudgetUse) String() string {
 func (*BudgetUse) ProtoMessage() {}
 
 func (x *BudgetUse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[6]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -679,7 +751,7 @@ func (x *BudgetUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BudgetUse.ProtoReflect.Descriptor instead.
 func (*BudgetUse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{6}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BudgetUse) GetMandateId() string {
@@ -745,7 +817,7 @@ type ExecutionBasis struct {
 
 func (x *ExecutionBasis) Reset() {
 	*x = ExecutionBasis{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[7]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +829,7 @@ func (x *ExecutionBasis) String() string {
 func (*ExecutionBasis) ProtoMessage() {}
 
 func (x *ExecutionBasis) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[7]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +842,7 @@ func (x *ExecutionBasis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionBasis.ProtoReflect.Descriptor instead.
 func (*ExecutionBasis) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{7}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExecutionBasis) GetMandateId() string {
@@ -838,7 +910,7 @@ type PerKeyBasis struct {
 
 func (x *PerKeyBasis) Reset() {
 	*x = PerKeyBasis{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[8]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +922,7 @@ func (x *PerKeyBasis) String() string {
 func (*PerKeyBasis) ProtoMessage() {}
 
 func (x *PerKeyBasis) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[8]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -863,7 +935,7 @@ func (x *PerKeyBasis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PerKeyBasis.ProtoReflect.Descriptor instead.
 func (*PerKeyBasis) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{8}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PerKeyBasis) GetField() string {
@@ -914,7 +986,7 @@ type PerKeyUse struct {
 
 func (x *PerKeyUse) Reset() {
 	*x = PerKeyUse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[9]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -926,7 +998,7 @@ func (x *PerKeyUse) String() string {
 func (*PerKeyUse) ProtoMessage() {}
 
 func (x *PerKeyUse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[9]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -939,7 +1011,7 @@ func (x *PerKeyUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PerKeyUse.ProtoReflect.Descriptor instead.
 func (*PerKeyUse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{9}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PerKeyUse) GetField() string {
@@ -994,7 +1066,7 @@ type BasisFacts struct {
 
 func (x *BasisFacts) Reset() {
 	*x = BasisFacts{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[10]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1006,7 +1078,7 @@ func (x *BasisFacts) String() string {
 func (*BasisFacts) ProtoMessage() {}
 
 func (x *BasisFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[10]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1019,7 +1091,7 @@ func (x *BasisFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BasisFacts.ProtoReflect.Descriptor instead.
 func (*BasisFacts) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{10}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BasisFacts) GetAttestationId() string {
@@ -1079,7 +1151,7 @@ type Budget struct {
 
 func (x *Budget) Reset() {
 	*x = Budget{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[11]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +1163,7 @@ func (x *Budget) String() string {
 func (*Budget) ProtoMessage() {}
 
 func (x *Budget) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[11]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +1176,7 @@ func (x *Budget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Budget.ProtoReflect.Descriptor instead.
 func (*Budget) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{11}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Budget) GetKind() string {
@@ -1167,7 +1239,7 @@ type Delivery struct {
 
 func (x *Delivery) Reset() {
 	*x = Delivery{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[12]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1179,7 +1251,7 @@ func (x *Delivery) String() string {
 func (*Delivery) ProtoMessage() {}
 
 func (x *Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[12]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1192,7 +1264,7 @@ func (x *Delivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Delivery.ProtoReflect.Descriptor instead.
 func (*Delivery) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{12}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Delivery) GetId() string {
@@ -1305,7 +1377,7 @@ type SettleDeliveryRequest struct {
 
 func (x *SettleDeliveryRequest) Reset() {
 	*x = SettleDeliveryRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[13]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +1389,7 @@ func (x *SettleDeliveryRequest) String() string {
 func (*SettleDeliveryRequest) ProtoMessage() {}
 
 func (x *SettleDeliveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[13]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +1402,7 @@ func (x *SettleDeliveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleDeliveryRequest.ProtoReflect.Descriptor instead.
 func (*SettleDeliveryRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{13}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SettleDeliveryRequest) GetId() string {
@@ -1356,7 +1428,7 @@ type SettleDeliveryResponse struct {
 
 func (x *SettleDeliveryResponse) Reset() {
 	*x = SettleDeliveryResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[14]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1368,7 +1440,7 @@ func (x *SettleDeliveryResponse) String() string {
 func (*SettleDeliveryResponse) ProtoMessage() {}
 
 func (x *SettleDeliveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[14]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1381,7 +1453,7 @@ func (x *SettleDeliveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleDeliveryResponse.ProtoReflect.Descriptor instead.
 func (*SettleDeliveryResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{14}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SettleDeliveryResponse) GetProposal() *Proposal {
@@ -1400,7 +1472,7 @@ type RedeliverProposalRequest struct {
 
 func (x *RedeliverProposalRequest) Reset() {
 	*x = RedeliverProposalRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[15]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1484,7 @@ func (x *RedeliverProposalRequest) String() string {
 func (*RedeliverProposalRequest) ProtoMessage() {}
 
 func (x *RedeliverProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[15]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1497,7 @@ func (x *RedeliverProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedeliverProposalRequest.ProtoReflect.Descriptor instead.
 func (*RedeliverProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{15}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RedeliverProposalRequest) GetId() string {
@@ -1444,7 +1516,7 @@ type RedeliverProposalResponse struct {
 
 func (x *RedeliverProposalResponse) Reset() {
 	*x = RedeliverProposalResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[16]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1456,7 +1528,7 @@ func (x *RedeliverProposalResponse) String() string {
 func (*RedeliverProposalResponse) ProtoMessage() {}
 
 func (x *RedeliverProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[16]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1469,7 +1541,7 @@ func (x *RedeliverProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedeliverProposalResponse.ProtoReflect.Descriptor instead.
 func (*RedeliverProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{16}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RedeliverProposalResponse) GetProposal() *Proposal {
@@ -1566,14 +1638,21 @@ type Proposal struct {
 	PerKey *PerKeyUse `protobuf:"bytes,37,opt,name=per_key,json=perKey,proto3" json:"per_key,omitempty"`
 	// For a proposal of an action whose facts a checker attests, read on its
 	// own: its newest completed check, or checking while none has.
-	Facts         *Facts `protobuf:"bytes,32,opt,name=facts,proto3" json:"facts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Facts *Facts `protobuf:"bytes,32,opt,name=facts,proto3" json:"facts,omitempty"`
+	// The case the agent said it answers, the same in every attempt at it;
+	// empty for none. The agent's word: nothing that decides reads it.
+	CaseRef string `protobuf:"bytes,38,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
+	// The same agent made another attempt at the case after this one: a
+	// proposal, or a record of no action, in another run. Set by
+	// GetProposal, for the proposal and for each of its case's attempts.
+	EarlierAttempt bool `protobuf:"varint,39,opt,name=earlier_attempt,json=earlierAttempt,proto3" json:"earlier_attempt,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Proposal) Reset() {
 	*x = Proposal{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[17]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1585,7 +1664,7 @@ func (x *Proposal) String() string {
 func (*Proposal) ProtoMessage() {}
 
 func (x *Proposal) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[17]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1598,7 +1677,7 @@ func (x *Proposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Proposal.ProtoReflect.Descriptor instead.
 func (*Proposal) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{17}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Proposal) GetId() string {
@@ -1860,6 +1939,20 @@ func (x *Proposal) GetFacts() *Facts {
 	return nil
 }
 
+func (x *Proposal) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
+}
+
+func (x *Proposal) GetEarlierAttempt() bool {
+	if x != nil {
+		return x.EarlierAttempt
+	}
+	return false
+}
+
 // A proposal's facts, as a reviewer sees them beside its claims.
 type Facts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1898,7 +1991,7 @@ type Facts struct {
 
 func (x *Facts) Reset() {
 	*x = Facts{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[18]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1910,7 +2003,7 @@ func (x *Facts) String() string {
 func (*Facts) ProtoMessage() {}
 
 func (x *Facts) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[18]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1923,7 +2016,7 @@ func (x *Facts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Facts.ProtoReflect.Descriptor instead.
 func (*Facts) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{18}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Facts) GetOutcome() string {
@@ -2040,7 +2133,7 @@ type ShownField struct {
 
 func (x *ShownField) Reset() {
 	*x = ShownField{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[19]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2052,7 +2145,7 @@ func (x *ShownField) String() string {
 func (*ShownField) ProtoMessage() {}
 
 func (x *ShownField) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[19]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2065,7 +2158,7 @@ func (x *ShownField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShownField.ProtoReflect.Descriptor instead.
 func (*ShownField) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{19}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ShownField) GetPath() string {
@@ -2122,7 +2215,7 @@ type Verdict struct {
 
 func (x *Verdict) Reset() {
 	*x = Verdict{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[20]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2134,7 +2227,7 @@ func (x *Verdict) String() string {
 func (*Verdict) ProtoMessage() {}
 
 func (x *Verdict) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[20]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2147,7 +2240,7 @@ func (x *Verdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Verdict.ProtoReflect.Descriptor instead.
 func (*Verdict) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{20}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Verdict) GetVerdict() string {
@@ -2211,7 +2304,7 @@ type Evidence struct {
 
 func (x *Evidence) Reset() {
 	*x = Evidence{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[21]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2223,7 +2316,7 @@ func (x *Evidence) String() string {
 func (*Evidence) ProtoMessage() {}
 
 func (x *Evidence) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[21]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2236,7 +2329,7 @@ func (x *Evidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Evidence.ProtoReflect.Descriptor instead.
 func (*Evidence) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{21}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Evidence) GetSource() string {
@@ -2274,7 +2367,7 @@ type Provenance struct {
 
 func (x *Provenance) Reset() {
 	*x = Provenance{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[22]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2286,7 +2379,7 @@ func (x *Provenance) String() string {
 func (*Provenance) ProtoMessage() {}
 
 func (x *Provenance) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[22]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2299,7 +2392,7 @@ func (x *Provenance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Provenance.ProtoReflect.Descriptor instead.
 func (*Provenance) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{22}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Provenance) GetClient() string {
@@ -2376,14 +2469,17 @@ type ListProposalsRequest struct {
 	// most 500 waiting, read in the order asked for: the 500 that have waited
 	// longest, oldest first. It implies status pending. Any other value is
 	// refused.
-	Family        string `protobuf:"bytes,16,opt,name=family,proto3" json:"family,omitempty"`
+	Family string `protobuf:"bytes,16,opt,name=family,proto3" json:"family,omitempty"`
+	// Only proposals made for this case, as the agent named it: 1 to 100
+	// letters, digits and . _ : -. Any other value is refused.
+	CaseRef       string `protobuf:"bytes,17,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListProposalsRequest) Reset() {
 	*x = ListProposalsRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[23]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2395,7 +2491,7 @@ func (x *ListProposalsRequest) String() string {
 func (*ListProposalsRequest) ProtoMessage() {}
 
 func (x *ListProposalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[23]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2408,7 +2504,7 @@ func (x *ListProposalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProposalsRequest.ProtoReflect.Descriptor instead.
 func (*ListProposalsRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{23}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListProposalsRequest) GetStatus() string {
@@ -2523,6 +2619,13 @@ func (x *ListProposalsRequest) GetFamily() string {
 	return ""
 }
 
+func (x *ListProposalsRequest) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
+}
+
 type ListProposalsResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Proposals []*Proposal            `protobuf:"bytes,1,rep,name=proposals,proto3" json:"proposals,omitempty"`
@@ -2537,7 +2640,7 @@ type ListProposalsResponse struct {
 
 func (x *ListProposalsResponse) Reset() {
 	*x = ListProposalsResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[24]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2549,7 +2652,7 @@ func (x *ListProposalsResponse) String() string {
 func (*ListProposalsResponse) ProtoMessage() {}
 
 func (x *ListProposalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[24]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2562,7 +2665,7 @@ func (x *ListProposalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProposalsResponse.ProtoReflect.Descriptor instead.
 func (*ListProposalsResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{24}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListProposalsResponse) GetProposals() []*Proposal {
@@ -2595,7 +2698,7 @@ type GetProposalRequest struct {
 
 func (x *GetProposalRequest) Reset() {
 	*x = GetProposalRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[25]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2607,7 +2710,7 @@ func (x *GetProposalRequest) String() string {
 func (*GetProposalRequest) ProtoMessage() {}
 
 func (x *GetProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[25]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2620,7 +2723,7 @@ func (x *GetProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProposalRequest.ProtoReflect.Descriptor instead.
 func (*GetProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{25}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *GetProposalRequest) GetId() string {
@@ -2631,16 +2734,25 @@ func (x *GetProposalRequest) GetId() string {
 }
 
 type GetProposalResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Proposal      *Proposal              `protobuf:"bytes,1,opt,name=proposal,proto3" json:"proposal,omitempty"`
-	History       []*Event               `protobuf:"bytes,2,rep,name=history,proto3" json:"history,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Proposal *Proposal              `protobuf:"bytes,1,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	History  []*Event               `protobuf:"bytes,2,rep,name=history,proto3" json:"history,omitempty"`
+	// For a proposal with a case reference: everything its agent made for
+	// the case, proposals and records of no action, this one included,
+	// newest first, at most 50; more_case_attempts says there were more.
+	// Each is a summary: its id, agent, run, action, kind, risk, title,
+	// status, dry run, edited, decided_at, created_at, case_ref,
+	// earlier_attempt and verdict (without its payload). Its own page has
+	// the rest.
+	CaseAttempts     []*Proposal `protobuf:"bytes,3,rep,name=case_attempts,json=caseAttempts,proto3" json:"case_attempts,omitempty"`
+	MoreCaseAttempts bool        `protobuf:"varint,4,opt,name=more_case_attempts,json=moreCaseAttempts,proto3" json:"more_case_attempts,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetProposalResponse) Reset() {
 	*x = GetProposalResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[26]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2652,7 +2764,7 @@ func (x *GetProposalResponse) String() string {
 func (*GetProposalResponse) ProtoMessage() {}
 
 func (x *GetProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[26]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2665,7 +2777,7 @@ func (x *GetProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProposalResponse.ProtoReflect.Descriptor instead.
 func (*GetProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{26}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetProposalResponse) GetProposal() *Proposal {
@@ -2680,6 +2792,20 @@ func (x *GetProposalResponse) GetHistory() []*Event {
 		return x.History
 	}
 	return nil
+}
+
+func (x *GetProposalResponse) GetCaseAttempts() []*Proposal {
+	if x != nil {
+		return x.CaseAttempts
+	}
+	return nil
+}
+
+func (x *GetProposalResponse) GetMoreCaseAttempts() bool {
+	if x != nil {
+		return x.MoreCaseAttempts
+	}
+	return false
 }
 
 type ApproveProposalRequest struct {
@@ -2698,7 +2824,7 @@ type ApproveProposalRequest struct {
 
 func (x *ApproveProposalRequest) Reset() {
 	*x = ApproveProposalRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[27]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2710,7 +2836,7 @@ func (x *ApproveProposalRequest) String() string {
 func (*ApproveProposalRequest) ProtoMessage() {}
 
 func (x *ApproveProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[27]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2723,7 +2849,7 @@ func (x *ApproveProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProposalRequest.ProtoReflect.Descriptor instead.
 func (*ApproveProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{27}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ApproveProposalRequest) GetId() string {
@@ -2777,7 +2903,7 @@ type ApproveProposalResponse struct {
 
 func (x *ApproveProposalResponse) Reset() {
 	*x = ApproveProposalResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[28]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2789,7 +2915,7 @@ func (x *ApproveProposalResponse) String() string {
 func (*ApproveProposalResponse) ProtoMessage() {}
 
 func (x *ApproveProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[28]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2802,7 +2928,7 @@ func (x *ApproveProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveProposalResponse.ProtoReflect.Descriptor instead.
 func (*ApproveProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{28}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ApproveProposalResponse) GetProposal() *Proposal {
@@ -2824,7 +2950,7 @@ type RejectProposalRequest struct {
 
 func (x *RejectProposalRequest) Reset() {
 	*x = RejectProposalRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[29]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2836,7 +2962,7 @@ func (x *RejectProposalRequest) String() string {
 func (*RejectProposalRequest) ProtoMessage() {}
 
 func (x *RejectProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[29]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2849,7 +2975,7 @@ func (x *RejectProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProposalRequest.ProtoReflect.Descriptor instead.
 func (*RejectProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{29}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RejectProposalRequest) GetId() string {
@@ -2882,7 +3008,7 @@ type RejectProposalResponse struct {
 
 func (x *RejectProposalResponse) Reset() {
 	*x = RejectProposalResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[30]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2894,7 +3020,7 @@ func (x *RejectProposalResponse) String() string {
 func (*RejectProposalResponse) ProtoMessage() {}
 
 func (x *RejectProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[30]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2907,7 +3033,7 @@ func (x *RejectProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectProposalResponse.ProtoReflect.Descriptor instead.
 func (*RejectProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{30}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RejectProposalResponse) GetProposal() *Proposal {
@@ -2927,7 +3053,7 @@ type DismissProposalRequest struct {
 
 func (x *DismissProposalRequest) Reset() {
 	*x = DismissProposalRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[31]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2939,7 +3065,7 @@ func (x *DismissProposalRequest) String() string {
 func (*DismissProposalRequest) ProtoMessage() {}
 
 func (x *DismissProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[31]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2952,7 +3078,7 @@ func (x *DismissProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissProposalRequest.ProtoReflect.Descriptor instead.
 func (*DismissProposalRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{31}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *DismissProposalRequest) GetId() string {
@@ -2978,7 +3104,7 @@ type DismissProposalResponse struct {
 
 func (x *DismissProposalResponse) Reset() {
 	*x = DismissProposalResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[32]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2990,7 +3116,7 @@ func (x *DismissProposalResponse) String() string {
 func (*DismissProposalResponse) ProtoMessage() {}
 
 func (x *DismissProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[32]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3003,7 +3129,7 @@ func (x *DismissProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissProposalResponse.ProtoReflect.Descriptor instead.
 func (*DismissProposalResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{32}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DismissProposalResponse) GetProposal() *Proposal {
@@ -3035,7 +3161,7 @@ type RecordVerdictRequest struct {
 
 func (x *RecordVerdictRequest) Reset() {
 	*x = RecordVerdictRequest{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[33]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3047,7 +3173,7 @@ func (x *RecordVerdictRequest) String() string {
 func (*RecordVerdictRequest) ProtoMessage() {}
 
 func (x *RecordVerdictRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[33]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3060,7 +3186,7 @@ func (x *RecordVerdictRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordVerdictRequest.ProtoReflect.Descriptor instead.
 func (*RecordVerdictRequest) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{33}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RecordVerdictRequest) GetId() string {
@@ -3114,7 +3240,7 @@ type RecordVerdictResponse struct {
 
 func (x *RecordVerdictResponse) Reset() {
 	*x = RecordVerdictResponse{}
-	mi := &file_mandate_v1_proposals_proto_msgTypes[34]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3126,7 +3252,7 @@ func (x *RecordVerdictResponse) String() string {
 func (*RecordVerdictResponse) ProtoMessage() {}
 
 func (x *RecordVerdictResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mandate_v1_proposals_proto_msgTypes[34]
+	mi := &file_mandate_v1_proposals_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3139,7 +3265,7 @@ func (x *RecordVerdictResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordVerdictResponse.ProtoReflect.Descriptor instead.
 func (*RecordVerdictResponse) Descriptor() ([]byte, []int) {
-	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{34}
+	return file_mandate_v1_proposals_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RecordVerdictResponse) GetProposal() *Proposal {
@@ -3158,7 +3284,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x12GetOverviewRequest\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x12\n" +
-	"\x04days\x18\x03 \x01(\x05R\x04days\"\x8d\x04\n" +
+	"\x04days\x18\x03 \x01(\x05R\x04days\"\xdf\x04\n" +
 	"\x13GetOverviewResponse\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x121\n" +
@@ -3170,7 +3296,14 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\abudgets\x18\b \x03(\v2\x15.mandate.v1.BudgetUseR\abudgets\x12'\n" +
 	"\x0fattention_total\x18\t \x01(\x03R\x0eattentionTotal\x12E\n" +
 	"\x10attention_groups\x18\n" +
-	" \x03(\v2\x1a.mandate.v1.AttentionGroupR\x0fattentionGroups\"\x99\x02\n" +
+	" \x03(\v2\x1a.mandate.v1.AttentionGroupR\x0fattentionGroups\x12P\n" +
+	"\x14examples_not_holding\x18\v \x03(\v2\x1e.mandate.v1.ExamplesNotHoldingR\x12examplesNotHolding\"n\n" +
+	"\x12ExamplesNotHolding\x12\x1d\n" +
+	"\n" +
+	"mandate_id\x18\x01 \x01(\tR\tmandateId\x12\x1d\n" +
+	"\n" +
+	"policy_ref\x18\x02 \x01(\tR\tpolicyRef\x12\x1a\n" +
+	"\bexamples\x18\x03 \x03(\tR\bexamples\"\x99\x02\n" +
 	"\x0eAttentionGroup\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1b\n" +
 	"\tnext_step\x18\x02 \x01(\tR\bnextStep\x12\x16\n" +
@@ -3284,8 +3417,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x18RedeliverProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"M\n" +
 	"\x19RedeliverProposalResponse\x120\n" +
-	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xe5\n" +
-	"\n" +
+	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\"\xa9\v\n" +
 	"\bProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1d\n" +
@@ -3333,7 +3465,9 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\tkey_field\x18# \x01(\tR\bkeyField\x12\x19\n" +
 	"\bkey_json\x18$ \x01(\tR\akeyJson\x12.\n" +
 	"\aper_key\x18% \x01(\v2\x15.mandate.v1.PerKeyUseR\x06perKey\x12'\n" +
-	"\x05facts\x18  \x01(\v2\x11.mandate.v1.FactsR\x05facts\"\xdc\x03\n" +
+	"\x05facts\x18  \x01(\v2\x11.mandate.v1.FactsR\x05facts\x12\x19\n" +
+	"\bcase_ref\x18& \x01(\tR\acaseRef\x12'\n" +
+	"\x0fearlier_attempt\x18' \x01(\bR\x0eearlierAttempt\"\xdc\x03\n" +
 	"\x05Facts\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12\x18\n" +
 	"\afailure\x18\x02 \x01(\tR\afailure\x12!\n" +
@@ -3378,7 +3512,7 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x06client\x18\x01 \x01(\tR\x06client\x12%\n" +
 	"\x0eclient_version\x18\x02 \x01(\tR\rclientVersion\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12#\n" +
-	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\xef\x03\n" +
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\"\x8a\x04\n" +
 	"\x14ListProposalsRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12!\n" +
@@ -3400,7 +3534,8 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\n" +
 	"decided_by\x18\x0e \x01(\tR\tdecidedBy\x12\x14\n" +
 	"\x05check\x18\x0f \x01(\tR\x05check\x12\x16\n" +
-	"\x06family\x18\x10 \x01(\tR\x06familyB\n" +
+	"\x06family\x18\x10 \x01(\tR\x06family\x12\x19\n" +
+	"\bcase_ref\x18\x11 \x01(\tR\acaseRefB\n" +
 	"\n" +
 	"\b_dry_run\"\x89\x01\n" +
 	"\x15ListProposalsResponse\x122\n" +
@@ -3408,10 +3543,12 @@ const file_mandate_v1_proposals_proto_rawDesc = "" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\x12&\n" +
 	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\"$\n" +
 	"\x12GetProposalRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"t\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xdd\x01\n" +
 	"\x13GetProposalResponse\x120\n" +
 	"\bproposal\x18\x01 \x01(\v2\x14.mandate.v1.ProposalR\bproposal\x12+\n" +
-	"\ahistory\x18\x02 \x03(\v2\x11.mandate.v1.EventR\ahistory\"\xa7\x01\n" +
+	"\ahistory\x18\x02 \x03(\v2\x11.mandate.v1.EventR\ahistory\x129\n" +
+	"\rcase_attempts\x18\x03 \x03(\v2\x14.mandate.v1.ProposalR\fcaseAttempts\x12,\n" +
+	"\x12more_case_attempts\x18\x04 \x01(\bR\x10moreCaseAttempts\"\xa7\x01\n" +
 	"\x16ApproveProposalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
@@ -3464,124 +3601,127 @@ func file_mandate_v1_proposals_proto_rawDescGZIP() []byte {
 	return file_mandate_v1_proposals_proto_rawDescData
 }
 
-var file_mandate_v1_proposals_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_mandate_v1_proposals_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_mandate_v1_proposals_proto_goTypes = []any{
 	(*GetOverviewRequest)(nil),        // 0: mandate.v1.GetOverviewRequest
 	(*GetOverviewResponse)(nil),       // 1: mandate.v1.GetOverviewResponse
-	(*AttentionGroup)(nil),            // 2: mandate.v1.AttentionGroup
-	(*OverviewRow)(nil),               // 3: mandate.v1.OverviewRow
-	(*WaitingFamily)(nil),             // 4: mandate.v1.WaitingFamily
-	(*Attention)(nil),                 // 5: mandate.v1.Attention
-	(*BudgetUse)(nil),                 // 6: mandate.v1.BudgetUse
-	(*ExecutionBasis)(nil),            // 7: mandate.v1.ExecutionBasis
-	(*PerKeyBasis)(nil),               // 8: mandate.v1.PerKeyBasis
-	(*PerKeyUse)(nil),                 // 9: mandate.v1.PerKeyUse
-	(*BasisFacts)(nil),                // 10: mandate.v1.BasisFacts
-	(*Budget)(nil),                    // 11: mandate.v1.Budget
-	(*Delivery)(nil),                  // 12: mandate.v1.Delivery
-	(*SettleDeliveryRequest)(nil),     // 13: mandate.v1.SettleDeliveryRequest
-	(*SettleDeliveryResponse)(nil),    // 14: mandate.v1.SettleDeliveryResponse
-	(*RedeliverProposalRequest)(nil),  // 15: mandate.v1.RedeliverProposalRequest
-	(*RedeliverProposalResponse)(nil), // 16: mandate.v1.RedeliverProposalResponse
-	(*Proposal)(nil),                  // 17: mandate.v1.Proposal
-	(*Facts)(nil),                     // 18: mandate.v1.Facts
-	(*ShownField)(nil),                // 19: mandate.v1.ShownField
-	(*Verdict)(nil),                   // 20: mandate.v1.Verdict
-	(*Evidence)(nil),                  // 21: mandate.v1.Evidence
-	(*Provenance)(nil),                // 22: mandate.v1.Provenance
-	(*ListProposalsRequest)(nil),      // 23: mandate.v1.ListProposalsRequest
-	(*ListProposalsResponse)(nil),     // 24: mandate.v1.ListProposalsResponse
-	(*GetProposalRequest)(nil),        // 25: mandate.v1.GetProposalRequest
-	(*GetProposalResponse)(nil),       // 26: mandate.v1.GetProposalResponse
-	(*ApproveProposalRequest)(nil),    // 27: mandate.v1.ApproveProposalRequest
-	(*ApproveProposalResponse)(nil),   // 28: mandate.v1.ApproveProposalResponse
-	(*RejectProposalRequest)(nil),     // 29: mandate.v1.RejectProposalRequest
-	(*RejectProposalResponse)(nil),    // 30: mandate.v1.RejectProposalResponse
-	(*DismissProposalRequest)(nil),    // 31: mandate.v1.DismissProposalRequest
-	(*DismissProposalResponse)(nil),   // 32: mandate.v1.DismissProposalResponse
-	(*RecordVerdictRequest)(nil),      // 33: mandate.v1.RecordVerdictRequest
-	(*RecordVerdictResponse)(nil),     // 34: mandate.v1.RecordVerdictResponse
-	(*timestamppb.Timestamp)(nil),     // 35: google.protobuf.Timestamp
-	(*AtMost)(nil),                    // 36: mandate.v1.AtMost
-	(*FactPair)(nil),                  // 37: mandate.v1.FactPair
-	(*Event)(nil),                     // 38: mandate.v1.Event
+	(*ExamplesNotHolding)(nil),        // 2: mandate.v1.ExamplesNotHolding
+	(*AttentionGroup)(nil),            // 3: mandate.v1.AttentionGroup
+	(*OverviewRow)(nil),               // 4: mandate.v1.OverviewRow
+	(*WaitingFamily)(nil),             // 5: mandate.v1.WaitingFamily
+	(*Attention)(nil),                 // 6: mandate.v1.Attention
+	(*BudgetUse)(nil),                 // 7: mandate.v1.BudgetUse
+	(*ExecutionBasis)(nil),            // 8: mandate.v1.ExecutionBasis
+	(*PerKeyBasis)(nil),               // 9: mandate.v1.PerKeyBasis
+	(*PerKeyUse)(nil),                 // 10: mandate.v1.PerKeyUse
+	(*BasisFacts)(nil),                // 11: mandate.v1.BasisFacts
+	(*Budget)(nil),                    // 12: mandate.v1.Budget
+	(*Delivery)(nil),                  // 13: mandate.v1.Delivery
+	(*SettleDeliveryRequest)(nil),     // 14: mandate.v1.SettleDeliveryRequest
+	(*SettleDeliveryResponse)(nil),    // 15: mandate.v1.SettleDeliveryResponse
+	(*RedeliverProposalRequest)(nil),  // 16: mandate.v1.RedeliverProposalRequest
+	(*RedeliverProposalResponse)(nil), // 17: mandate.v1.RedeliverProposalResponse
+	(*Proposal)(nil),                  // 18: mandate.v1.Proposal
+	(*Facts)(nil),                     // 19: mandate.v1.Facts
+	(*ShownField)(nil),                // 20: mandate.v1.ShownField
+	(*Verdict)(nil),                   // 21: mandate.v1.Verdict
+	(*Evidence)(nil),                  // 22: mandate.v1.Evidence
+	(*Provenance)(nil),                // 23: mandate.v1.Provenance
+	(*ListProposalsRequest)(nil),      // 24: mandate.v1.ListProposalsRequest
+	(*ListProposalsResponse)(nil),     // 25: mandate.v1.ListProposalsResponse
+	(*GetProposalRequest)(nil),        // 26: mandate.v1.GetProposalRequest
+	(*GetProposalResponse)(nil),       // 27: mandate.v1.GetProposalResponse
+	(*ApproveProposalRequest)(nil),    // 28: mandate.v1.ApproveProposalRequest
+	(*ApproveProposalResponse)(nil),   // 29: mandate.v1.ApproveProposalResponse
+	(*RejectProposalRequest)(nil),     // 30: mandate.v1.RejectProposalRequest
+	(*RejectProposalResponse)(nil),    // 31: mandate.v1.RejectProposalResponse
+	(*DismissProposalRequest)(nil),    // 32: mandate.v1.DismissProposalRequest
+	(*DismissProposalResponse)(nil),   // 33: mandate.v1.DismissProposalResponse
+	(*RecordVerdictRequest)(nil),      // 34: mandate.v1.RecordVerdictRequest
+	(*RecordVerdictResponse)(nil),     // 35: mandate.v1.RecordVerdictResponse
+	(*timestamppb.Timestamp)(nil),     // 36: google.protobuf.Timestamp
+	(*AtMost)(nil),                    // 37: mandate.v1.AtMost
+	(*FactPair)(nil),                  // 38: mandate.v1.FactPair
+	(*Event)(nil),                     // 39: mandate.v1.Event
 }
 var file_mandate_v1_proposals_proto_depIdxs = []int32{
-	35, // 0: mandate.v1.GetOverviewRequest.since:type_name -> google.protobuf.Timestamp
-	35, // 1: mandate.v1.GetOverviewRequest.until:type_name -> google.protobuf.Timestamp
-	35, // 2: mandate.v1.GetOverviewResponse.since:type_name -> google.protobuf.Timestamp
-	35, // 3: mandate.v1.GetOverviewResponse.until:type_name -> google.protobuf.Timestamp
-	3,  // 4: mandate.v1.GetOverviewResponse.actions:type_name -> mandate.v1.OverviewRow
-	3,  // 5: mandate.v1.GetOverviewResponse.agents:type_name -> mandate.v1.OverviewRow
-	4,  // 6: mandate.v1.GetOverviewResponse.waiting:type_name -> mandate.v1.WaitingFamily
-	5,  // 7: mandate.v1.GetOverviewResponse.attention:type_name -> mandate.v1.Attention
-	6,  // 8: mandate.v1.GetOverviewResponse.budgets:type_name -> mandate.v1.BudgetUse
-	2,  // 9: mandate.v1.GetOverviewResponse.attention_groups:type_name -> mandate.v1.AttentionGroup
-	35, // 10: mandate.v1.AttentionGroup.oldest:type_name -> google.protobuf.Timestamp
-	35, // 11: mandate.v1.AttentionGroup.newest:type_name -> google.protobuf.Timestamp
-	35, // 12: mandate.v1.OverviewRow.last_seen:type_name -> google.protobuf.Timestamp
-	35, // 13: mandate.v1.Attention.at:type_name -> google.protobuf.Timestamp
-	35, // 14: mandate.v1.Attention.until:type_name -> google.protobuf.Timestamp
-	11, // 15: mandate.v1.ExecutionBasis.budgets:type_name -> mandate.v1.Budget
-	10, // 16: mandate.v1.ExecutionBasis.facts:type_name -> mandate.v1.BasisFacts
-	8,  // 17: mandate.v1.ExecutionBasis.per_key:type_name -> mandate.v1.PerKeyBasis
-	36, // 18: mandate.v1.PerKeyUse.cap:type_name -> mandate.v1.AtMost
-	35, // 19: mandate.v1.PerKeyUse.room_at:type_name -> google.protobuf.Timestamp
-	35, // 20: mandate.v1.BasisFacts.checked_at:type_name -> google.protobuf.Timestamp
-	35, // 21: mandate.v1.BasisFacts.as_of:type_name -> google.protobuf.Timestamp
-	35, // 22: mandate.v1.Delivery.finished_at:type_name -> google.protobuf.Timestamp
-	35, // 23: mandate.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
-	35, // 24: mandate.v1.Delivery.send_again_before:type_name -> google.protobuf.Timestamp
-	35, // 25: mandate.v1.Delivery.settle_after:type_name -> google.protobuf.Timestamp
-	17, // 26: mandate.v1.SettleDeliveryResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 27: mandate.v1.RedeliverProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	35, // 28: mandate.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
-	35, // 29: mandate.v1.Proposal.decided_at:type_name -> google.protobuf.Timestamp
-	35, // 30: mandate.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
-	7,  // 31: mandate.v1.Proposal.execution_basis:type_name -> mandate.v1.ExecutionBasis
-	12, // 32: mandate.v1.Proposal.delivery:type_name -> mandate.v1.Delivery
-	21, // 33: mandate.v1.Proposal.evidence:type_name -> mandate.v1.Evidence
-	22, // 34: mandate.v1.Proposal.provenance:type_name -> mandate.v1.Provenance
-	19, // 35: mandate.v1.Proposal.fields:type_name -> mandate.v1.ShownField
-	20, // 36: mandate.v1.Proposal.verdict:type_name -> mandate.v1.Verdict
-	35, // 37: mandate.v1.Proposal.as_of:type_name -> google.protobuf.Timestamp
-	9,  // 38: mandate.v1.Proposal.per_key:type_name -> mandate.v1.PerKeyUse
-	18, // 39: mandate.v1.Proposal.facts:type_name -> mandate.v1.Facts
-	35, // 40: mandate.v1.Facts.checked_at:type_name -> google.protobuf.Timestamp
-	35, // 41: mandate.v1.Facts.as_of:type_name -> google.protobuf.Timestamp
-	37, // 42: mandate.v1.Facts.disagreeing:type_name -> mandate.v1.FactPair
-	35, // 43: mandate.v1.Verdict.decided_at:type_name -> google.protobuf.Timestamp
-	35, // 44: mandate.v1.ListProposalsRequest.since:type_name -> google.protobuf.Timestamp
-	17, // 45: mandate.v1.ListProposalsResponse.proposals:type_name -> mandate.v1.Proposal
-	17, // 46: mandate.v1.GetProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	38, // 47: mandate.v1.GetProposalResponse.history:type_name -> mandate.v1.Event
-	17, // 48: mandate.v1.ApproveProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 49: mandate.v1.RejectProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 50: mandate.v1.DismissProposalResponse.proposal:type_name -> mandate.v1.Proposal
-	17, // 51: mandate.v1.RecordVerdictResponse.proposal:type_name -> mandate.v1.Proposal
-	23, // 52: mandate.v1.ProposalService.ListProposals:input_type -> mandate.v1.ListProposalsRequest
-	25, // 53: mandate.v1.ProposalService.GetProposal:input_type -> mandate.v1.GetProposalRequest
-	27, // 54: mandate.v1.ProposalService.ApproveProposal:input_type -> mandate.v1.ApproveProposalRequest
-	29, // 55: mandate.v1.ProposalService.RejectProposal:input_type -> mandate.v1.RejectProposalRequest
-	31, // 56: mandate.v1.ProposalService.DismissProposal:input_type -> mandate.v1.DismissProposalRequest
-	33, // 57: mandate.v1.ProposalService.RecordVerdict:input_type -> mandate.v1.RecordVerdictRequest
-	15, // 58: mandate.v1.ProposalService.RedeliverProposal:input_type -> mandate.v1.RedeliverProposalRequest
-	13, // 59: mandate.v1.ProposalService.SettleDelivery:input_type -> mandate.v1.SettleDeliveryRequest
-	0,  // 60: mandate.v1.ProposalService.GetOverview:input_type -> mandate.v1.GetOverviewRequest
-	24, // 61: mandate.v1.ProposalService.ListProposals:output_type -> mandate.v1.ListProposalsResponse
-	26, // 62: mandate.v1.ProposalService.GetProposal:output_type -> mandate.v1.GetProposalResponse
-	28, // 63: mandate.v1.ProposalService.ApproveProposal:output_type -> mandate.v1.ApproveProposalResponse
-	30, // 64: mandate.v1.ProposalService.RejectProposal:output_type -> mandate.v1.RejectProposalResponse
-	32, // 65: mandate.v1.ProposalService.DismissProposal:output_type -> mandate.v1.DismissProposalResponse
-	34, // 66: mandate.v1.ProposalService.RecordVerdict:output_type -> mandate.v1.RecordVerdictResponse
-	16, // 67: mandate.v1.ProposalService.RedeliverProposal:output_type -> mandate.v1.RedeliverProposalResponse
-	14, // 68: mandate.v1.ProposalService.SettleDelivery:output_type -> mandate.v1.SettleDeliveryResponse
-	1,  // 69: mandate.v1.ProposalService.GetOverview:output_type -> mandate.v1.GetOverviewResponse
-	61, // [61:70] is the sub-list for method output_type
-	52, // [52:61] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	36, // 0: mandate.v1.GetOverviewRequest.since:type_name -> google.protobuf.Timestamp
+	36, // 1: mandate.v1.GetOverviewRequest.until:type_name -> google.protobuf.Timestamp
+	36, // 2: mandate.v1.GetOverviewResponse.since:type_name -> google.protobuf.Timestamp
+	36, // 3: mandate.v1.GetOverviewResponse.until:type_name -> google.protobuf.Timestamp
+	4,  // 4: mandate.v1.GetOverviewResponse.actions:type_name -> mandate.v1.OverviewRow
+	4,  // 5: mandate.v1.GetOverviewResponse.agents:type_name -> mandate.v1.OverviewRow
+	5,  // 6: mandate.v1.GetOverviewResponse.waiting:type_name -> mandate.v1.WaitingFamily
+	6,  // 7: mandate.v1.GetOverviewResponse.attention:type_name -> mandate.v1.Attention
+	7,  // 8: mandate.v1.GetOverviewResponse.budgets:type_name -> mandate.v1.BudgetUse
+	3,  // 9: mandate.v1.GetOverviewResponse.attention_groups:type_name -> mandate.v1.AttentionGroup
+	2,  // 10: mandate.v1.GetOverviewResponse.examples_not_holding:type_name -> mandate.v1.ExamplesNotHolding
+	36, // 11: mandate.v1.AttentionGroup.oldest:type_name -> google.protobuf.Timestamp
+	36, // 12: mandate.v1.AttentionGroup.newest:type_name -> google.protobuf.Timestamp
+	36, // 13: mandate.v1.OverviewRow.last_seen:type_name -> google.protobuf.Timestamp
+	36, // 14: mandate.v1.Attention.at:type_name -> google.protobuf.Timestamp
+	36, // 15: mandate.v1.Attention.until:type_name -> google.protobuf.Timestamp
+	12, // 16: mandate.v1.ExecutionBasis.budgets:type_name -> mandate.v1.Budget
+	11, // 17: mandate.v1.ExecutionBasis.facts:type_name -> mandate.v1.BasisFacts
+	9,  // 18: mandate.v1.ExecutionBasis.per_key:type_name -> mandate.v1.PerKeyBasis
+	37, // 19: mandate.v1.PerKeyUse.cap:type_name -> mandate.v1.AtMost
+	36, // 20: mandate.v1.PerKeyUse.room_at:type_name -> google.protobuf.Timestamp
+	36, // 21: mandate.v1.BasisFacts.checked_at:type_name -> google.protobuf.Timestamp
+	36, // 22: mandate.v1.BasisFacts.as_of:type_name -> google.protobuf.Timestamp
+	36, // 23: mandate.v1.Delivery.finished_at:type_name -> google.protobuf.Timestamp
+	36, // 24: mandate.v1.Delivery.not_after:type_name -> google.protobuf.Timestamp
+	36, // 25: mandate.v1.Delivery.send_again_before:type_name -> google.protobuf.Timestamp
+	36, // 26: mandate.v1.Delivery.settle_after:type_name -> google.protobuf.Timestamp
+	18, // 27: mandate.v1.SettleDeliveryResponse.proposal:type_name -> mandate.v1.Proposal
+	18, // 28: mandate.v1.RedeliverProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	36, // 29: mandate.v1.Proposal.expires_at:type_name -> google.protobuf.Timestamp
+	36, // 30: mandate.v1.Proposal.decided_at:type_name -> google.protobuf.Timestamp
+	36, // 31: mandate.v1.Proposal.created_at:type_name -> google.protobuf.Timestamp
+	8,  // 32: mandate.v1.Proposal.execution_basis:type_name -> mandate.v1.ExecutionBasis
+	13, // 33: mandate.v1.Proposal.delivery:type_name -> mandate.v1.Delivery
+	22, // 34: mandate.v1.Proposal.evidence:type_name -> mandate.v1.Evidence
+	23, // 35: mandate.v1.Proposal.provenance:type_name -> mandate.v1.Provenance
+	20, // 36: mandate.v1.Proposal.fields:type_name -> mandate.v1.ShownField
+	21, // 37: mandate.v1.Proposal.verdict:type_name -> mandate.v1.Verdict
+	36, // 38: mandate.v1.Proposal.as_of:type_name -> google.protobuf.Timestamp
+	10, // 39: mandate.v1.Proposal.per_key:type_name -> mandate.v1.PerKeyUse
+	19, // 40: mandate.v1.Proposal.facts:type_name -> mandate.v1.Facts
+	36, // 41: mandate.v1.Facts.checked_at:type_name -> google.protobuf.Timestamp
+	36, // 42: mandate.v1.Facts.as_of:type_name -> google.protobuf.Timestamp
+	38, // 43: mandate.v1.Facts.disagreeing:type_name -> mandate.v1.FactPair
+	36, // 44: mandate.v1.Verdict.decided_at:type_name -> google.protobuf.Timestamp
+	36, // 45: mandate.v1.ListProposalsRequest.since:type_name -> google.protobuf.Timestamp
+	18, // 46: mandate.v1.ListProposalsResponse.proposals:type_name -> mandate.v1.Proposal
+	18, // 47: mandate.v1.GetProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	39, // 48: mandate.v1.GetProposalResponse.history:type_name -> mandate.v1.Event
+	18, // 49: mandate.v1.GetProposalResponse.case_attempts:type_name -> mandate.v1.Proposal
+	18, // 50: mandate.v1.ApproveProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	18, // 51: mandate.v1.RejectProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	18, // 52: mandate.v1.DismissProposalResponse.proposal:type_name -> mandate.v1.Proposal
+	18, // 53: mandate.v1.RecordVerdictResponse.proposal:type_name -> mandate.v1.Proposal
+	24, // 54: mandate.v1.ProposalService.ListProposals:input_type -> mandate.v1.ListProposalsRequest
+	26, // 55: mandate.v1.ProposalService.GetProposal:input_type -> mandate.v1.GetProposalRequest
+	28, // 56: mandate.v1.ProposalService.ApproveProposal:input_type -> mandate.v1.ApproveProposalRequest
+	30, // 57: mandate.v1.ProposalService.RejectProposal:input_type -> mandate.v1.RejectProposalRequest
+	32, // 58: mandate.v1.ProposalService.DismissProposal:input_type -> mandate.v1.DismissProposalRequest
+	34, // 59: mandate.v1.ProposalService.RecordVerdict:input_type -> mandate.v1.RecordVerdictRequest
+	16, // 60: mandate.v1.ProposalService.RedeliverProposal:input_type -> mandate.v1.RedeliverProposalRequest
+	14, // 61: mandate.v1.ProposalService.SettleDelivery:input_type -> mandate.v1.SettleDeliveryRequest
+	0,  // 62: mandate.v1.ProposalService.GetOverview:input_type -> mandate.v1.GetOverviewRequest
+	25, // 63: mandate.v1.ProposalService.ListProposals:output_type -> mandate.v1.ListProposalsResponse
+	27, // 64: mandate.v1.ProposalService.GetProposal:output_type -> mandate.v1.GetProposalResponse
+	29, // 65: mandate.v1.ProposalService.ApproveProposal:output_type -> mandate.v1.ApproveProposalResponse
+	31, // 66: mandate.v1.ProposalService.RejectProposal:output_type -> mandate.v1.RejectProposalResponse
+	33, // 67: mandate.v1.ProposalService.DismissProposal:output_type -> mandate.v1.DismissProposalResponse
+	35, // 68: mandate.v1.ProposalService.RecordVerdict:output_type -> mandate.v1.RecordVerdictResponse
+	17, // 69: mandate.v1.ProposalService.RedeliverProposal:output_type -> mandate.v1.RedeliverProposalResponse
+	15, // 70: mandate.v1.ProposalService.SettleDelivery:output_type -> mandate.v1.SettleDeliveryResponse
+	1,  // 71: mandate.v1.ProposalService.GetOverview:output_type -> mandate.v1.GetOverviewResponse
+	63, // [63:72] is the sub-list for method output_type
+	54, // [54:63] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_mandate_v1_proposals_proto_init() }
@@ -3591,14 +3731,14 @@ func file_mandate_v1_proposals_proto_init() {
 	}
 	file_mandate_v1_actions_proto_init()
 	file_mandate_v1_evidence_proto_init()
-	file_mandate_v1_proposals_proto_msgTypes[23].OneofWrappers = []any{}
+	file_mandate_v1_proposals_proto_msgTypes[24].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mandate_v1_proposals_proto_rawDesc), len(file_mandate_v1_proposals_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   35,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

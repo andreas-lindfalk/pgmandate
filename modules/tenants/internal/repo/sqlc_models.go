@@ -152,6 +152,7 @@ type MandateMandate struct {
 	ConditionPlan []byte
 	CreatedAt     time.Time
 	AtMost        []byte
+	Examples      []byte
 }
 
 type MandateNotifier struct {
@@ -209,6 +210,7 @@ type MandateProposal struct {
 	AsOf            *time.Time
 	KeyField        *string
 	KeyValue        []byte
+	CaseRef         *string
 }
 
 type MandateSession struct {

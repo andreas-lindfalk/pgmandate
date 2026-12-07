@@ -263,3 +263,73 @@ test("The inbox works by keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]{36}/);
 });
+
+// A case is in the address: the list shows the agent's attempts at it, and
+// a proposal's page lists them all, saying which a later run tried again
+// (the large demo's shadow agent tries ticket T-10017 twice, in two runs).
+test("A case lists its attempts, and a proposal's page says which was tried again", async ({ page }) => {
+  await page.goto("/inbox?view=history&case=ticket:T-10017");
+  await expect(page.locator("#inbox-panel")).toContainText("Case:");
+  const rows = page.locator("#inbox-panel ul > li > button");
+  await expect(rows).toHaveCount(2);
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]{36}\?view=history&case=ticket/);
+  const attempts = page.locator("section[aria-labelledby='case-heading']");
+  await expect(attempts).toContainText("2 proposals at case");
+  await expect(attempts).toContainText("ticket:T-10017");
+  const links = attempts.locator("ol > li > a");
+  await expect(links).toHaveCount(2);
+  // Newest first: the second run's attempt, then the first run's, which it
+  // tried again.
+  await expect(links.nth(0)).toContainText("-again");
+  await expect(links.nth(0)).not.toContainText("tried again later");
+  await expect(links.nth(1)).toContainText("tried again later");
+  await expect(links.filter({ hasText: "this one" })).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("main")).toContainText("case ticket:T-10017");
+
+  // The other attempt opens from the list, and the case's link in History
+  // names the agent too.
+  const first = new URL(page.url()).pathname;
+  await links.filter({ hasNotText: "this one" }).click();
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe(first);
+  await expect(links.filter({ hasText: "this one" })).toHaveAttribute("href", new RegExp(new URL(page.url()).pathname));
+  await attempts.getByRole("link", { name: "List the case in History" }).click();
+  await expect(page).toHaveURL(/view=history&case=ticket%3AT-10017&agent=[0-9a-f-]{36}/);
+  await expect(page.locator("#inbox-panel ul > li > button")).toHaveCount(2);
+
+  // Lifted, the list is every proposal again.
+  await page.getByRole("button", { name: "show every proposal" }).click();
+  await expect(page).not.toHaveURL(/case=/);
+});
+
+// A dry run a mandate would allow says what that rests on, with a link to
+// a try of the mandate, filled in; the try judges the latest attempt at
+// each case, unless asked for every attempt (the large demo's shadow agent
+// is in dry run under TRIAGE-DRY-01, and tries some tickets twice).
+test("A dry run's would allow links to a try, which counts the latest attempt at each case", async ({ page }) => {
+  await page.goto("/inbox?view=history&case=ticket:T-10017");
+  const rows = page.locator("#inbox-panel ul > li > button");
+  await expect(rows).toHaveCount(2);
+  // The first run's attempt, made early, which the mandate would allow.
+  await rows.nth(1).click();
+  await expect(page.locator("main")).toContainText("A dry run spends nothing, so each is judged against what live executions have spent");
+  await page.getByRole("link", { name: "try this mandate against the record" }).click();
+  await expect(page).toHaveURL(/\/mandates\?try=1&agent=[0-9a-f-]{36}&action=tickets\.\*/);
+  const dialog = page.getByRole("dialog", { name: "Try a mandate" });
+  await expect(dialog).toBeVisible();
+  const tryIt = dialog.getByRole("button", { name: "Try against the record" });
+  await tryIt.click();
+  await expect(dialog).toContainText(/earlier attempts? at a case (was|were) set aside/, { timeout: 30_000 });
+  await expect(dialog).toContainText("only its latest attempt at each case in this time is judged");
+
+  // Every attempt: the terms changed, so the figures go until it is tried again.
+  await dialog.getByRole("checkbox", { name: /Judge every attempt/ }).check();
+  await expect(dialog).toContainText("The terms have changed since the last try.");
+  await tryIt.click();
+  await expect(dialog).toContainText("Every attempt at a case is judged.", { timeout: 30_000 });
+  await expect(dialog).not.toContainText("set aside");
+
+  // Closed, the link is spent: the page is the mandates list again.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/mandates$/);
+});

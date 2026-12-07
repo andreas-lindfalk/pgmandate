@@ -1,6 +1,7 @@
 package proposals
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,10 @@ type TryInput struct {
 	// Since and Until bound when the proposals were made, from Since and
 	// before Until; nil leaves that end open.
 	Since, Until *time.Time
+	// EveryAttempt judges every proposal. Without it, a proposal the agent
+	// made a later attempt at the case after, within the window, is set
+	// aside as an earlier attempt (docs/design-try-second-round.md, 2).
+	EveryAttempt bool
 	// Check, when set, checks the draft inside the try's own read
 	// transaction and returns its condition compiled, which then replaces
 	// Plan: the draft is checked against the same snapshot the record is
@@ -44,9 +49,11 @@ type TryInput struct {
 
 // TriedProposal is one proposal as the draft would have judged it.
 type TriedProposal struct {
-	Id         uuid.UUID
-	AgentId    uuid.UUID
-	Action     string
+	Id      uuid.UUID
+	AgentId uuid.UUID
+	Action  string
+	// CaseRef is the case the agent named, empty for none.
+	CaseRef    string
 	Title      string
 	Risk       string
 	Status     string
@@ -56,6 +63,12 @@ type TriedProposal struct {
 	// Reason is why the draft would have left it to a person, a skip reason
 	// as an execution writes it; empty when allowed.
 	Reason string
+	// Unmet, for a proposal left with condition_not_met, are the
+	// comparisons that stood in the way, as the service's evaluator names
+	// them. Empty when that evaluator found the condition to hold where the
+	// database did not, which the differential tests rule out: the
+	// proposal is then counted under the condition as a whole.
+	Unmet []mandates.UnmetTerm
 	// Verdict and VerdictReason are the person's, empty when nobody gave one.
 	Verdict       string
 	VerdictReason string
@@ -117,6 +130,43 @@ func (l *TryList) add(p TriedProposal) {
 	}
 }
 
+// TryTerm counts one comparison of the draft's condition over the
+// proposals it stood in the way of (docs/design-try-second-round.md, 3).
+type TryTerm struct {
+	// Text is the comparison as the condition writes it.
+	Text string
+	// Failed counts the proposals it did not hold for; Alone, those of them
+	// that would have met the condition had it alone held; Unknown, those
+	// where it could not be compared, a field missing or of another type;
+	// Approved, those a person approved unedited.
+	Failed, Alone, Unknown, Approved int64
+}
+
+// TryNoActions is the records of no action in the try's part of the
+// record (docs/design-try-second-round.md, 4).
+type TryNoActions struct {
+	// Records counts them all; Considered, those that considered an action
+	// the draft covers; Agreed and Rejected, those of Considered a person
+	// agreed with or rejected.
+	Records, Considered, Agreed, Rejected int64
+}
+
+// TryAside is what a try reads and does not judge: records of no action,
+// and earlier attempts at a case.
+type TryAside struct {
+	// Missed counts records of no action a person rejected naming an
+	// action the draft covers, latest attempts only unless every attempt
+	// is judged.
+	Missed    int64
+	NoActions TryNoActions
+	// EarlierAttempts counts the proposals set aside as earlier attempts,
+	// and EarlierObjected those of them a person rejected or edited.
+	EarlierAttempts, EarlierObjected int64
+	// EarlierMissed counts the records of no action set aside as earlier
+	// attempts that a person rejected naming an action the draft covers.
+	EarlierMissed int64
+}
+
 // TryResult is what a draft would have done to the record.
 type TryResult struct {
 	Judged, Allowed, Left int64
@@ -130,8 +180,26 @@ type TryResult struct {
 	Passed         TryList
 	PassedByReason map[string]int64
 	// Missed counts records of no action a person rejected naming an
-	// action the draft covers.
-	Missed int64
+	// action the draft covers, and NoActions the records of no action in
+	// all: latest attempts only unless every attempt is judged, as the
+	// proposals are. EarlierMissed counts the misses set aside.
+	Missed    int64
+	NoActions TryNoActions
+	// EarlierAttempts counts the proposals not judged because the agent
+	// made a later attempt at their case within the window, and
+	// EarlierObjected those of them a person rejected or edited: an agent
+	// that reused a case reference would take a rejection out of the
+	// figures, and this keeps it in sight. EarlierMissed does the same for
+	// a record of no action a person rejected naming an action the draft
+	// covers, set aside by a later attempt, which may or may not have
+	// corrected it. All zero with every attempt.
+	EarlierAttempts, EarlierObjected, EarlierMissed int64
+	// Terms counts the comparisons that stood in the way of the proposals
+	// left with condition_not_met, the most failed first, and
+	// ConditionWhole those of them where the service's evaluator named
+	// none: counted under the condition as a whole.
+	Terms          []TryTerm
+	ConditionWhole int64
 	// WithoutFacts counts the proposals of an action that declares facts
 	// with none attested by their first completed check (made before
 	// checks, or their check failed or was refused): left with
@@ -213,8 +281,31 @@ func (s *Service) takeTryPlace(tenantId uuid.UUID) (func(), error) {
 // person of the tenant may; it reads one snapshot and writes nothing.
 func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 	result := TryResult{LeftByReason: map[string]int64{}, PassedByReason: map[string]int64{}}
-	missed, err := s.TryEach(ctx, input, func(tried TriedProposal) error {
+	terms := map[string]*TryTerm{}
+	aside, err := s.TryEach(ctx, input, func(tried TriedProposal) error {
 		result.Judged++
+		if tried.Reason == mandates.SkipConditionUnmet {
+			if len(tried.Unmet) == 0 {
+				result.ConditionWhole++
+			}
+			for _, u := range tried.Unmet {
+				term, ok := terms[u.Text]
+				if !ok {
+					term = &TryTerm{Text: u.Text}
+					terms[u.Text] = term
+				}
+				term.Failed++
+				if u.Alone {
+					term.Alone++
+				}
+				if u.Unknown {
+					term.Unknown++
+				}
+				if tried.Verdict == VerdictApprove {
+					term.Approved++
+				}
+			}
+		}
 		if tried.Reason == SkipFactsMissing {
 			result.WithoutFacts++
 		}
@@ -256,7 +347,15 @@ func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 	if err != nil {
 		return TryResult{}, err
 	}
-	result.Missed = missed
+	result.Missed, result.NoActions = aside.Missed, aside.NoActions
+	result.EarlierAttempts, result.EarlierObjected, result.EarlierMissed = aside.EarlierAttempts, aside.EarlierObjected, aside.EarlierMissed
+	for _, term := range terms {
+		result.Terms = append(result.Terms, *term)
+	}
+	// The comparison most in the way first, then those enough alone.
+	slices.SortFunc(result.Terms, func(a, b TryTerm) int {
+		return cmp.Or(cmp.Compare(b.Failed, a.Failed), cmp.Compare(b.Alone, a.Alone), cmp.Compare(a.Text, b.Text))
+	})
 	newestFirst(result.Objected.Proposals)
 	newestFirst(result.Passed.Proposals)
 	return result, nil
@@ -264,25 +363,25 @@ func (s *Service) Try(ctx context.Context, input TryInput) (TryResult, error) {
 
 // TryEach is Try one proposal at a time: it calls fn with each proposal the
 // draft covers, as the draft would have judged it, in the order proposed,
-// and returns how many records of no action a person rejected naming an
-// action the draft covers.
+// and returns what it read and did not judge: the records of no action,
+// and the earlier attempts it set aside.
 //
 // The gate is the one Execute runs, with the actions as they are now; the
 // database answers the risk limit and the condition with the functions an
 // execution uses; the budget is counted per UTC calendar month in the order
 // the proposals were made, every proposal counting, dry run or not.
-func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProposal) error) (int64, error) {
+func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProposal) error) (TryAside, error) {
 	a, ok := actor.From(ctx)
 	if !ok || a.Kind != actor.Person {
-		return 0, fault.New(fault.PermissionDenied, "only a person tries a mandate")
+		return TryAside{}, fault.New(fault.PermissionDenied, "only a person tries a mandate")
 	}
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
-		return 0, fault.New(fault.InvalidArgument, "no tenant in scope")
+		return TryAside{}, fault.New(fault.InvalidArgument, "no tenant in scope")
 	}
 	giveBack, err := s.takeTryPlace(tenantId)
 	if err != nil {
-		return 0, err
+		return TryAside{}, err
 	}
 	defer giveBack()
 	ctx, cancel := context.WithTimeoutCause(ctx, tryTimeout, errTryTimeout)
@@ -297,7 +396,7 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 	// "at most"; and what was carried out per action and key, for a cap.
 	allowedAt := make([]tryWindow, len(input.AtMost))
 	carried := map[string]*tryWindow{}
-	var missed int64
+	var aside TryAside
 	err = db.InReadTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if input.Check != nil {
 			plan, err := input.Check(ctx, tx)
@@ -306,13 +405,26 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 			}
 			input.Plan = plan
 		}
+		// The comparisons that stood in the way are named by the service's
+		// evaluator, which the differential tests hold to the database's.
+		var terms *mandates.TermReader
+		if input.Plan != nil {
+			var plan mandates.Plan
+			if err := json.Unmarshal(input.Plan, &plan); err != nil {
+				return err
+			}
+			terms = mandates.NewTermReader(plan)
+		}
 		q := repo.New(tx)
-		var err error
-		missed, err = q.TryMissed(ctx, repo.TryMissedParams{
-			AgentId: input.AgentId, Actions: input.Actions, Since: input.Since, Until: input.Until,
+		noActions, err := q.TryNoActions(ctx, repo.TryNoActionsParams{
+			AgentId: input.AgentId, Actions: input.Actions, Since: input.Since, Until: input.Until, EveryAttempt: input.EveryAttempt,
 		})
 		if err != nil {
 			return err
+		}
+		aside.Missed, aside.EarlierMissed = noActions.Missed, noActions.EarlierMissed
+		aside.NoActions = TryNoActions{
+			Records: noActions.Records, Considered: noActions.Considered, Agreed: noActions.Agreed, Rejected: noActions.Rejected,
 		}
 		// Before every proposal: no row is made before the epoch.
 		afterAt, afterId := time.Unix(0, 0).UTC(), uuid.Nil
@@ -320,6 +432,7 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 			rows, err := q.TryPage(ctx, repo.TryPageParams{
 				MaxRisk: input.MaxRisk, Plan: input.Plan, AgentId: input.AgentId, Actions: input.Actions,
 				Since: input.Since, Until: input.Until, AfterAt: afterAt, AfterId: afterId, PageSize: tryPageSize,
+				EveryAttempt: input.EveryAttempt,
 			})
 			if err != nil {
 				return err
@@ -334,8 +447,29 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 					seen = found{action, present}
 					actionsSeen[row.Action] = seen
 				}
+				// What the draft leaves and a person in fact approved was
+				// carried out all the same, and counts for its key from
+				// when it was decided, under the key approved. So does an
+				// earlier attempt that was carried out, by a person or by a
+				// mandate: the try does not judge it, but it happened, and
+				// a live execution of the later attempt would count it.
+				carriedForKey := func(executedToo bool) {
+					done := row.Status == StatusApproved || executedToo && row.Status == StatusExecuted
+					if done && row.DecidedAt != nil && seen.ok && seen.action.PerKey != nil &&
+						row.DecidedKey != "" && row.KeyField == seen.action.KeyField {
+						capOf(carried, row.Action, row.KeyField, row.DecidedKey).add(*row.DecidedAt)
+					}
+				}
+				if row.EarlierAttempt {
+					aside.EarlierAttempts++
+					if v := deref(row.Verdict); v == VerdictReject || v == VerdictEdit {
+						aside.EarlierObjected++
+					}
+					carriedForKey(true)
+					continue
+				}
 				tried := TriedProposal{
-					Id: row.Id, AgentId: row.AgentId, Action: row.Action, Title: row.Title, Risk: row.Risk,
+					Id: row.Id, AgentId: row.AgentId, Action: row.Action, CaseRef: row.CaseRef, Title: row.Title, Risk: row.Risk,
 					Status: row.Status, DryRun: row.DryRun, ProposedAt: row.CreatedAt,
 					Verdict: deref(row.Verdict), VerdictReason: deref(row.VerdictReason),
 				}
@@ -375,6 +509,17 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 					tried.Reason = mandates.SkipRiskAbove
 				case !row.ConditionHolds:
 					tried.Reason = mandates.SkipConditionUnmet
+					if terms != nil {
+						// The facts the database read: those attested, for an
+						// action that declares facts now.
+						var attested json.RawMessage
+						if hasFacts && check != nil && check.Outcome == facts.OutcomeAttested {
+							attested = check.Facts
+						}
+						if holds, unmet := terms.Unmet(row.Action, row.ProposedPayload, attested); !holds {
+							tried.Unmet = unmet
+						}
+					}
 				case spent[period] >= input.BudgetCount:
 					tried.Reason = mandates.SkipBudgetSpent
 				default:
@@ -396,12 +541,8 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 						}
 					}
 				}
-				// What the draft leaves and a person in fact approved was
-				// carried out all the same, and counts for its key from
-				// when it was decided, under the key approved.
-				if !tried.Allowed && row.Status == StatusApproved && row.DecidedAt != nil && seen.ok && seen.action.PerKey != nil &&
-					row.DecidedKey != "" && row.KeyField == seen.action.KeyField {
-					capOf(carried, row.Action, row.KeyField, row.DecidedKey).add(*row.DecidedAt)
+				if !tried.Allowed {
+					carriedForKey(false)
 				}
 				if err := fn(tried); err != nil {
 					return err
@@ -416,11 +557,11 @@ func (s *Service) TryEach(ctx context.Context, input TryInput, fn func(TriedProp
 	})
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errTryTimeout) {
-			return 0, fault.New(fault.FailedPrecondition, "the try took longer than "+tryTimeout.String()+": narrow it to one agent or a window")
+			return TryAside{}, fault.New(fault.FailedPrecondition, "the try took longer than "+tryTimeout.String()+": narrow it to one agent or a window")
 		}
-		return 0, fault.FromDb(err)
+		return TryAside{}, fault.FromDb(err)
 	}
-	return missed, nil
+	return aside, nil
 }
 
 // editPasses says whether the payload a person approved with an edit would

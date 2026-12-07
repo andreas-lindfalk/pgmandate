@@ -1002,8 +1002,9 @@ func (p Plan) unmet(d subject, negated, showFacts bool) []string {
 	return []string{p.describe(d, negated, showFacts)}
 }
 
-// describe writes a comparison back as text, with the value it found.
-func (p Plan) describe(d subject, negated, showFacts bool) string {
+// text writes a comparison back as the condition writes it, under a not
+// when negated, without any value a payload has.
+func (p Plan) text(negated bool) string {
 	field := pathText(p.Path)
 	var text string
 	switch p.Op {
@@ -1023,6 +1024,13 @@ func (p Plan) describe(d subject, negated, showFacts bool) string {
 	if negated {
 		text = "!(" + text + ")"
 	}
+	return text
+}
+
+// describe writes a comparison back as text, with the value it found.
+func (p Plan) describe(d subject, negated, showFacts bool) string {
+	field := pathText(p.Path)
+	text := p.text(negated)
 	if len(p.Path) > 0 && p.Path[0] == varFacts {
 		switch {
 		case !d.hasFacts:

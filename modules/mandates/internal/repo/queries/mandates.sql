@@ -2,9 +2,33 @@
 -- A grant holds at once, by the clock of the database, which every check of
 -- it reads. Its days are counted in hours, so a daylight saving change in
 -- the time zone of the session never makes them an hour longer or shorter.
-INSERT INTO mandate.mandates (id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, valid_from, valid_until, condition, condition_plan, at_most)
+INSERT INTO mandate.mandates (id, tenant_id, agent_id, actions, max_risk, budget_count, policy_ref, department, valid_from, valid_until, condition, condition_plan, at_most, examples)
 VALUES (@id, @tenant_id, sqlc.narg('agent_id'), @actions::text[], @max_risk, @budget_count, @policy_ref, sqlc.narg('department'),
-    now(), now() + @lasts::interval, sqlc.narg('condition'), sqlc.narg('condition_plan'), @at_most::jsonb);
+    now(), now() + @lasts::interval, sqlc.narg('condition'), sqlc.narg('condition_plan'), @at_most::jsonb, @examples::jsonb);
+
+-- name: SetExamples :execrows
+-- A mandate's examples, changed in place while it is in force: they never
+-- widen what it allows, so its budget keeps counting.
+UPDATE mandate.mandates SET examples = @examples::jsonb
+WHERE id = @id AND revoked_at IS NULL AND valid_until > now();
+
+-- name: LockLiveCovering :many
+-- The mandates in force, for any agent, that cover the action: those whose
+-- examples a change of the action is judged against. Locked to share, after
+-- the action's row the change holds, so a change of their examples under
+-- way commits first and is read as it is then, as it locks the actions its
+-- examples name before the mandate.
+SELECT * FROM mandate.mandates
+WHERE mandate.covers(actions, @action::text)
+    AND revoked_at IS NULL AND valid_from <= now() AND valid_until > now()
+ORDER BY created_at, id
+FOR SHARE;
+
+-- name: LockActionsToShare :exec
+-- The tenant's definitions of the actions, those it has, locked to share
+-- as an execution locks its action: a change of them waits for the
+-- transaction, which judges examples against them as they are.
+SELECT 1 FROM mandate.actions WHERE key = ANY(@keys::text[]) ORDER BY key FOR SHARE;
 
 -- name: LockMandate :one
 -- Takes the mandate's row lock, which an execution under it takes before

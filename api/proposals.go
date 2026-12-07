@@ -127,7 +127,7 @@ func toProposal(p proposals.Proposal, agentName, skipReason string, delivery *de
 		DecidedAt: tsText(p.DecidedAt), DecisionNote: p.DecisionNote, CreatedAt: tsText(&p.CreatedAt), ExecutionBasis: toBasis(p.ExecutionBasis),
 		SkipReason: skipReason, ProposedPayloadJson: string(p.ProposedPayload), Rationale: p.Rationale, DryRun: p.DryRun,
 		Kind: p.Kind, NoActionReason: p.NoActionReason, AsOf: tsPtr(p.AsOf),
-		KeyField: p.KeyField, KeyJson: string(p.KeyValue),
+		KeyField: p.KeyField, KeyJson: string(p.KeyValue), CaseRef: p.CaseRef,
 		Provenance: &mandatev1.Provenance{
 			Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		},
@@ -205,7 +205,7 @@ func (h *proposalHandler) enrich(ctx context.Context, list []proposals.Proposal)
 
 func (h *proposalHandler) ListProposals(ctx context.Context, req *mandatev1.ListProposalsRequest) (*mandatev1.ListProposalsResponse, error) {
 	filter := proposals.Filter{Status: req.GetStatus(), OldestFirst: req.GetOldestFirst(), DryRun: req.DryRun, NoActions: req.GetNoActions(),
-		Limit: int(req.GetLimit()), Action: req.GetAction(), Search: req.GetSearch(), Delivery: req.GetDelivery()}
+		Limit: int(req.GetLimit()), Action: req.GetAction(), Search: req.GetSearch(), Delivery: req.GetDelivery(), CaseRef: req.GetCaseRef()}
 	if utf8.RuneCountInString(filter.Search) > maxSearch {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("a search is at most %d characters", maxSearch))
 	}
@@ -391,6 +391,11 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		return nil, fault.ToConnect(err)
 	}
 	resp := &mandatev1.GetProposalResponse{Proposal: out[0]}
+	if p.CaseRef != "" {
+		if err := h.caseAttempts(ctx, p, resp); err != nil {
+			return nil, fault.ToConnect(err)
+		}
+	}
 	if p.Kind == proposals.KindAction {
 		checks, err := h.kernel.Facts.History(ctx, id)
 		if err != nil {
@@ -437,6 +442,61 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 		resp.History = append(resp.History, toEvent(e, names))
 	}
 	return resp, nil
+}
+
+// caseAttempts adds to a proposal's page what its agent made for its case,
+// and marks each that has a later attempt, the proposal itself included.
+// Each attempt is a summary (attemptView), read with one query beside the
+// attempts themselves: the page is read again every few seconds while it
+// is open, and a case may have fifty attempts.
+func (h *proposalHandler) caseAttempts(ctx context.Context, p proposals.Proposal, resp *mandatev1.GetProposalResponse) error {
+	attempts, more, err := h.kernel.Proposals.Attempts(ctx, p.AgentId, p.CaseRef)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, 0, len(attempts))
+	for _, a := range attempts {
+		ids = append(ids, a.Proposal.Id)
+	}
+	verdicts, err := h.kernel.Proposals.VerdictsOf(ctx, ids)
+	if err != nil {
+		return err
+	}
+	views := make([]*mandatev1.Proposal, 0, len(attempts))
+	found := false
+	for _, a := range attempts {
+		view := attemptView(a.Proposal, resp.Proposal.GetAgentName())
+		if v, ok := verdicts[a.Proposal.Id]; ok {
+			view.Verdict = toVerdict(v)
+			view.Verdict.PayloadJson = ""
+		}
+		view.EarlierAttempt = a.EarlierAttempt
+		views = append(views, view)
+		if a.Proposal.Id == p.Id {
+			resp.Proposal.EarlierAttempt, found = a.EarlierAttempt, true
+		}
+	}
+	if !found {
+		// Older than the attempts read: there are later ones.
+		earlier, err := h.kernel.Proposals.EarlierAttempts(ctx, []proposals.Proposal{p})
+		if err != nil {
+			return err
+		}
+		_, resp.Proposal.EarlierAttempt = earlier[p.Id]
+	}
+	resp.CaseAttempts, resp.MoreCaseAttempts = views, more
+	return nil
+}
+
+// attemptView is what the list of a case's attempts shows of one: what it
+// was, of which run, and what became of it. Its payload, rationale,
+// evidence, delivery and reason to wait are on its own page, not here.
+func attemptView(p proposals.Proposal, agentName string) *mandatev1.Proposal {
+	return &mandatev1.Proposal{
+		Id: p.Id.String(), AgentId: p.AgentId.String(), AgentName: agentName, RunId: p.RunId, Action: p.Action, Kind: p.Kind,
+		Risk: p.ShownRisk(), Title: p.Title, Status: p.ShownStatus(), DryRun: p.DryRun, Edited: p.Edited,
+		DecidedAt: tsText(p.DecidedAt), CreatedAt: tsText(&p.CreatedAt), CaseRef: p.CaseRef,
+	}
 }
 
 func (h *proposalHandler) ApproveProposal(ctx context.Context, req *mandatev1.ApproveProposalRequest) (*mandatev1.ApproveProposalResponse, error) {
@@ -611,6 +671,13 @@ func (h *proposalHandler) GetOverview(ctx context.Context, req *mandatev1.GetOve
 			MandateId: b.Mandate.Id.String(), PolicyRef: b.Mandate.PolicyRef, AgentId: idText(b.Mandate.AgentId), Actions: b.Mandate.Actions,
 			Used: b.Used, BudgetCount: b.Mandate.BudgetCount,
 		})
+	}
+	for _, n := range o.ExamplesNotHolding {
+		row := &mandatev1.ExamplesNotHolding{MandateId: n.Mandate.Id.String(), PolicyRef: n.Mandate.PolicyRef}
+		for _, r := range n.Examples {
+			row.Examples = append(row.Examples, r.String())
+		}
+		resp.ExamplesNotHolding = append(resp.ExamplesNotHolding, row)
 	}
 	return resp, nil
 }

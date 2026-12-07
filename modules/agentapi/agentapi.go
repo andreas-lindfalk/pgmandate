@@ -200,6 +200,7 @@ const (
 	uuidForm   = "a UUID, as propose and list_proposals return it"
 	actionForm = "lowercase words of letters, digits and _, each starting with a letter and joined by dots, at most 100 characters in all, such as tickets.create"
 	runForm    = "1 to 100 letters, digits and . _ : -"
+	caseForm   = "the case's own id in a run id's form, 1 to 100 letters, digits and . _ : -, such as ticket:48211"
 	statusForm = "one of pending, approved, rejected, executed, withdrawn, expired, would_allow or dismissed"
 )
 

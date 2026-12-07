@@ -178,10 +178,14 @@ type Proposal struct {
 	Kind           string
 	NoActionReason string
 	RunId          string
-	Action         string
-	Risk           string
-	Title          string
-	Payload        json.RawMessage
+	// CaseRef is the agent's name for the case the proposal answers, the
+	// same in every attempt at it; empty for none
+	// (docs/design-try-second-round.md). Nothing that decides reads it.
+	CaseRef string
+	Action  string
+	Risk    string
+	Title   string
+	Payload json.RawMessage
 	// ProposedPayload is the payload as the agent proposed it, before any
 	// edit.
 	ProposedPayload json.RawMessage
@@ -286,6 +290,10 @@ type Input struct {
 	// case: refused on a live proposal and after now. It is part of what
 	// the idempotency key names.
 	AsOf *time.Time
+	// CaseRef names the case the proposal answers, such as a ticket's id,
+	// the same in every attempt at it; empty for none. It has a run id's
+	// form, and is part of what the idempotency key names.
+	CaseRef string
 }
 
 // Evidence is one thing the agent looked at: where, an id a person can
@@ -373,6 +381,8 @@ type Filter struct {
 	Action string
 	// RunId keeps the proposals the agent made under one run id.
 	RunId string
+	// CaseRef keeps the proposals made for one case.
+	CaseRef string
 	// OldestFirst orders a queue as it is worked.
 	OldestFirst bool
 	// DryRun keeps only dry runs (true) or only live proposals (false);
@@ -443,8 +453,8 @@ func likePattern(text string) string {
 
 // queryFilters are the filters List and CountBy share.
 type queryFilters struct {
-	status, runId, action, kind, mandateId, search, delivery, check *string
-	since                                                           *time.Time
+	status, runId, caseRef, action, kind, mandateId, search, delivery, check *string
+	since                                                                    *time.Time
 }
 
 func (f Filter) query(now time.Time) queryFilters {
@@ -454,6 +464,9 @@ func (f Filter) query(now time.Time) queryFilters {
 	}
 	if f.RunId != "" {
 		q.runId = &f.RunId
+	}
+	if f.CaseRef != "" {
+		q.caseRef = &f.CaseRef
 	}
 	if f.Action != "" {
 		q.action = &f.Action
@@ -580,13 +593,17 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 	case !keyPattern.MatchString(input.IdempotencyKey):
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the idempotency key is 1 to 200 printable ASCII characters without spaces, such as run-9:step-3")
 	}
+	if err := checkCaseRef(input.CaseRef); err != nil {
+		return Proposal{}, false, err
+	}
 	if err := checkNumbers(input.Payload); err != nil {
 		return Proposal{}, false, err
 	}
-	request, err := requestHash(input.Action, input.Payload, input.AsOf)
+	hash, err := requestHash(input.Action, input.Payload, input.AsOf)
 	if err != nil {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the payload must be a JSON object")
 	}
+	request := request{hash: hash, caseRef: input.CaseRef}
 	// A repeat is answered before anything is checked against the action
 	// as it is today: the action may have been removed or its schema
 	// changed since, and the agent still has to learn that its request was
@@ -680,8 +697,9 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		}
 		id, err := q.InsertProposal(ctx, repo.InsertProposalParams{
 			Id: uuid.New(), TenantId: tenantId, AgentId: a.Id, Action: action.Key, Risk: risk, Title: title,
-			Payload: payload, Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request,
+			Payload: payload, Flags: flags, IdempotencyKey: input.IdempotencyKey, RequestHash: request.hash,
 			Rationale: rationale, Evidence: evidenceJson, Provenance: provenanceJson, Kind: KindAction, AsOf: input.AsOf,
+			CaseRef: optional(input.CaseRef),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Another copy of the request got there first, between the
@@ -721,7 +739,7 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		}
 		fields := map[string]any{
 			"action": action.Key, "risk": risk, "flags": flags, "titleChars": utf8.RuneCountInString(title),
-			"payloadSha256": payloadDigest, "requestSha256": hex.EncodeToString(request),
+			"payloadSha256": payloadDigest, "requestSha256": hex.EncodeToString(request.hash),
 			"rationaleSha256": rationaleDigest, "evidenceSha256": evidenceDigest, "evidenceItems": len(evidence),
 		}
 		provenance := map[string]any{}
@@ -733,6 +751,9 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 		fields["provenance"] = provenance
 		if result.AsOf != nil {
 			fields["asOf"] = result.AsOf.UTC().Format(time.RFC3339Nano)
+		}
+		if err := logCaseRef(fields, result.CaseRef); err != nil {
+			return err
 		}
 		tagged(fields, result.DryRun)
 		if len(action.Schema) > 0 {
@@ -927,6 +948,9 @@ func (s *Service) list(ctx context.Context, filter Filter, more bool) ([]Proposa
 	if err := checkCheck(filter.Check); err != nil {
 		return nil, false, err
 	}
+	if err := checkCaseFilter(filter.CaseRef); err != nil {
+		return nil, false, err
+	}
 	limit := filter.Limit
 	if limit <= 0 || limit > MaxListLimit {
 		limit = MaxListLimit
@@ -944,8 +968,8 @@ func (s *Service) list(ctx context.Context, filter Filter, more bool) ([]Proposa
 		q := filter.query(now)
 		params := repo.ListProposalsParams{
 			MaxRows: int32(rows), AgentId: filter.AgentId, DryRun: filter.DryRun, //nolint:gosec // bounded above
-			Status: q.status, RunId: q.runId, Action: q.action, Kind: q.kind, MandateId: q.mandateId, Search: q.search, Since: q.since,
-			Delivery: q.delivery, DecidedBy: filter.DecidedBy, CheckOutcome: q.check,
+			Status: q.status, RunId: q.runId, CaseRef: q.caseRef, Action: q.action, Kind: q.kind, MandateId: q.mandateId, Search: q.search,
+			Since: q.since, Delivery: q.delivery, DecidedBy: filter.DecidedBy, CheckOutcome: q.check,
 		}
 		if filter.After != nil {
 			params.AfterCreated, params.AfterId = &filter.After.CreatedAt, &filter.After.Id
@@ -975,6 +999,90 @@ func (s *Service) list(ctx context.Context, filter Filter, more bool) ([]Proposa
 	return result, false, nil
 }
 
+// MaxCaseAttempts is how many of a case's proposals Attempts reads.
+const MaxCaseAttempts = 50
+
+// Attempt is a proposal, or a record of no action, made for a case, and
+// whether it is an earlier attempt: the same agent made another for the
+// case after it, in another attempt (docs/design-try-second-round.md).
+type Attempt struct {
+	Proposal       Proposal
+	EarlierAttempt bool
+}
+
+// Attempts lists what one agent proposed, or recorded it would not, for
+// one case, newest first: at most MaxCaseAttempts, and whether there were
+// more. Each is a summary: what tells the attempts apart and what became of
+// them, without payload, rationale, evidence or key.
+func (s *Service) Attempts(ctx context.Context, agentId uuid.UUID, caseRef string) ([]Attempt, bool, error) {
+	if caseRef == "" {
+		return nil, false, fault.New(fault.InvalidArgument, "a case reference is required")
+	}
+	if err := checkCaseRef(caseRef); err != nil {
+		return nil, false, err
+	}
+	var result []Attempt
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		now, err := dbNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rows, err := repo.New(tx).CaseAttempts(ctx, repo.CaseAttemptsParams{AgentId: agentId, CaseRef: caseRef, MaxRows: MaxCaseAttempts + 1})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			p := Proposal{
+				Id: row.Id, AgentId: row.AgentId, RunId: deref(row.RunId), Action: row.Action, Kind: row.Kind, Risk: row.Risk,
+				Flags: slices.Clone(row.Flags), Title: row.Title, Status: row.Status, DryRun: row.DryRun, Edited: row.Edited,
+				CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), created: row.CreatedAt, ExpiresAt: row.ExpiresAt, CaseRef: deref(row.CaseRef),
+			}
+			if p.Flags == nil {
+				p.Flags = []string{}
+			}
+			if row.DecidedAt != nil {
+				at := row.DecidedAt.UTC().Format(time.RFC3339)
+				p.DecidedAt = &at
+			}
+			p.markPastDeadline(now)
+			result = append(result, Attempt{Proposal: p, EarlierAttempt: row.EarlierAttempt})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(result) > MaxCaseAttempts {
+		return result[:MaxCaseAttempts], true, nil
+	}
+	return result, false, nil
+}
+
+// EarlierAttempts says which of the proposals are earlier attempts at
+// their case, over the whole record, each with the newest of its agent's
+// proposals at the case, which is part of the latest attempt. Those
+// without a case reference never are, and are not asked about.
+func (s *Service) EarlierAttempts(ctx context.Context, list []Proposal) (map[uuid.UUID]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, p := range list {
+		if p.CaseRef != "" {
+			ids = append(ids, p.Id)
+		}
+	}
+	result := map[uuid.UUID]uuid.UUID{}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		earlier, err := repo.New(tx).EarlierAttempts(ctx, ids)
+		for _, row := range earlier {
+			result[row.Id] = row.LatestId
+		}
+		return err
+	})
+	return result, err
+}
+
 // Count is how many proposals of the tenant in scope have the status, or
 // how many there are at all when the status is empty; dryRun, when set,
 // counts only dry runs or only live proposals. noActions counts records of
@@ -995,6 +1103,9 @@ func (s *Service) CountBy(ctx context.Context, f Filter) (int64, error) {
 	if err := checkCheck(f.Check); err != nil {
 		return 0, err
 	}
+	if err := checkCaseFilter(f.CaseRef); err != nil {
+		return 0, err
+	}
 	var count int64
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		now, err := dbNow(ctx, tx)
@@ -1003,7 +1114,7 @@ func (s *Service) CountBy(ctx context.Context, f Filter) (int64, error) {
 		}
 		q := f.query(now)
 		count, err = repo.New(tx).CountProposals(ctx, repo.CountProposalsParams{
-			Status: q.status, AgentId: f.AgentId, RunId: q.runId, Action: q.action, DryRun: f.DryRun, Kind: q.kind,
+			Status: q.status, AgentId: f.AgentId, RunId: q.runId, CaseRef: q.caseRef, Action: q.action, DryRun: f.DryRun, Kind: q.kind,
 			MandateId: q.mandateId, Search: q.search, Since: q.since, Delivery: q.delivery, DecidedBy: f.DecidedBy, CheckOutcome: q.check,
 		})
 		return err
@@ -1366,9 +1477,18 @@ func (s *Service) decide(ctx context.Context, id uuid.UUID, status string, decis
 // have been. Hosts turn these into regression fixtures for the agents that
 // propose.
 type Exported struct {
-	ProposalId     uuid.UUID       `json:"proposalId"`
-	AgentId        uuid.UUID       `json:"agentId"`
-	RunId          string          `json:"runId,omitempty"`
+	ProposalId uuid.UUID `json:"proposalId"`
+	AgentId    uuid.UUID `json:"agentId"`
+	RunId      string    `json:"runId,omitempty"`
+	// CaseRef is the case the agent said it answered, and EarlierAttempt
+	// says the same agent made another attempt at it later: the record of
+	// a case is its latest attempt (docs/design-try-second-round.md).
+	// LatestAttempt names the newest of the agent's proposals at the case,
+	// part of that attempt, which an export narrowed by kind or dry run
+	// may not hold.
+	CaseRef        string          `json:"caseRef,omitempty"`
+	EarlierAttempt bool            `json:"earlierAttempt,omitempty"`
+	LatestAttempt  *uuid.UUID      `json:"latestAttempt,omitempty"`
 	Action         string          `json:"action"`
 	Risk           string          `json:"risk"`
 	Flags          []string        `json:"flags"`
@@ -1438,7 +1558,7 @@ type Exported struct {
 // one, and the agent's account when asked for.
 func NewExported(p Proposal, v Verdict, withAccount bool) Exported {
 	e := Exported{
-		ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, Action: p.Action, Risk: p.ShownRisk(), Flags: p.Flags, Title: p.Title,
+		ProposalId: p.Id, AgentId: p.AgentId, RunId: p.RunId, CaseRef: p.CaseRef, Action: p.Action, Risk: p.ShownRisk(), Flags: p.Flags, Title: p.Title,
 		Payload: p.Payload, Outcome: p.ShownStatus(), Edited: p.Edited, DecisionNote: p.DecisionNote, ExecutionBasis: p.ExecutionBasis,
 		Client: p.Provenance.Client, ClientVersion: p.Provenance.ClientVersion, Model: p.Provenance.Model, AgentVersion: p.Provenance.AgentVersion,
 		ProposedAt: p.CreatedAt, DryRun: p.DryRun,
@@ -1891,9 +2011,48 @@ func currentRisk(action Action, payload json.RawMessage) string {
 // without spaces. The table holds the same pattern.
 var keyPattern = regexp.MustCompile(`^[!-~]{1,200}$`)
 
+// casePattern is a case reference's form, a run id's, as the database
+// holds it (0023).
+var casePattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,100}$`)
+
+// caseForm says the form in words, for a refusal.
+const caseForm = "1 to 100 letters, digits and . _ : -, such as ticket:48211"
+
+// checkCaseRef refuses a case reference the database would: empty is none.
+func checkCaseRef(caseRef string) error {
+	if caseRef == "" || casePattern.MatchString(caseRef) {
+		return nil
+	}
+	return fault.New(fault.InvalidArgument, "a case reference is "+caseForm)
+}
+
+// checkCaseFilter refuses a filter by a case reference no proposal can
+// have, so a typo is not mistaken for a case with nothing in it.
+func checkCaseFilter(caseRef string) error {
+	if caseRef == "" || casePattern.MatchString(caseRef) {
+		return nil
+	}
+	return fault.New(fault.InvalidArgument, "a case filter is "+caseForm+", or empty for any")
+}
+
+// logCaseRef puts a case reference in a log event's fields, by digest: it
+// names someone else's request, and stays off the permanent record as a
+// payload does.
+func logCaseRef(fields map[string]any, caseRef string) error {
+	if caseRef == "" {
+		return nil
+	}
+	digest, err := events.Digest(caseRef)
+	if err != nil {
+		return err
+	}
+	fields["caseRefSha256"] = digest
+	return nil
+}
+
 // repeated finds the proposal an agent already made under a key. A key
 // that was used for something else is a conflict.
-func (s *Service) repeated(ctx context.Context, agentId uuid.UUID, key string, request []byte) (Proposal, bool, error) {
+func (s *Service) repeated(ctx context.Context, agentId uuid.UUID, key string, request request) (Proposal, bool, error) {
 	var first Proposal
 	found := false
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -1914,15 +2073,32 @@ func (s *Service) repeated(ctx context.Context, agentId uuid.UUID, key string, r
 	return first, found, nil
 }
 
+// request is what an agent asked for: its hash, and the case it names,
+// "" for none. The case is not in the hash, which is what a server older
+// than case references computes too, so that during a deploy a server of
+// either release recognises a repeat made through the other.
+type request struct {
+	hash    []byte
+	caseRef string
+}
+
 // sameRequest returns the proposal when it was made from this request.
 // The key names one request: the same key with something else in it is a
 // mistake the agent should hear about, not an old answer to a new
 // question. The comparison is with what was asked for, so a repeat is
 // recognised after a person has edited the proposal.
-func sameRequest(row repo.MandateProposal, request []byte) (Proposal, error) {
-	if !bytes.Equal(row.RequestHash, request) {
+//
+// The key names the case too: a proposal made with a case is never the
+// answer to a request with another case or none. A request that names a
+// case is the request of a proposal made without one, with all else the
+// same: a server older than case references stored it so, as one does
+// during a deploy, and the agent's retry must still get the first answer.
+// Nothing is done twice; the proposal keeps no case.
+func sameRequest(row repo.MandateProposal, request request) (Proposal, error) {
+	stored := deref(row.CaseRef)
+	if !bytes.Equal(row.RequestHash, request.hash) || (stored != "" && stored != request.caseRef) {
 		return Proposal{}, fault.New(fault.Conflict, fmt.Sprintf(
-			"this idempotency key was already used, at %s, for proposal %s (%s) with another action or payload, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
+			"this idempotency key was already used, at %s, for proposal %s (%s) with another action, payload, as_of or case_ref, another reason not to act, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
 			row.CreatedAt.UTC().Format(time.RFC3339), row.Id, row.Action))
 	}
 	return toProposal(row), nil
@@ -1978,8 +2154,8 @@ func truncate(text string, max int) string {
 // payload as it sent them, whatever the order of the fields or the
 // spacing, and the time it asks the facts as of, if any. Numbers keep
 // every digit, so two payloads that differ only far down a long number are
-// two requests. Without a time, the hash is what it was before times were
-// asked for.
+// two requests. Without a time, the hash is what it was before one could
+// be asked for. The case is compared beside it (sameRequest).
 func requestHash(action string, payload json.RawMessage, asOf *time.Time) ([]byte, error) {
 	if !json.Valid(payload) {
 		return nil, errors.New("proposals: the payload is not JSON")
@@ -2026,7 +2202,7 @@ func toProposal(row repo.MandateProposal) Proposal {
 		DecisionNote: deref(row.DecisionNote), CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), created: row.CreatedAt,
 		ExpiresAt: row.ExpiresAt, DeliverWithin: intervalDuration(row.DeliverWithin), DryRun: row.DryRun,
 		Kind: row.Kind, NoActionReason: deref(row.NoActionReason), AsOf: row.AsOf,
-		KeyField: deref(row.KeyField),
+		KeyField: deref(row.KeyField), CaseRef: deref(row.CaseRef),
 	}
 	if len(row.KeyValue) > 0 {
 		result.KeyValue = json.RawMessage(row.KeyValue)

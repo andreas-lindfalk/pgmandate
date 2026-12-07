@@ -78,13 +78,23 @@ type part struct {
 //
 // A new agent is registered and then limited, in two calls: it has no token
 // until a person issues one, so it proposes nothing in between.
+//
+// A mandate's examples never change what it allows, and are set in place
+// (docs/design-try-second-round.md, 6). A mandate that stays drops the
+// examples the file removes or changes before any action changes, and is
+// given the file's after the grants: an action the file loosens together
+// with the example that said it must not is then defined between the two,
+// and the file's examples are judged against the actions as the file has
+// them.
 const (
 	stepRevoke = iota
 	stepRestrict
 	stepPrune
+	stepDropExamples
 	stepAction
 	stepAgent
 	stepGrant
+	stepExamples
 )
 
 func one(step int, do func(ctx context.Context, r *run) ([]string, error)) []part {
@@ -118,6 +128,9 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 	// Actions: each as Define would store it, held against what is stored.
 	future := []actions.Action{}
 	wanted := map[string]bool{}
+	// defines are the actions applying defines, whose change a mandate's
+	// examples are judged against.
+	defines := map[string]bool{}
 	for _, a := range file.Actions {
 		wanted[a.Key] = true
 		in, err := a.input()
@@ -146,9 +159,11 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 		case !defined:
 			lines = append([]string{"defined; " + actionSummary(want)}, keyNotes(existing, want)...)
 			plan.Changes = append(plan.Changes, Change{Kind: KindAction, Op: Add, Name: a.Key, Lines: lines, parts: one(stepAction, define)})
+			defines[a.Key] = true
 		case len(lines) > 0:
 			lines = append(lines, keyNotes(existing, want)...)
 			plan.Changes = append(plan.Changes, Change{Kind: KindAction, Op: Alter, Name: a.Key, Lines: lines, parts: one(stepAction, define)})
+			defines[a.Key] = true
 		}
 	}
 	for _, key := range sortedKeys(have.actions) {
@@ -307,26 +322,38 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 	}
 
 	// Mandates: exact. One in the file and one in force are the same when
-	// every term is.
+	// every term is. Its examples are not terms: they are set in place.
 	var grants []wantedMandate
 	left := slices.Clone(have.mandates)
 	for i, m := range file.Mandates {
 		w := wantedMandate{file: m, terms: termsOf(m), index: i + 1}
+		var err error
+		if w.examples, err = examples(m.Examples); err != nil {
+			plan.Problems = append(plan.Problems, fmt.Sprintf("mandate %d (%s): %s", w.index, m.Policy, err))
+			continue
+		}
 		at := slices.IndexFunc(left, func(h heldMandate) bool { return h.matchable && h.terms.equal(w.terms) })
 		if at < 0 {
 			grants = append(grants, w)
 			continue
 		}
+		held := left[at]
 		left = slices.Delete(left, at, at+1)
 		// It stays as it is. What a grant would say of it, with the rest of
 		// the file applied, is said all the same: an action the same file
 		// changes may leave it allowing nothing.
-		if input, agent, problem := w.input(have, inFile, now); problem == "" && !w.file.Anyway {
-			_, problems := grantCheck(ctx, k, input, agent, future)
+		input, agent, problem := w.input(have, inFile, now)
+		termsHold := true
+		if problem == "" && !w.file.Anyway {
+			terms := input
+			terms.Examples = nil
+			_, problems, _ := grantCheck(ctx, k, terms, agent, future)
 			for _, p := range problems {
+				termsHold = termsHold && p.anyway
 				plan.Notes = append(plan.Notes, fmt.Sprintf("mandate %s stays in force, and a grant of it would be refused as things will be: %s", w.file.Policy, p))
 			}
 		}
+		plan.keep(ctx, k, w, held, keeping{input: input, agent: agent, problem: problem, termsHold: termsHold}, future, defines)
 	}
 	for _, w := range grants {
 		input, agent, problem := w.input(have, inFile, now)
@@ -334,7 +361,7 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 			plan.Problems = append(plan.Problems, problem)
 			continue
 		}
-		notes, problems := grantCheck(ctx, k, input, agent, future)
+		notes, problems, judged := grantCheck(ctx, k, input, agent, future)
 		for _, p := range problems {
 			// As at the grant: refused, unless the file says anyway, and
 			// then it is still said.
@@ -386,6 +413,7 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 			}
 		}
 		change := Change{Kind: KindMandate, Op: Add, Name: w.file.Policy, Lines: []string{w.terms.sentence()}, parts: []part{grant}}
+		var before []mandates.Example
 		if at := slices.IndexFunc(left, same); at >= 0 && others == 1 && countFunc(left, same) == 1 {
 			held := left[at]
 			left = slices.Delete(left, at, at+1)
@@ -397,9 +425,15 @@ func Build(ctx context.Context, k *pgmandate.Kernel, file File, now time.Time, o
 				change.Lines = append(change.Lines, "The new one's \"at most\" counts from zero too")
 			}
 			change.Counts = []string{fmt.Sprintf("The old one has allowed %d of %d this month", held.spent, held.terms.Budget)}
+			before = held.examples
 			change.parts = []part{{step: stepRevoke, do: func(ctx context.Context, r *run) ([]string, error) {
 				return nil, r.k.Mandates.Revoke(ctx, held.id)
 			}}, grant}
+		}
+		// The examples it is granted with, as judged against the actions
+		// as they will be; one that does not hold is a problem above.
+		if want, err := mandates.CheckExamples(w.file.Actions, w.examples); err == nil {
+			change.Lines = append(change.Lines, exampleLines(before, want, judged)...)
 		}
 		for _, n := range notes {
 			change.Lines = append(change.Lines, "note: "+n)
@@ -438,23 +472,174 @@ func (p problem) String() string {
 
 // grantCheck asks the grant's own checks of a mandate, over the actions as
 // they will be once the plan is applied: its terms and its condition
-// against their schemas, and whether it would allow anything as written.
-func grantCheck(ctx context.Context, k *pgmandate.Kernel, input mandates.Input, agent *agents.Agent, future []actions.Action) (notes []string, problems []problem) {
+// against their schemas, whether it would allow anything as written, and
+// its examples, each as judged. An example that does not hold is a problem
+// anyway does not pass.
+func grantCheck(ctx context.Context, k *pgmandate.Kernel, input mandates.Input, agent *agents.Agent, future []actions.Action) (notes []string, problems []problem, judged []pgmandate.ExampleResult) {
 	covered := make([]mandates.Covered, 0, len(future))
 	for _, a := range future {
 		covered = append(covered, mandates.Covered{Key: a.Key, Schema: a.Schema, FactsSchema: a.FactsSchema, FactsOnly: a.FactsOnly, ClaimFields: a.ClaimFields})
 	}
 	if err := input.CheckOver(covered); err != nil {
-		return nil, []problem{{text: fault.Message(err)}}
+		return nil, []problem{{text: fault.Message(err)}}, nil
 	}
 	check, err := k.CheckGrantOver(ctx, input, future, agent)
 	if err != nil {
-		return nil, []problem{{text: fault.Message(err)}}
+		return nil, []problem{{text: fault.Message(err)}}, nil
+	}
+	for _, line := range check.Failing {
+		problems = append(problems, problem{text: line + "; an example is not granted anyway: change the condition or the example"})
 	}
 	for _, p := range check.Problems {
 		problems = append(problems, problem{text: p, anyway: true})
 	}
-	return check.Notes, problems
+	return check.Notes, problems, check.Examples
+}
+
+// keeping is what is known of a mandate of the file that is in force as
+// written: the grant it would be, the agent as it will be, why it could not
+// be granted now, and whether its terms hold as things will be.
+type keeping struct {
+	input     mandates.Input
+	agent     *agents.Agent
+	problem   string
+	termsHold bool
+}
+
+// keep plans a mandate that stays in force: its examples, where they differ
+// from the file's, are set in place, and the mandate keeps its id, its
+// budget and its "at most". The file's examples are judged against the
+// actions as they will be. Set, they must all hold, as a person setting
+// them must. Left as they are, one that must wait and would be allowed
+// stands in the way of the action change that loosens it, which the
+// service refuses; one that must be allowed and would wait does not, since
+// nothing may stand in the way of making an action stricter: it is said.
+func (p *Plan) keep(ctx context.Context, k *pgmandate.Kernel, w wantedMandate, held heldMandate, kept keeping, future []actions.Action, defines map[string]bool) {
+	policy := w.file.Policy
+	want, err := mandates.CheckExamples(w.file.Actions, w.examples)
+	if err != nil {
+		p.Problems = append(p.Problems, fmt.Sprintf("mandate %d (%s): %s", w.index, policy, fault.Message(err)))
+		return
+	}
+	stays := keptExamples(held.examples, want)
+	changes := len(stays) != len(held.examples) || len(want) != len(held.examples)
+	if changes && kept.problem != "" {
+		p.Problems = append(p.Problems, kept.problem)
+		return
+	}
+	var judged []pgmandate.ExampleResult
+	// Terms that would not be granted as things will be are said above; a
+	// set of examples on them is refused here as setting it would be.
+	if len(want) > 0 && kept.problem == "" && (kept.termsHold || changes) {
+		input := kept.input
+		input.Examples = want
+		check, err := k.CheckGrantOver(ctx, input, future, kept.agent)
+		switch {
+		case err != nil && changes:
+			p.Problems = append(p.Problems, fmt.Sprintf("mandate %s: %s", policy, fault.Message(err)))
+			return
+		case err != nil:
+			p.Notes = append(p.Notes, fmt.Sprintf("mandate %s stays in force, and its examples would not be taken as things will be: %s", policy, fault.Message(err)))
+		}
+		judged = check.Examples
+		for _, r := range judged {
+			switch {
+			case r.Holds():
+			case changes:
+				p.Problems = append(p.Problems, fmt.Sprintf("mandate %s: %s; an example is not set anyway: change the condition or the example", policy, r))
+			case r.Loosened() && defines[r.Example.Action]:
+				p.Problems = append(p.Problems, fmt.Sprintf("mandate %s: %s, so defining %s as the file does would be refused: change the example first, or the mandate", policy, r, r.Example.Action))
+			default:
+				p.Notes = append(p.Notes, fmt.Sprintf("mandate %s stays in force with an example that will no longer hold: %s", policy, r))
+			}
+		}
+	}
+	if !changes {
+		return
+	}
+	id, mandate := held.id, held.mandate
+	set := part{step: stepExamples, do: func(ctx context.Context, r *run) ([]string, error) {
+		_, _, err := r.k.SetMandateExamples(ctx, id, want)
+		return nil, err
+	}}
+	change := Change{
+		Kind: KindMandate, Op: Alter, Name: policy,
+		Lines: append([]string{`Its examples are set in place: it stays in force, and its budget and "at most" keep counting`},
+			exampleLines(held.examples, want, judged)...),
+		parts: []part{set},
+	}
+	if len(stays) < len(held.examples) {
+		// Before any action changes, it keeps only the examples the file
+		// keeps, and of those the ones that hold as the actions are: an
+		// action made stricter since may have left one that does not.
+		drop := part{step: stepDropExamples, do: func(ctx context.Context, r *run) ([]string, error) {
+			m := mandate
+			m.Examples = stays
+			judged, err := r.k.JudgeExamples(ctx, []mandates.Mandate{m})
+			if err != nil {
+				return nil, err
+			}
+			holding := []mandates.Example{}
+			for _, r := range judged[m.Id] {
+				if r.Holds() {
+					holding = append(holding, r.Example)
+				}
+			}
+			_, _, err = r.k.SetMandateExamples(ctx, id, holding)
+			return nil, err
+		}}
+		change.parts = []part{drop, set}
+	}
+	p.Changes = append(p.Changes, change)
+}
+
+// keptExamples are the examples in force that the file has as they are,
+// in their order: by name, the same action, payload, facts and
+// expectation. The order examples are written in changes nothing.
+func keptExamples(held, want []mandates.Example) []mandates.Example {
+	out := []mandates.Example{}
+	for _, h := range held {
+		if slices.ContainsFunc(want, func(e mandates.Example) bool { return sameExample(h, e) }) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// sameExample says whether two examples say the same, their payloads and
+// facts compared as JSON.
+func sameExample(a, b mandates.Example) bool {
+	return a.Name == b.Name && a.Action == b.Action && a.Expect == b.Expect && a.Because == b.Because &&
+		sameJson(a.Payload, b.Payload) && sameJson(a.Facts, b.Facts)
+}
+
+// exampleLines say which examples a mandate gains, changes and loses, from
+// held to want, each gained or changed with what it would do where it was
+// judged.
+func exampleLines(held, want []mandates.Example, judged []pgmandate.ExampleResult) []string {
+	said := func(e mandates.Example) string {
+		at := slices.IndexFunc(judged, func(r pgmandate.ExampleResult) bool { return r.Example.Name == e.Name })
+		if at < 0 {
+			return fmt.Sprintf("the example %q expects %s", e.Name, e.Expected())
+		}
+		return judged[at].String()
+	}
+	var lines []string
+	for _, e := range want {
+		at := slices.IndexFunc(held, func(h mandates.Example) bool { return h.Name == e.Name })
+		switch {
+		case at < 0:
+			lines = append(lines, "example + "+said(e))
+		case !sameExample(held[at], e):
+			lines = append(lines, "example ~ "+said(e))
+		}
+	}
+	for _, h := range held {
+		if !slices.ContainsFunc(want, func(e mandates.Example) bool { return e.Name == h.Name }) {
+			lines = append(lines, fmt.Sprintf("example - the example %q", h.Name))
+		}
+	}
+	return lines
 }
 
 // state is the tenant as it is.
@@ -473,6 +658,10 @@ type state struct {
 type heldMandate struct {
 	id    uuid.UUID
 	terms terms
+	// examples are its examples as stored, and mandate the mandate whole,
+	// to judge them against.
+	examples []mandates.Example
+	mandate  mandates.Mandate
 	// spent is how many executions it has allowed this month.
 	spent int64
 	// matchable is false for a mandate a file cannot name: one of a revoked
@@ -507,7 +696,7 @@ func read(ctx context.Context, k *pgmandate.Kernel) (state, error) {
 		return s, err
 	}
 	for _, m := range held {
-		h := heldMandate{id: m.Id, matchable: true, terms: terms{
+		h := heldMandate{id: m.Id, matchable: true, examples: m.Examples, mandate: m, terms: terms{
 			Actions: sorted(m.Actions), MaxRisk: m.MaxRisk, Budget: m.BudgetCount, Condition: strings.TrimSpace(m.Condition),
 			Policy: m.PolicyRef, Department: m.Department, Until: DateOf(m.ValidUntil), AtMost: inOrder(m.AtMost),
 		}}
@@ -660,11 +849,13 @@ func orNone(text string) string {
 	return text
 }
 
-// wantedMandate is a mandate of the file that is not in force as written.
+// wantedMandate is a mandate of the file, with its examples as the
+// services take them.
 type wantedMandate struct {
-	file  Mandate
-	terms terms
-	index int
+	file     Mandate
+	terms    terms
+	index    int
+	examples []mandates.Example
 }
 
 // input is the grant a mandate of the file asks for, at now, and the agent
@@ -680,7 +871,7 @@ func (w wantedMandate) input(have state, inFile map[string]Agent, now time.Time)
 	}
 	in := mandates.Input{
 		Actions: w.file.Actions, MaxRisk: w.terms.MaxRisk, BudgetCount: w.terms.Budget, PolicyRef: w.terms.Policy, Days: days,
-		Department: w.terms.Department, Condition: w.terms.Condition, AtMost: w.file.atMost(),
+		Department: w.terms.Department, Condition: w.terms.Condition, AtMost: w.file.atMost(), Examples: w.examples,
 	}
 	if w.file.Agent == "" {
 		return in, nil, ""

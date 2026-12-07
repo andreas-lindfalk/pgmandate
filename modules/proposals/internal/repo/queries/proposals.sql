@@ -1,8 +1,9 @@
 -- name: InsertProposal :one
 INSERT INTO mandate.proposals (id, tenant_id, agent_id, action, risk, title, payload, flags, idempotency_key, request_hash,
-    rationale, evidence, provenance, kind, no_action_reason, as_of)
+    rationale, evidence, provenance, kind, no_action_reason, as_of, case_ref)
 VALUES (@id, @tenant_id, @agent_id, @action, @risk, @title, @payload, @flags::text[], @idempotency_key, @request_hash,
-    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'), sqlc.narg('as_of'))
+    @rationale::text, @evidence::jsonb, @provenance::jsonb, @kind::text, sqlc.narg('no_action_reason'), sqlc.narg('as_of'),
+    sqlc.narg('case_ref'))
 ON CONFLICT (tenant_id, agent_id, idempotency_key) DO NOTHING
 RETURNING id;
 
@@ -23,6 +24,8 @@ SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -71,6 +74,8 @@ SELECT * FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -118,6 +123,8 @@ SELECT count(*) FROM mandate.proposals
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
     AND (sqlc.narg('agent_id')::uuid IS NULL OR agent_id = sqlc.narg('agent_id')::uuid)
     AND (sqlc.narg('run_id')::text IS NULL OR run_id = sqlc.narg('run_id')::text)
+    -- One case's proposals: proposals_case_idx serves it with an agent.
+    AND (sqlc.narg('case_ref')::text IS NULL OR case_ref = sqlc.narg('case_ref')::text)
     AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action')::text)
     AND (sqlc.narg('dry_run')::boolean IS NULL OR dry_run = sqlc.narg('dry_run')::boolean)
     -- What a mandate carried out: proposals_executed_idx, partial on
@@ -258,8 +265,14 @@ SELECT p.payload = @edited::jsonb FROM mandate.proposals p WHERE p.id = @id;
 -- it, both NULL when there is none. The facts are those of the check its
 -- basis cited, for one a mandate allowed, and otherwise of its first
 -- completed check, the one a queued execution follows: one that could not
--- reach the checker completed nothing.
+-- reach the checker completed nothing. A proposal the agent made a later
+-- attempt at the case after, within the window, is an earlier attempt,
+-- which the try sets aside unless every attempt is asked for
+-- (docs/design-try-second-round.md, 2).
 SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at, p.as_of,
+    coalesce(p.case_ref, '')::text AS case_ref,
+    (NOT @every_attempt::boolean AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id,
+        sqlc.narg('until')::timestamptz))::boolean AS earlier_attempt,
     -- The key, for an action's cap: the field fixed on the proposal, the
     -- key of the payload as proposed, which the draft judges, and the key
     -- of the payload decided, which a person's approval counts under.
@@ -299,16 +312,35 @@ WHERE p.kind = 'action'
 ORDER BY p.created_at, p.id
 LIMIT @page_size;
 
--- name: TryMissed :one
--- Records of no action, by the agent the draft names (or any), in the
--- window, that a person rejected naming an expected action the draft covers.
-SELECT count(*)::bigint FROM mandate.proposals p
-JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
-WHERE p.kind = 'no_action' AND v.verdict = 'reject' AND v.expected_action IS NOT NULL
-    AND (sqlc.narg('agent_id')::uuid IS NULL OR p.agent_id = sqlc.narg('agent_id')::uuid)
-    AND mandate.covers(@actions::text[], v.expected_action)
-    AND (sqlc.narg('since')::timestamptz IS NULL OR p.created_at >= sqlc.narg('since')::timestamptz)
-    AND (sqlc.narg('until')::timestamptz IS NULL OR p.created_at < sqlc.narg('until')::timestamptz);
+-- name: TryNoActions :one
+-- The records of no action by the agent the draft names (or any), in the
+-- window, the latest attempts at their cases only unless every attempt is
+-- asked for: how many there were; how many considered an action the draft
+-- covers, and of them how many a person agreed with and how many a person
+-- rejected; and how many a person rejected naming an expected action the
+-- draft covers, whatever the agent considered. earlier_missed counts those
+-- last among the records set aside as earlier attempts: a later attempt
+-- may or may not have corrected them, and an agent could reuse a case to
+-- take a miss out of the figures.
+SELECT count(*) FILTER (WHERE NOT r.earlier)::bigint AS records,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered)::bigint AS considered,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered AND r.verdict = 'approve')::bigint AS agreed,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered AND r.verdict = 'reject')::bigint AS rejected,
+    count(*) FILTER (WHERE NOT r.earlier AND r.missed)::bigint AS missed,
+    count(*) FILTER (WHERE r.earlier AND r.missed)::bigint AS earlier_missed
+FROM (
+    SELECT v.verdict,
+        (p.action <> 'none' AND mandate.covers(@actions::text[], p.action)) AS considered,
+        (v.verdict = 'reject' AND v.expected_action IS NOT NULL AND mandate.covers(@actions::text[], v.expected_action)) IS TRUE AS missed,
+        (NOT @every_attempt::boolean AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id,
+            sqlc.narg('until')::timestamptz)) AS earlier
+    FROM mandate.proposals p
+    LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+    WHERE p.kind = 'no_action'
+        AND (sqlc.narg('agent_id')::uuid IS NULL OR p.agent_id = sqlc.narg('agent_id')::uuid)
+        AND (sqlc.narg('since')::timestamptz IS NULL OR p.created_at >= sqlc.narg('since')::timestamptz)
+        AND (sqlc.narg('until')::timestamptz IS NULL OR p.created_at < sqlc.narg('until')::timestamptz)
+) r;
 
 -- name: KeyCount :one
 -- How many of an action were carried out for a key within the window that
@@ -329,3 +361,32 @@ WHERE p.tenant_id = mandate.current_tenant() AND p.action = @action::text
     AND p.decided_at > now() - make_interval(secs => @window_seconds::bigint)
 ORDER BY p.decided_at DESC
 OFFSET @nth::bigint LIMIT 1;
+
+-- name: CaseAttempts :many
+-- What one agent proposed, or recorded it would not, for one case: newest
+-- first, both kinds, each with whether a later attempt at the case exists.
+-- proposals_case_idx serves it. A summary of each, what tells them apart
+-- and what became of them: a proposal's page reads it every few seconds
+-- while open, and each attempt's payload and rationale are on its own page.
+SELECT p.id, p.agent_id, p.run_id, p.action, p.kind, p.risk, p.flags, p.title, p.status, p.dry_run, p.edited,
+    p.decided_at, p.created_at, p.expires_at, p.case_ref,
+    mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
+FROM mandate.proposals p
+WHERE p.agent_id = @agent_id AND p.case_ref = @case_ref::text
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT @max_rows;
+
+-- name: EarlierAttempts :many
+-- Of the proposals given, those with a later attempt at their case
+-- (mandate.has_later_attempt), over the whole record, each with the newest
+-- of the agent's proposals at the case, which is part of the latest
+-- attempt. proposals_case_idx serves both.
+SELECT p.id, (
+        SELECT q.id FROM mandate.proposals q
+        WHERE q.tenant_id = p.tenant_id AND q.agent_id = p.agent_id AND q.case_ref = p.case_ref
+        ORDER BY q.created_at DESC, q.id DESC
+        LIMIT 1
+    )::uuid AS latest_id
+FROM mandate.proposals p
+WHERE p.id = ANY(@ids::uuid[]) AND p.case_ref IS NOT NULL
+    AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL);

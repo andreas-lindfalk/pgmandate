@@ -164,6 +164,7 @@ func (s *NoActionSuite) Test_ACaseIsOneKey() {
 	// Another reason or action under the key is another request.
 	_, _, err = s.W.Kernel.Proposals.RecordNoAction(dry.Agent, noAction("run-1:case-1", "test.low", "needs_info"))
 	s.code(err, fault.Conflict)
+	s.Require().ErrorContains(err, "another reason not to act", "the refusal names what a record's key covers")
 	_, _, err = s.W.Kernel.Proposals.RecordNoAction(dry.Agent, noAction("run-1:case-1", "test.medium", "already_done"))
 	s.code(err, fault.Conflict)
 

@@ -71,6 +71,28 @@ The agent's `tickets.create` proposals are now allowed and delivered, twenty a m
 
 Once there is a record, `pgmandate try` with a grant's flags, less `-policy`, `-days` and `-department`, says what a mandate would have done to the proposals already made before you grant it, and how that compares with what people decided ([design-trying.md](design-trying.md)). `-since` and `-until` narrow it to a window.
 
+**Examples a mandate carries.** A grant may carry examples: payloads the mandate must allow, and payloads that must wait for a person, each judged as an execution would judge it under this mandate alone ([design-try-second-round.md](design-try-second-round.md#6-tests-a-mandate-carries)). They are a YAML or JSON list, as a setup file writes them. For a mandate over an action whose payload has an order id and an amount:
+
+```yaml
+# examples.yaml
+- name: the limit itself
+  payload: {order_id: O-1, amount: 50}
+  expect: allow
+- name: a cent over
+  payload: {order_id: O-2, amount: 50.01}
+  expect: wait
+  because: condition_not_met          # left out, any reason to wait will do
+```
+
+```sh
+./pgmandate grant -tenant $T -as alice@acme.example -actions orders.refund -budget 20 -policy "AI policy v1" \
+  -condition 'payload.amount <= 50' -examples examples.yaml
+./pgmandate examples -tenant $T -mandate <mandate id>                                          # each, and whether it holds
+./pgmandate examples -tenant $T -as alice@acme.example -mandate <mandate id> -f examples.yaml  # set in place; [] removes them
+```
+
+An example that does not hold refuses the grant, each printed on its line, and `-anyway` does not pass it: the way on is to change the condition or the example. An example whose payload does not fit the action's schema is refused, whatever it expects. Set with `examples -f`, they replace the mandate's examples in place: it stays in force, and its budget and "at most" keep counting. An action defined again so that an example that must wait would be allowed is refused; one made stricter is defined, and `action define` and `pgmandate mandates` say which examples no longer hold. An `action` may be left out of an example when the mandate covers one action, and `facts` give an action that declares facts its facts, taken as attested now. Every person of the tenant sees the examples, so use made-up ids in them, never a real customer's.
+
 A new agent starts in a dry run unless it is created with `-mode live`: see [a dry run first](agents.md#a-dry-run-first).
 
 **A rule on facts, before a checker exists.** `pgmandate checker` stands in for a checker as `pgmandate receiver` does for your system: it answers each check from a file of records you write ([design-checker-standin.md](design-checker-standin.md)).
@@ -193,17 +215,39 @@ mandates:
     until: 2027-03-01                       # at most 366 days from the grant
 ```
 
+A mandate may carry `examples`, as `grant -examples` takes them; the plan judges each against the actions as the file will leave them, and says what it would do:
+
+```yaml
+mandates:
+  - agent: refund-bot
+    actions: [refunds.issue]
+    budget: 200
+    condition: payload.customer_id != "C-1000"
+    policy: AI policy v1
+    until: 2027-03-01
+    examples:                               # made-up ids, never a real customer's
+      - name: an ordinary refund
+        payload: {customer_id: C-1, order_id: O-1}
+        expect: allow
+      - name: the house account
+        payload: {customer_id: C-1000, order_id: O-2}
+        expect: wait
+        because: condition_not_met
+```
+
 The second refund for a customer within 90 days then waits for a person with `key_limit_reached`, whoever allowed the first, a person included; `pgmandate proposals -status pending` and the inbox say which customer and what was carried out for them. [model.md](model.md#terms) has the terms, and [design-limits-per-key.md](design-limits-per-key.md) what is counted and how.
 
 A window is a whole number and `m`, `h` or `d`, a day being 24 hours. On the command line they are `action define -key-field customer_id -per-key 1/90d`, `grant -at-most 20/1h` and `try -at-most 20/1h`.
 
 - **Every change is the one a person makes by hand:** the same checks, the same events, recorded as the person who applied. Only an owner applies.
 - **Mandates are exact.** A mandate in force that the file does not have is revoked. A mandate whose terms changed is revoked and granted anew, and the new one's budget and its "at most" count from zero. The plan says both before anything is done. An action's cap per key is not a mandate's, and what was carried out for a key stays counted.
+- **A mandate's examples are not among its terms.** Changed in the file, they are set in place on the mandate in force, which keeps its id, its budget and its "at most"; the plan says which it gains, changes and loses. Payloads and facts are compared as JSON, and the order examples are written in changes nothing. Apply drops the examples the file removes or changes before it changes any action, and sets the file's after the grants, so a file that loosens an action together with the example that said it must not goes through.
+- **An example that does not hold stops the apply,** for a mandate granted and for one whose examples are set, and `anyway: true` does not pass it. Examples left as they are on a mandate that stays stop it only when an action the file changes would let one that must wait be allowed, as defining that action would be refused; an action made stricter, so that one that must be allowed would wait, is said under "to know", and applied.
 - **Actions and agents the file does not have are left,** and listed. `-prune` removes such actions and revokes such agents; a revoked agent is not brought back.
 - **The plan asks the grant's own checks,** over the actions as the file will leave them: a mandate that would allow nothing as written, or a condition its actions' schemas do not fit, stops the apply, unless the mandate says `anyway: true`.
 - **A key the file's version does not know is an error,** never ignored: a misspelt `condition` must not grant a mandate without one.
 - **It is not all or nothing.** Each call is its own transaction, as by hand. They are made in an order that holds if one fails: every mandate that goes or changes is revoked first, an agent leaving live mode leaves and a lowered limit is lowered next, then actions change, then agents go live and limits are raised, and every mandate that comes or changed is granted last. So whatever runs without a person in between is allowed by the tenant as it was or by the file, never by a mix of the two. A changed mandate's actions wait for a person between its revoke and its grant. The plan run again shows what is left, and apply goes on from there.
-- **Inside an entry, a key with nothing after it is an error,** not a key left out: `agent:` with its value commented away would otherwise mean every agent.
+- **Inside an entry, a key with nothing after it is an error,** not a key left out: `agent:` with its value commented away would otherwise mean every agent. What an example's `payload` and `facts` hold is theirs, as a schema's is: a `null` there is a value.
 - **A condition that starts with `!` goes in quotes:** `condition: '!payload.flagged'`. Unquoted, YAML reads it as a tag with nothing after it, and the file is refused. True and false are written so (not `yes` or `on`), and whole numbers in plain digits.
 - **A schema file is beside the setup file or below it.** One named with `..`, from the root, or through a link that leads out is refused: a schema is shown to everyone in the tenant and to its agents.
 - **One apply of a tenant at a time.** A second one started meanwhile is refused; run it again when the first is done.

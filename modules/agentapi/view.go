@@ -26,7 +26,7 @@ func proposalView(p proposals.Proposal, skipReason string, delivery *deliveries.
 	view := &agentv1.Proposal{
 		ProposalId: p.Id.String(), Action: p.Action, Title: p.Title, PayloadJson: string(p.Payload), Risk: p.ShownRisk(), Flags: p.Flags,
 		Status: p.ShownStatus(), ExpiresAt: timestamppb.New(p.ExpiresAt), RunId: p.RunId, DecisionNote: p.DecisionNote, DryRun: proto.Bool(p.DryRun),
-		Kind: p.Kind, NoActionReason: p.NoActionReason,
+		Kind: p.Kind, NoActionReason: p.NoActionReason, CaseRef: p.CaseRef,
 	}
 	if created, err := time.Parse(time.RFC3339Nano, p.CreatedAt); err == nil {
 		view.CreatedAt = timestamppb.New(created)

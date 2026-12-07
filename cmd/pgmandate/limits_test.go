@@ -314,8 +314,9 @@ func TestTheCommandLineSetsAndShowsLimits(t *testing.T) {
 	require.NoError(t, err)
 	tried := oneJsonLine(t, got)
 	require.Equal(t, []string{
-		"allowed", "allowedByVerdict", "asOfAllowed", "asOfJudged", "factsKeyRemoved", "judged", "left", "leftByReason", "leftByVerdict",
-		"missed", "objected", "objectedCount", "passed", "passedByReason", "passedCount", "replicaAllowed", "replicaJudged", "windowed", "withoutFacts",
+		"allowed", "allowedByVerdict", "asOfAllowed", "asOfJudged", "conditionWhole", "earlierAttempts", "earlierMissed", "earlierObjected", "factsKeyRemoved", "judged",
+		"left", "leftByReason", "leftByVerdict", "missed", "noActions", "objected", "objectedCount", "passed", "passedByReason", "passedCount",
+		"replicaAllowed", "replicaJudged", "terms", "windowed", "withoutFacts",
 	}, keysOf(tried))
 	require.EqualValues(t, 2, tried["judged"])
 	require.EqualValues(t, 1, tried["allowed"])
@@ -327,6 +328,7 @@ func TestTheCommandLineSetsAndShowsLimits(t *testing.T) {
 	require.Equal(t, []any{}, tried["objected"], "an empty list, not null")
 	require.Equal(t, []any{}, tried["passed"])
 	require.Equal(t, map[string]any{}, tried["passedByReason"])
+	require.Equal(t, []any{}, tried["terms"], "no condition, nothing in its way: an empty list, not null")
 
 	// A person approves the one that waits: it was left, and approved
 	// unedited, so the try lists it, up to -limit.
@@ -342,7 +344,7 @@ func TestTheCommandLineSetsAndShowsLimits(t *testing.T) {
 	passed := tried["passed"].([]any)
 	require.Len(t, passed, 1)
 	one := passed[0].(map[string]any)
-	require.Equal(t, []string{"action", "agentId", "allowed", "dryRun", "editAllowed", "id", "proposedAt", "reason", "risk", "status", "title", "verdict", "verdictReason"}, keysOf(one))
+	require.Equal(t, []string{"action", "agentId", "allowed", "caseRef", "dryRun", "editAllowed", "id", "proposedAt", "reason", "risk", "status", "title", "verdict", "verdictReason"}, keysOf(one))
 	require.Equal(t, waiting, one["id"])
 	require.Equal(t, agentId, one["agentId"])
 	require.Equal(t, "refunds.issue", one["action"])

@@ -494,8 +494,9 @@ type ProposeRequest struct {
 	RunId string `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// Required: the name of this one request, 1 to 200 printable ASCII
 	// characters without spaces, used once per agent. The same key again
-	// returns the first proposal; with another action or payload it is
-	// refused.
+	// returns the first proposal; with another action, payload, as_of or
+	// case_ref it is refused, save that a request naming a case gets back a
+	// proposal made under the key without one, which keeps no case.
 	IdempotencyKey string `protobuf:"bytes,5,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	// Required: the agent's account for the person who decides, up to 8000
 	// characters.
@@ -507,7 +508,15 @@ type ProposeRequest struct {
 	// For a dry run that replays a past case only: the case's cutoff, the
 	// time the facts of an action with a checker are asked as of. Refused on
 	// a live proposal and after now. Part of what the idempotency key names.
-	AsOf          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	AsOf *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	// The case this answers, such as the ticket's id: the same in every
+	// attempt at that case, a retry or a run under a new prompt, while the
+	// idempotency key changes with each. In the form of a run id; empty for
+	// none. Nothing that decides reads it. Part of what the idempotency key
+	// names, save that a proposal made under the key without a case answers
+	// a retry that names one, and keeps no case: a server older than case
+	// references, during a deploy, stores the proposal so.
+	CaseRef       string `protobuf:"bytes,10,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -603,6 +612,13 @@ func (x *ProposeRequest) GetAsOf() *timestamppb.Timestamp {
 		return x.AsOf
 	}
 	return nil
+}
+
+func (x *ProposeRequest) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
 }
 
 // One thing the agent looked at, so the person can check it rather than
@@ -820,10 +836,10 @@ func (x *ProposeResponse) GetAccountIgnored() bool {
 
 type RecordNoActionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required: the name of the case, as for propose: one key per case,
-	// whether you propose or record that you do not. The same key again
-	// returns the first record; with another action or reason, or a key used
-	// for a proposal, it is refused.
+	// Required: the name of this one record, as for propose: the key you
+	// would have proposed under. The same key again returns the first
+	// record; with another action, reason or case, or a key used for a
+	// proposal, it is refused.
 	IdempotencyKey string `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	// As for propose.
 	RunId string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -839,8 +855,11 @@ type RecordNoActionRequest struct {
 	// Required: why you propose nothing, up to 8000 characters.
 	Rationale string `protobuf:"bytes,6,opt,name=rationale,proto3" json:"rationale,omitempty"`
 	// What you looked at, up to 20 items.
-	Evidence      []*Evidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
-	Provenance    *Provenance `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	Evidence   []*Evidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	Provenance *Provenance `protobuf:"bytes,8,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	// The case, as for propose: the same whether an attempt at it proposes
+	// or records that it does not.
+	CaseRef       string `protobuf:"bytes,9,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -929,6 +948,13 @@ func (x *RecordNoActionRequest) GetProvenance() *Provenance {
 		return x.Provenance
 	}
 	return nil
+}
+
+func (x *RecordNoActionRequest) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
 }
 
 type RecordNoActionResponse struct {
@@ -1149,7 +1175,10 @@ type ListProposalsRequest struct {
 	// empty for all.
 	RunId string `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// 1 to 100; 20 when not given.
-	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Only the proposals made for this case, in the form propose takes:
+	// your earlier attempts at it. Empty for all.
+	CaseRef       string `protobuf:"bytes,4,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1203,6 +1232,13 @@ func (x *ListProposalsRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListProposalsRequest) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
 }
 
 type ListProposalsResponse struct {
@@ -1423,7 +1459,9 @@ type Proposal struct {
 	// with the facts is never said.
 	Facts string `protobuf:"bytes,27,opt,name=facts,proto3" json:"facts,omitempty"`
 	// The time a dry run asked the facts as of, as you gave it.
-	AsOf          *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	AsOf *timestamppb.Timestamp `protobuf:"bytes,28,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	// The case it answers, as you gave it.
+	CaseRef       string `protobuf:"bytes,29,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1652,6 +1690,13 @@ func (x *Proposal) GetAsOf() *timestamppb.Timestamp {
 		return x.AsOf
 	}
 	return nil
+}
+
+func (x *Proposal) GetCaseRef() string {
+	if x != nil {
+		return x.CaseRef
+	}
+	return ""
 }
 
 type ExecutionBasis struct {
@@ -2006,7 +2051,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x18shared_with_other_agents\x18\b \x01(\bR\x15sharedWithOtherAgents\x12\x17\n" +
 	"\aat_most\x18\t \x03(\tR\x06atMostB\f\n" +
 	"\n" +
-	"_remaining\"\xe6\x02\n" +
+	"_remaining\"\x81\x03\n" +
 	"\x0eProposeRequest\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
@@ -2018,7 +2063,9 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"provenance\x18\b \x01(\v2\x1c.mandate.agent.v1.ProvenanceR\n" +
 	"provenance\x12/\n" +
-	"\x05as_of\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\"N\n" +
+	"\x05as_of\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\x12\x19\n" +
+	"\bcase_ref\x18\n" +
+	" \x01(\tR\acaseRef\"N\n" +
 	"\bEvidence\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x18\n" +
@@ -2035,7 +2082,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x06repeat\x18\x03 \x01(\bR\x06repeat\x12'\n" +
 	"\x0faccount_ignored\x18\x04 \x01(\bR\x0eaccountIgnoredB\n" +
 	"\n" +
-	"\b_created\"\xb1\x02\n" +
+	"\b_created\"\xcc\x02\n" +
 	"\x15RecordNoActionRequest\x12'\n" +
 	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x16\n" +
@@ -2046,7 +2093,8 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\bevidence\x18\a \x03(\v2\x1a.mandate.agent.v1.EvidenceR\bevidence\x12<\n" +
 	"\n" +
 	"provenance\x18\b \x01(\v2\x1c.mandate.agent.v1.ProvenanceR\n" +
-	"provenance\"\x98\x02\n" +
+	"provenance\x12\x19\n" +
+	"\bcase_ref\x18\t \x01(\tR\acaseRef\"\x98\x02\n" +
 	"\x16RecordNoActionResponse\x12\x1f\n" +
 	"\brecorded\x18\x01 \x01(\bH\x00R\brecorded\x88\x01\x01\x126\n" +
 	"\bproposal\x18\x02 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\x12\x1d\n" +
@@ -2064,11 +2112,12 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\fwait_seconds\x18\x02 \x01(\x05R\vwaitSeconds\"\x80\x01\n" +
 	"\x13GetProposalResponse\x126\n" +
 	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\x121\n" +
-	"\ahistory\x18\x02 \x03(\v2\x17.mandate.agent.v1.EventR\ahistory\"[\n" +
+	"\ahistory\x18\x02 \x03(\v2\x17.mandate.agent.v1.EventR\ahistory\"v\n" +
 	"\x14ListProposalsRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"Q\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x19\n" +
+	"\bcase_ref\x18\x04 \x01(\tR\acaseRef\"Q\n" +
 	"\x15ListProposalsResponse\x128\n" +
 	"\tproposals\x18\x01 \x03(\v2\x1a.mandate.agent.v1.ProposalR\tproposals\"R\n" +
 	"\x17WithdrawProposalRequest\x12\x1f\n" +
@@ -2076,7 +2125,7 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"proposalId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"R\n" +
 	"\x18WithdrawProposalResponse\x126\n" +
-	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xb7\a\n" +
+	"\bproposal\x18\x01 \x01(\v2\x1a.mandate.agent.v1.ProposalR\bproposal\"\xd2\a\n" +
 	"\bProposal\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x16\n" +
@@ -2110,7 +2159,8 @@ const file_mandate_agent_v1_agent_proto_rawDesc = "" +
 	"\x10no_action_reason\x18\x19 \x01(\tR\x0enoActionReason\x12'\n" +
 	"\x0fexpected_action\x18\x1a \x01(\tR\x0eexpectedAction\x12\x14\n" +
 	"\x05facts\x18\x1b \x01(\tR\x05facts\x12/\n" +
-	"\x05as_of\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x04asOfB\n" +
+	"\x05as_of\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\x12\x19\n" +
+	"\bcase_ref\x18\x1d \x01(\tR\acaseRefB\n" +
 	"\n" +
 	"\b_dry_run\"\xbb\x01\n" +
 	"\x0eExecutionBasis\x12\x1d\n" +

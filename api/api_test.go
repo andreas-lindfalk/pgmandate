@@ -1823,6 +1823,17 @@ func (s *ApiSuite) Test_ADraftMandateIsTried() {
 	s.Require().Equal(mandates.SkipConditionUnmet, got.GetPassed()[0].GetReason())
 	s.Require().Equal(mandates.SkipConditionUnmet, got.GetPassedByReason()[0].GetReason())
 	s.Require().Zero(got.GetMissed())
+	// The comparison in the way of the two left, never their values.
+	s.Require().Len(got.GetTerms(), 1)
+	term := got.GetTerms()[0]
+	s.Require().Equal("payload.amount <= 10", term.GetText())
+	s.Require().EqualValues(2, term.GetFailed())
+	s.Require().EqualValues(2, term.GetAlone())
+	s.Require().Zero(term.GetUnknown())
+	s.Require().EqualValues(1, term.GetApproved(), "the one a person approved")
+	s.Require().Zero(got.GetConditionWhole())
+	s.Require().Zero(got.GetEarlierAttempts())
+	s.Require().Zero(got.GetNoActions().GetRecords())
 
 	// The window: nothing was made after now.
 	request.Since = timestamppb.New(time.Now().Add(time.Hour))
@@ -2251,6 +2262,10 @@ func (s *ApiSuite) Test_AMandatesAtMostGoesThroughTheApi() {
 	s.Require().True(proto.Equal(atMost[1], m.GetAtMost()[1]))
 	s.Require().Equal([]int64{1, 1}, m.GetSpentWithin())
 	s.Require().EqualValues(1, m.GetSpentCount())
+	// One mandate reads as the list has it.
+	one, err := s.mandates.GetMandate(reviewer, &mandatev1.GetMandateRequest{Id: m.GetId()})
+	s.Require().NoError(err)
+	s.Require().True(proto.Equal(m, one.GetMandate()), "%v\n%v", m, one.GetMandate())
 
 	// The basis lists the month's budget first, then each "at most" with
 	// its window.
@@ -2428,4 +2443,38 @@ func (s *ApiSuite) Test_ATryCountsADraftsAtMost() {
 	request.AtMost = []*mandatev1.AtMost{four, four, four, four}
 	_, err = s.mandates.TryMandate(reviewer, request)
 	s.code(err, connect.CodeInvalidArgument)
+}
+
+// One mandate is read by its id, ended or not, by any person of its tenant
+// and by no one else: a page that names one, such as a dry run's basis,
+// need not list them all.
+func (s *ApiSuite) Test_AMandateIsReadByItsId() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	owner := as(s.login("owner-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	reviewer := as(s.login("reviewer-"+t.Id.String()[:8]+"@test.example"), t.Id.String())
+	granted, err := s.mandates.GrantMandate(owner, &mandatev1.GrantMandateRequest{
+		AgentId: t.AgentId.String(), Actions: []string{"test.low"}, MaxRisk: "low", BudgetCount: 10, PolicyRef: "POLICY-1", Days: 30,
+	})
+	s.Require().NoError(err)
+	id := granted.GetMandate().GetId()
+	_, err = s.mandates.RevokeMandate(owner, &mandatev1.RevokeMandateRequest{Id: id})
+	s.Require().NoError(err)
+
+	got, err := s.mandates.GetMandate(reviewer, &mandatev1.GetMandateRequest{Id: id})
+	s.Require().NoError(err)
+	s.Require().Equal(id, got.GetMandate().GetId())
+	s.Require().Equal("POLICY-1", got.GetMandate().GetPolicyRef())
+	s.Require().NotNil(got.GetMandate().GetRevokedAt(), "ended, and read all the same")
+
+	_, err = s.mandates.GetMandate(reviewer, &mandatev1.GetMandateRequest{Id: "not-an-id"})
+	s.code(err, connect.CodeInvalidArgument)
+	_, err = s.mandates.GetMandate(reviewer, &mandatev1.GetMandateRequest{Id: uuid.NewString()})
+	s.code(err, connect.CodeNotFound)
+	_, err = s.mandates.GetMandate(as("", ""), &mandatev1.GetMandateRequest{Id: id})
+	s.code(err, connect.CodeUnauthenticated)
+	elsewhere := s.W.NewTenant(s.T(), "Other")
+	outsider := as(s.login("owner-"+elsewhere.Id.String()[:8]+"@test.example"), elsewhere.Id.String())
+	_, err = s.mandates.GetMandate(outsider, &mandatev1.GetMandateRequest{Id: id})
+	// Another tenant's mandate is not there.
+	s.code(err, connect.CodeNotFound)
 }
