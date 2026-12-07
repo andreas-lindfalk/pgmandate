@@ -10,7 +10,7 @@ Think of pull requests for agent actions: a proposal is the pull request, a mand
 
 It is a service with a web UI and a Postgres of its own, not a Postgres extension. Your agents and your systems can use any language and any database.
 
-> **Status: early (0.3.1, Apache-2.0).** One maintainer, no production users and no outside security review. It runs, and it is tested against a real Postgres, including the rules with the service bypassed. Read [the threat model](docs/threat-model.md) before relying on it.
+> **Status: early (0.4.0, Apache-2.0).** One maintainer, no production users and no outside security review. It runs, and it is tested against a real Postgres, including the rules with the service bypassed. Read [the threat model](docs/threat-model.md) before relying on it.
 
 ## What it looks like
 

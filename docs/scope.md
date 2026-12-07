@@ -103,6 +103,7 @@ The code, the UI and the documents use these words.
 | **Condition** | An expression on the payload, or on the facts, that narrows a mandate, such as `payload.amount <= 200` or `facts.amount_paid <= 200`. It is written in a subset of CEL (see [Rules on the payload](#rules-on-the-payload) and [design](design.md#conditions)). The service and the database evaluate the same compiled plan. |
 | **Budget** | How many executions a mandate may allow per UTC calendar month. An amount of money as a second limit beside the count is planned ([roadmap](roadmap.md)). |
 | **At most** | A mandate's bound within a rolling window, beside the month: at most so many executions in an hour, or over its whole life. Up to three. |
+| **Examples** | Payloads, with facts where the action declares them, that an owner says a mandate must allow or must leave to a person. Each is judged as an execution would judge a proposal of it under that mandate alone, at the grant, when they change and when an action they read changes. They test the rule and allow nothing ([design-try-second-round.md](design-try-second-round.md#6-tests-a-mandate-carries)). |
 | **Key and cap per key** | An action's *key field* is the payload field that says whom or what a proposal is for, such as `customer_id`. Its *cap per key* is how many may be carried out for one key within a rolling window without a person. It is the action's, so it binds every mandate; it counts what people approved too; and a person is not held to it ([design-limits-per-key.md](design-limits-per-key.md)). |
 | **Policy reference** | The name of the document a mandate rests on, such as `AI-POLICY-2026-01 §4`. It is recorded with every decision the mandate allows. pgmandate neither stores nor checks the document. |
 | **Decision** | A person's approval, edit or rejection, or a mandate's allowance. An allowance records its *basis*: the mandate, the policy reference, the risk limit, the condition and the budget at that moment. |
@@ -112,6 +113,7 @@ The code, the UI and the documents use these words.
 | **Pair** | A payload field paired with a fact, such as `amount` with `amount_paid`. A claim that disagrees with its fact, or is present without it, leaves the proposal to a person. |
 | **Expiry** | A proposal nobody decides before its action's waiting time is up expires: nothing is done, and the agent is told. |
 | **Run** | The agent's own id for one piece of work. It groups the agent's proposals and makes its idempotency keys. |
+| **Case, attempt** | The request a proposal answers, named by the agent if it names one, such as `ticket:4711`. What one run made for a case is an attempt at it; a try judges the latest attempt at each case. Nothing that decides reads it. |
 | **Log** | The append-only, hash linked record of everything that happened in a tenant. It can be verified without the server. The UI calls it the audit trail and shows it, with its exports, on the Evidence page; the hash linked export is called the chain. |
 | **Tenant, owner, reviewer** | The organisation. A person who defines actions, grants mandates and decides. A person who only decides. |
 
@@ -353,7 +355,7 @@ pgmandate's own store cannot be swapped for another, because the database as the
 
 ## Status
 
-Version 0.3.1. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and [the quickstart](quickstart.md) walks the core loop, as CI does on every change.
+Version 0.4.0. pgmandate is an open-source project (Apache-2.0) with one maintainer. It is not a product, and nobody offers it hosted. It runs, it is tested against a real Postgres, and [the quickstart](quickstart.md) walks the core loop, as CI does on every change.
 
 - No production users.
 - No external security review.
