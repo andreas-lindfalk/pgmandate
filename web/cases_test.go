@@ -36,10 +36,12 @@ func TestTheInboxShowsACaseAndItsAttempts(t *testing.T) {
 	// A case is the agent's own: the link to it in History names the agent
 	// too, and reads every outcome.
 	require.Contains(t, inbox, "const all = `/inbox?view=history&case=${encodeURIComponent(proposal.caseRef)}&agent=${proposal.agentId}`;")
-	require.Contains(t, inbox, "{more ? `The ${attempts.length} newest proposals`", "a list cut short says so")
+	require.Contains(t, inbox, "{more ? `The ${attempts.length} newest, ${kinds},` : kinds} at case", "a list cut short says so")
 	// An attempt is a run's: the rows are proposals, which one run may make
-	// several of.
-	require.Contains(t, inbox, `countOf(attempts.length, "proposal", "proposals")} at case`)
+	// several of, and records of no action, each kind counted as itself as
+	// History lists them.
+	require.Contains(t, inbox, `countOf(attempts.length - noActions, "proposal", "proposals")`)
+	require.Contains(t, inbox, `countOf(noActions, "record of no action", "records of no action")`)
 	// Each agent names its own cases: without an agent, the filter says it
 	// holds every agent's.
 	require.Contains(t, inbox, `{agentId ? "the agent's own id for it" : "as each agent named it: pick an agent for one agent's case"}`)

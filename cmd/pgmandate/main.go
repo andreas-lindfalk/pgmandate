@@ -1894,7 +1894,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if *jsonOut {
 			return printJson(out, tryJson(result, *limit))
 		}
-		printTry(out, result, *limit)
+		printTry(out, result, *limit, *everyAttempt)
 	case "revoke":
 		id, err := uuid.Parse(*mandateId)
 		if err != nil {
@@ -2219,7 +2219,7 @@ func parseWhen(text, flag string) (*time.Time, error) {
 	return &at, nil
 }
 
-func printTry(out io.Writer, r proposals.TryResult, limit int) {
+func printTry(out io.Writer, r proposals.TryResult, limit int, everyAttempt bool) {
 	fmt.Fprintf(out, "%d %s judged: %d allowed, %d left to a person\n", r.Judged, plural(r.Judged, "proposal", "proposals"), r.Allowed, r.Left)
 	if r.Left > 0 {
 		fmt.Fprintf(out, "  left: %s\n", reasonCounts(r.LeftByReason))
@@ -2247,7 +2247,7 @@ func printTry(out io.Writer, r proposals.TryResult, limit int) {
 	printTryAttempts(out, r)
 	printTryFacts(out, r)
 	printTryWindows(out, r)
-	printTryBasis(out)
+	printTryBasis(out, everyAttempt)
 }
 
 // printTryTerms counts the comparisons that stood in the way of the
@@ -2292,12 +2292,17 @@ func printTryAttempts(out io.Writer, r proposals.TryResult) {
 }
 
 // printTryBasis says what every try's figures rest on, as the web app says
-// under every result.
-func printTryBasis(out io.Writer) {
+// under every result: which attempts at a case were judged among it.
+func printTryBasis(out io.Writer, everyAttempt bool) {
 	fmt.Fprintln(out, "what these figures rest on: each proposal is judged as if this mandate had been granted when it was made, and been the only one,")
 	fmt.Fprintln(out, "  with the actions as they are now. A condition reads the payload as the agent wrote it, so they rest on the agent's claims,")
 	fmt.Fprintln(out, "  except that a claim paired with a fact is judged against the facts checked for the proposal. Dry runs count against the budget")
 	fmt.Fprintln(out, "  as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.")
+	if everyAttempt {
+		fmt.Fprintln(out, "  Every attempt at a case is judged.")
+	} else {
+		fmt.Fprintln(out, "  Where the agent named the case it answered, only its latest attempt at each case in this time is judged.")
+	}
 }
 
 // wouldAllowNote says what a dry run's would_allow rests on

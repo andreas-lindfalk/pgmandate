@@ -541,15 +541,25 @@ function Checks({ proposal, hasSchema }: { proposal: Proposal; hasSchema: boolea
  * What the agent proposed, or recorded it would not, for the case this
  * proposal belongs to, newest first, this one among them: what each
  * became, and which a later run tried again. An attempt is a run's, so
- * one run's proposals are counted as proposals, not attempts. The case is the agent's own name for it, so another agent's
- * attempts are not here (docs/design-try-second-round.md, 1).
+ * one run's proposals are counted as proposals, not attempts, and records
+ * of no action as such. The case is the agent's own name for it, so
+ * another agent's attempts are not here (docs/design-try-second-round.md, 1).
  */
 function CaseAttempts({ proposal, attempts, more }: { proposal: Proposal; attempts: Proposal[]; more: boolean }) {
   const all = `/inbox?view=history&case=${encodeURIComponent(proposal.caseRef)}&agent=${proposal.agentId}`;
+  // Each kind counted as itself, so the count agrees with History, which
+  // lists records of no action under their own filter.
+  const noActions = attempts.filter(isNoAction).length;
+  const kinds = [
+    attempts.length > noActions ? countOf(attempts.length - noActions, "proposal", "proposals") : "",
+    noActions ? countOf(noActions, "record of no action", "records of no action") : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
   return (
     <section aria-labelledby="case-heading">
       <p id="case-heading" className="label-mono mb-2 text-[12px] text-muted">
-        {more ? `The ${attempts.length} newest proposals` : countOf(attempts.length, "proposal", "proposals")} at case{" "}
+        {more ? `The ${attempts.length} newest, ${kinds},` : kinds} at case{" "}
         <span className="font-mono normal-case [overflow-wrap:anywhere]">{proposal.caseRef}</span>
       </p>
       <Card>

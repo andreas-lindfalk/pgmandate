@@ -581,10 +581,13 @@ func TestDemoAndCommandLine(t *testing.T) {
 	require.Contains(t, tried, "records of no action: 2, of which 1 considered an action this covers: a person agreed with 0 and rejected 1. ")
 	require.Regexp(t, `(?m)^  \d{4}-\d\d-\d\d `+editedId+` tickets\.create "Paper": edit \(wrong_facts\), the payload approved would be allowed too, dry run$`, tried)
 	require.Contains(t, tried, "what these figures rest on: each proposal is judged as if this mandate had been granted when it was made")
+	require.Contains(t, tried, "\n  Where the agent named the case it answered, only its latest attempt at each case in this time is judged.\n")
 	out.Reset()
 	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-every-attempt"), &out))
 	require.Contains(t, out.String(), "5 proposals judged:")
 	require.NotContains(t, out.String(), "earlier attempts set aside")
+	require.Contains(t, out.String(), "\n  Every attempt at a case is judged.\n")
+	require.NotContains(t, out.String(), "only its latest attempt")
 	out.Reset()
 	require.NoError(t, run(ctx, "try", append(slices.Clone(tryArgs), "-every-attempt", "-json"), &out))
 	var triedOut struct {
