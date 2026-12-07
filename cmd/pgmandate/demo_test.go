@@ -1192,7 +1192,8 @@ func TestTheTryCountsWhatItSetsAside(t *testing.T) {
 		"  payload.reason == \"damaged\": 1 failed, 0 alone, 0 unknown, 0 approved\n"+
 		"  the condition as a whole: 1, where no single comparison could be named\n"+
 		"records of no action: 6, of which 4 considered an action this covers: a person agreed with 2 and rejected 1. No mandate allows what was never proposed\n"+
-		"earlier attempts set aside: 3, of which a person rejected or edited 1. The agent tried those cases again later in the window; -every-attempt judges them\n"+
+		"earlier attempts set aside: 3, of which a person rejected or edited 1. The agent tried those cases again later in the window; -every-attempt judges them.\n"+
+		"  What was carried out of them, by a person or a mandate, still counts under an action's cap per key, since it happened\n"+
 		"records of no action set aside by a later attempt, which a person rejected naming an action this covers: 2. -every-attempt counts them as proposals the agent should have made\n", out.String())
 }
 

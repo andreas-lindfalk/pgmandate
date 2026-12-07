@@ -1130,7 +1130,8 @@ function EarlierAttempts({ result, everyAgent }: { result: TryMandateResponse; e
           <span className="font-medium">{String(result.earlierAttempts)}</span> earlier {result.earlierAttempts === 1n ? "attempt" : "attempts"} at a case{" "}
           {result.earlierAttempts === 1n ? "was" : "were"} set aside: {everyAgent ? "an agent" : "the agent"} tried{" "}
           {result.earlierAttempts === 1n ? "that case" : "those cases"} again later in this time, and only the latest attempt is judged. People rejected or edited{" "}
-          <span className="font-medium">{String(result.earlierObjected)}</span> of them. Tick Judge every attempt to see them judged.
+          <span className="font-medium">{String(result.earlierObjected)}</span> of them. What was carried out of them, by a person or a mandate, still counts
+          under an action&apos;s cap per key, since it happened. Tick Judge every attempt to see them judged.
         </p>
       ) : null}
       {/* A miss a later attempt set aside, which it may not have corrected: never out of sight. */}

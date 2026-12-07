@@ -147,6 +147,8 @@ func TestTheTrysSecondRound(t *testing.T) {
 	require.Regexp(t, `People rejected or edited\{" "\}\s+<span className="font-medium">\{String\(result\.earlierObjected\)\}</span>`, earlier,
 		"what a reused case reference set aside stays in sight")
 	require.Contains(t, earlier, "result.earlierMissed > 0n ? (", "a miss set aside too")
+	require.Regexp(t, `What was carried out of them, by a person or a mandate, still counts\s+under an action&apos;s cap per key`, earlier,
+		"a cap counts what happened, whichever attempt it was")
 	require.Contains(t, earlier, "if (result.earlierAttempts === 0n && result.earlierMissed === 0n) return null;")
 	// With every agent tried, the figures are no one agent's.
 	require.Contains(t, earlier, `{everyAgent ? "an agent" : "the agent"} tried`)

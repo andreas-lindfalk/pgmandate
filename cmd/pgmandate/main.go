@@ -2282,7 +2282,8 @@ func printTryNoActions(out io.Writer, r proposals.TryResult) {
 // case (docs/design-try-second-round.md, 2).
 func printTryAttempts(out io.Writer, r proposals.TryResult) {
 	if r.EarlierAttempts > 0 {
-		fmt.Fprintf(out, "earlier attempts set aside: %d, of which a person rejected or edited %d. The agent tried those cases again later in the window; -every-attempt judges them\n",
+		fmt.Fprintf(out, "earlier attempts set aside: %d, of which a person rejected or edited %d. The agent tried those cases again later in the window; -every-attempt judges them.\n"+
+			"  What was carried out of them, by a person or a mandate, still counts under an action's cap per key, since it happened\n",
 			r.EarlierAttempts, r.EarlierObjected)
 	}
 	if r.EarlierMissed > 0 {
