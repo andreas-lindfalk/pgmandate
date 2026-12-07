@@ -31,8 +31,10 @@ mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch();
 try {
-  // Twice the pixels of a 1200 wide window: sharp at the README's width.
-  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2, colorScheme: "light" });
+  // Twice the pixels of a 1200 wide window: sharp at the README's width. In
+  // UTC, as the setup file's dates are: a mandate granted late in the day
+  // ends on its last day at that hour in UTC, which is the next day east of it.
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2, colorScheme: "light", timezoneId: "UTC" });
   const page = await context.newPage();
   if (link) {
     await page.goto(link);

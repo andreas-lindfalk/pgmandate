@@ -257,14 +257,14 @@ A window is a whole number and `m`, `h` or `d`, a day being 24 hours. On the com
 
 ## Running it
 
-One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.3.1`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.3.1 version` prints the release; without arguments it serves.
+One image and one Postgres. Each release is published as **`ghcr.io/andreas-lindfalk/pgmandate:<tag>`**, such as `:v0.4.0`, and `:latest` follows the newest. It is built for linux/amd64 and linux/arm64, with the web app inside. Its entrypoint is the `pgmandate` command, so `docker run --rm ghcr.io/andreas-lindfalk/pgmandate:v0.4.0 version` prints the release; without arguments it serves.
 
 The compose files run that image. A one-off `migrate` container holds the database owner's credentials; the server connects only as the application role:
 
 ```sh
 export MANDATE_APP_PASSWORD=$(openssl rand -hex 16) MANDATE_OWNER_PASSWORD=$(openssl rand -hex 16)
 export MANDATE_SIGNING_KEY=$(openssl rand -base64 32)
-export MANDATE_VERSION=v0.3.1                         # the release to run: the image's tag
+export MANDATE_VERSION=v0.4.0                         # the release to run: the image's tag
 export MANDATE_OIDC_ISSUER=... MANDATE_OIDC_CLIENT_ID=... MANDATE_OIDC_CLIENT_SECRET=...
 docker compose -f deploy/compose.yaml -f deploy/compose.server.yaml up -d   # --build builds this clone instead
 ```
@@ -408,7 +408,7 @@ To run a commit that is not released, such as `main` beside a pilot, build its i
 make image REF=main TAG=pgmandate:main   # git archive main | docker build -f deploy/Dockerfile ...
 ```
 
-The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.3.1`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.3.1-3-g1a2b3c4`, so a build is never taken for the release.
+The binary reports what `git describe --tags` says of the commit: the tag itself for a release, such as `v0.4.0`, and for any other commit the nearest tag, the commits since and the commit, such as `v0.4.0-3-g1a2b3c4`, so a build is never taken for the release.
 
 ## Releasing
 
@@ -419,7 +419,7 @@ When the web UI has changed what the README's three pictures show, take them aga
 Push a tag, or publish a release on GitHub with a new tag:
 
 ```sh
-git tag v0.3.1 && git push origin v0.3.1
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
-The `release` workflow builds the image for amd64 and arm64, by cross-compiling on the runner, and publishes it as `ghcr.io/andreas-lindfalk/pgmandate:v0.3.1` and `:latest`, reporting `v0.3.1` as its version. The package takes the public repository's visibility, so anyone can pull it; its settings are under your profile's *Packages* tab, *pgmandate*, *Package settings*.
+The `release` workflow builds the image for amd64 and arm64, by cross-compiling on the runner, and publishes it as `ghcr.io/andreas-lindfalk/pgmandate:v0.4.0` and `:latest`, reporting `v0.4.0` as its version. The package takes the public repository's visibility, so anyone can pull it; its settings are under your profile's *Packages* tab, *pgmandate*, *Package settings*.

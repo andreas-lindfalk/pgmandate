@@ -2,6 +2,14 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-08: 0.4.0
+
+- **0.4.0 is cut with the try's second round,** the three entries below: a case reference on a proposal, a try that judges the latest attempt at each case and names the comparisons that stood in the way, and tests a mandate carries. With it, [design-try-second-round.md](design-try-second-round.md) is built as a whole.
+- **A minor release, not a patch,** although what is added changes no shape a client or a receiver relies on: a try of a record whose agents name cases now judges the latest attempt at each, so the figures it gives change by default (`every_attempt` gives the old ones), and a mandate's examples can now refuse a grant and a definition that 0.3.1 made.
+- **Four migrations since 0.3.1** (`0023` to `0026`). A database is upgraded when the server starts. `0024` builds an index without blocking writes; [running.md](running.md#upgrading) says what to do if it is interrupted.
+- **Give mandates examples once every server runs 0.4.0.** A 0.3.1 server beside the new schema reads and grants mandates as before, without examples, and writes proposals without a case reference. It cannot change examples, and does not judge them when an action is defined through it, so a definition made there is not held to them ([threat-model.md](threat-model.md)).
+- **The README's three pictures are taken again,** from the quickstart walked to its end: the mandates page now offers an owner examples on each mandate. The script takes them in UTC, as the setup file's dates are, so a mandate's last day reads as the file says wherever they are taken.
+
 ## 2026-12-07: tests a mandate carries
 
 Built as the third and last part of [design-try-second-round.md](design-try-second-round.md#6-tests-a-mandate-carries) sets out, with `0026`.
