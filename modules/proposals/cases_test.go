@@ -115,6 +115,14 @@ func (s *CaseSuite) Test_TheKeyNamesTheCaseToo() {
 	s.Require().False(created, "a repeat")
 	s.Require().Equal(plain.Id, again.Id)
 	s.Require().Empty(again.CaseRef, "the proposal keeps what it was stored with")
+	// The other way during a deploy: a proposal stored with its case has
+	// the hash of the same request without it, which is what a server
+	// older than cases computes for the retry it takes, and so it answers
+	// with the first proposal too.
+	var withCase, without []byte
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(context.Background(), `SELECT request_hash FROM mandate.proposals WHERE id = $1`, first.Id).Scan(&withCase))
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(context.Background(), `SELECT request_hash FROM mandate.proposals WHERE id = $1`, plain.Id).Scan(&without))
+	s.Require().Equal(without, withCase)
 	// Only what the case leaves the same: another payload is another
 	// request, case or not.
 	other := caseInput("run-1:2", "test.low", "ticket:1")

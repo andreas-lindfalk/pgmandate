@@ -176,7 +176,20 @@ type GrantStart = {
   replaces?: string;
 };
 
-function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () => void; tryOnly?: boolean; start?: GrantStart; onClosed?: () => void }) {
+function GrantDialog({
+  onDone,
+  tryOnly = false,
+  start,
+  onClosed,
+  trigger = true,
+}: {
+  onDone: () => void;
+  tryOnly?: boolean;
+  start?: GrantStart;
+  onClosed?: () => void;
+  /** Without a button of its own: opened by its start alone. */
+  trigger?: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const actions = useQuery({ queryKey: ["actions"], queryFn: () => api.actions.listActions({}) });
@@ -200,6 +213,9 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
   const [replaceDropped, setReplaceDropped] = React.useState(false);
   const [since, setSince] = React.useState("");
   const [until, setUntil] = React.useState("");
+  // Judge an earlier attempt at a case too; by default only the latest
+  // attempt at each case is (docs/design-try-second-round.md, 2).
+  const [everyAttempt, setEveryAttempt] = React.useState(false);
   // The last try, with the terms it was for: shown only while they still are.
   const [tried, setTried] = React.useState<{ terms: string; result: TryMandateResponse } | null>(null);
   // Counts the dialog's openings and closings, so an answer that arrives
@@ -256,6 +272,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     setDays("90");
     setSince("");
     setUntil("");
+    setEveryAttempt(false);
     setTried(null);
     setAccountableFor(null);
   }
@@ -367,7 +384,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
             : !accountable
               ? "Tick that you are accountable for this delegation."
               : "";
-  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), atMostTerms, since, until].join("|");
+  const tryTerms = [agentId, patterns.join(","), maxRisk, budget, condition.trim(), atMostTerms, since, until, everyAttempt].join("|");
 
   // The request and its terms are taken when Try is clicked, and travel with
   // the mutation: a term changed while it runs never relabels its answer.
@@ -398,6 +415,7 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
         // line reads them: from the start of since, up to the start of until.
         since: since ? timestampFromDate(new Date(`${since}T00:00:00Z`)) : undefined,
         until: until ? timestampFromDate(new Date(`${until}T00:00:00Z`)) : undefined,
+        everyAttempt,
       },
     });
   };
@@ -488,17 +506,19 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
     .concat([{ value: "*", label: "Every agent of the tenant" }]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        {tryOnly ? (
-          <Button variant="secondary">
-            <FlaskConical /> Try a mandate
-          </Button>
-        ) : (
-          <Button>
-            <Plus /> Grant a mandate
-          </Button>
-        )}
-      </DialogTrigger>
+      {trigger ? (
+        <DialogTrigger asChild>
+          {tryOnly ? (
+            <Button variant="secondary">
+              <FlaskConical /> Try a mandate
+            </Button>
+          ) : (
+            <Button>
+              <Plus /> Grant a mandate
+            </Button>
+          )}
+        </DialogTrigger>
+      ) : null}
       <DialogContent
         keepOnOutsideClick
         className="w-[min(820px,calc(100vw-32px))]"
@@ -854,12 +874,22 @@ function GrantDialog({ onDone, tryOnly = false, start, onClosed }: { onDone: () 
             </div>
             {/* Said once under the row, so the button lines up with the dates. */}
             <p className="-mt-1 text-[12px] text-muted">Leave a date empty to try from the start, or up to now.</p>
+            <label className="flex min-h-10 items-start gap-2 text-[13px] sm:min-h-0">
+              <input type="checkbox" className="mt-1" checked={everyAttempt} onChange={(e) => setEveryAttempt(e.target.checked)} aria-describedby="every-attempt-hint" />
+              <span>
+                Judge every attempt
+                <span id="every-attempt-hint" className="block text-[12px] text-muted">
+                  Where an agent named the case it answered, only its latest attempt at each case in this time is judged, so a case tried
+                  again counts once. Tick to judge the earlier ones too.
+                </span>
+              </span>
+            </label>
             {!canTry && loaded ? (
               <p className="text-[12.5px] text-muted">To try, choose an agent, at least one action and a whole budget.</p>
             ) : null}
             <div role="status" aria-live="polite">
               {tried && tried.terms === tryTerms ? (
-                <TryResults result={tried.result} everyAgent={agentId === "*"} windowed={!!since || !!until} />
+                <TryResults result={tried.result} everyAgent={agentId === "*"} windowed={!!since || !!until} everyAttempt={everyAttempt} />
               ) : tried ? (
                 <p className="text-[12.5px] text-muted">The terms have changed since the last try. Try again to see what these would have done.</p>
               ) : null}
@@ -1024,6 +1054,7 @@ function TriedList({ title, total, list, empty }: { title: string; total: bigint
               <RiskBadge risk={p.risk} />
               <span className="min-w-0 flex-1 truncate italic text-muted">“{p.title}”</span>
               {p.dryRun ? <Badge tone="neutral">dry run</Badge> : null}
+              {p.caseRef ? <span className="font-mono text-[12px] text-muted">case {p.caseRef}</span> : null}
               <span className="w-full text-muted">
                 {verdictText(p)}
                 {p.allowed ? "" : ` · ${tryReasonText(p.reason, p.reasonText)}`}
@@ -1056,13 +1087,114 @@ function CountsRow({ name, counts }: { name: string; counts?: TryCounts }) {
   );
 }
 
-function Missed({ count }: { count: bigint }) {
-  if (count === 0n) return null;
+/**
+ * The records of no action in the part of the record tried: what the
+ * figures above cannot see, since no mandate allows what was never
+ * proposed (docs/design-try-second-round.md, 4).
+ */
+function NoActions({ result, everyAgent }: { result: TryMandateResponse; everyAgent: boolean }) {
+  const records = result.noActions?.records ?? 0n;
+  const considered = result.noActions?.considered ?? 0n;
+  if (records === 0n && result.missed === 0n) return null;
   return (
-    <p>
-      <span className="font-medium">{String(count)}</span> {count === 1n ? "time" : "times"} the agent proposed nothing where a person said it should
-      have proposed one of these actions. No mandate can allow what was never proposed.
-    </p>
+    <section className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-medium">Records of no action</h4>
+      <p>
+        {everyAgent ? "The agents recorded that they" : "The agent recorded that it"} would do nothing <span className="font-medium">{String(records)}</span> {records === 1n ? "time" : "times"}
+        {considered > 0n ? (
+          <>
+            , {String(considered)} of them after considering one of these actions: a person agreed with {String(result.noActions?.agreed ?? 0n)} and
+            rejected {String(result.noActions?.rejected ?? 0n)}
+          </>
+        ) : null}
+        .
+      </p>
+      {result.missed > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.missed)}</span> {result.missed === 1n ? "time" : "times"} a person said it should have proposed
+          one of these actions.
+        </p>
+      ) : null}
+      <p className="text-[12px] text-muted">No mandate can allow what was never proposed: these are beside the figures above, not in them.</p>
+    </section>
+  );
+}
+
+/** What a try set aside as earlier attempts at a case (docs/design-try-second-round.md, 2). */
+function EarlierAttempts({ result, everyAgent }: { result: TryMandateResponse; everyAgent: boolean }) {
+  if (result.earlierAttempts === 0n && result.earlierMissed === 0n) return null;
+  return (
+    <>
+      {result.earlierAttempts > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.earlierAttempts)}</span> earlier {result.earlierAttempts === 1n ? "attempt" : "attempts"} at a case{" "}
+          {result.earlierAttempts === 1n ? "was" : "were"} set aside: {everyAgent ? "an agent" : "the agent"} tried{" "}
+          {result.earlierAttempts === 1n ? "that case" : "those cases"} again later in this time, and only the latest attempt is judged. People rejected or edited{" "}
+          <span className="font-medium">{String(result.earlierObjected)}</span> of them. Tick Judge every attempt to see them judged.
+        </p>
+      ) : null}
+      {/* A miss a later attempt set aside, which it may not have corrected: never out of sight. */}
+      {result.earlierMissed > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.earlierMissed)}</span> {result.earlierMissed === 1n ? "record" : "records"} of no action that a person
+          said should have proposed one of these actions {result.earlierMissed === 1n ? "was" : "were"} set aside by a later attempt at the case, which
+          may or may not have corrected {result.earlierMissed === 1n ? "it" : "them"}.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The comparisons of the condition that stood in the way of what it left
+ * with condition_not_met, the most failed first, never with a value
+ * (docs/design-try-second-round.md, 3).
+ */
+function Terms({ result }: { result: TryMandateResponse }) {
+  if (result.terms.length === 0 && result.conditionWhole === 0n) return null;
+  return (
+    <section className="flex flex-col gap-1">
+      <h4 className="text-[13px] font-medium">What stood in the way of the condition</h4>
+      {result.terms.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <caption className="sr-only">Each comparison of the condition, and the proposals it did not hold for</caption>
+            <thead>
+              <tr className="text-muted">
+                <th scope="col" className="pr-3 text-left font-normal">Comparison</th>
+                <th scope="col" className="pl-3 text-right font-normal">Failed</th>
+                <th scope="col" className="pl-3 text-right font-normal">Enough alone</th>
+                <th scope="col" className="pl-3 text-right font-normal">Could not compare</th>
+                <th scope="col" className="pl-3 text-right font-normal">People approved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* A comparison as the condition writes it: not a reason, so not through tryReasonText. */}
+              {result.terms.map(({ text: comparison, failed, alone, unknown, approved }) => (
+                <tr key={comparison} className="border-t border-border">
+                  <th scope="row" className="py-1 pr-3 text-left font-normal">
+                    <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{comparison}</code>
+                  </th>
+                  <td className="py-1 pl-3 text-right font-mono">{String(failed)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(alone)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(unknown)}</td>
+                  <td className="py-1 pl-3 text-right font-mono">{String(approved)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {result.conditionWhole > 0n ? (
+        <p>
+          <span className="font-medium">{String(result.conditionWhole)}</span> did not meet the condition as a whole, where no one comparison could be named.
+        </p>
+      ) : null}
+      <p className="text-[12px] text-muted">
+        Enough alone: the condition would have held had only that comparison held, so loosening it is enough. Could not compare: the field was missing,
+        or of another type, which is for the agent to correct rather than a limit to move. The values are on each proposal&apos;s page.
+      </p>
+    </section>
   );
 }
 
@@ -1116,14 +1248,29 @@ function WindowedNote({ result, everyAgent }: { result: TryMandateResponse; ever
 }
 
 /** What a draft would have done to the record (docs/design-trying.md). */
-function TryResults({ result, everyAgent, windowed }: { result: TryMandateResponse; everyAgent: boolean; windowed: boolean }) {
+function TryResults({
+  result,
+  everyAgent,
+  windowed,
+  everyAttempt,
+}: {
+  result: TryMandateResponse;
+  everyAgent: boolean;
+  windowed: boolean;
+  everyAttempt: boolean;
+}) {
   if (result.judged === 0n) {
     return (
       <div className="flex flex-col gap-2 text-[13px]">
         <p className="text-muted">
-          No proposal of these actions by {everyAgent ? "any agent" : "this agent"} was made{windowed ? " in that time" : " yet"}, so there is nothing to try it on.
+          {result.earlierAttempts > 0n
+            ? "Nothing was judged: every proposal of these actions made" +
+              (windowed ? " in that time" : "") +
+              ` was an earlier attempt at a case ${everyAgent ? "its agent" : "the agent"} tried again later, so it was set aside.`
+            : `No proposal of these actions by ${everyAgent ? "any agent" : "this agent"} was made${windowed ? " in that time" : " yet"}, so there is nothing to try it on.`}
         </p>
-        <Missed count={result.missed} />
+        <EarlierAttempts result={result} everyAgent={everyAgent} />
+        <NoActions result={result} everyAgent={everyAgent} />
       </div>
     );
   }
@@ -1170,14 +1317,18 @@ function TryResults({ result, everyAgent, windowed }: { result: TryMandateRespon
         />
         {result.passedByReason.length ? <ReasonList reasons={result.passedByReason} /> : null}
       </div>
-      <Missed count={result.missed} />
+      <Terms result={result} />
+      <EarlierAttempts result={result} everyAgent={everyAgent} />
+      <NoActions result={result} everyAgent={everyAgent} />
       <FactsCounts result={result} />
       <WindowedNote result={result} everyAgent={everyAgent} />
       <p className="text-[12px] text-muted">
         A condition reads the payload as the agent wrote it, so these figures rest on the agent&apos;s claims, except that where an action has a
         checker, a claim paired with a fact is judged against the facts checked when the proposal was made. Each
-        proposal is judged as if this mandate had been granted when it was made, and been the only one, with the actions as they are now. Dry runs
-        count against the budget as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.
+        proposal is judged as if this mandate had been granted when it was made, and been the only one, with the actions as they are now.
+        {everyAttempt ? " Every attempt at a case is judged." : " Where the agent named the case it answered, only its latest attempt at each case in this time is judged."}{" "}
+        Dry runs count against the budget as though they had been live. It is not what would have happened, and an approval only shows that nobody
+        objected.
       </p>
     </div>
   );
@@ -1401,10 +1552,11 @@ export function MandatesPage() {
   const list0 = useQuery({ queryKey: ["mandates", includeEnded], queryFn: () => api.mandates.listMandates({ includeEnded }) });
   // The mandate a link names, marked, and scrolled to once its row is there.
   const { hash } = useLocation();
-  // /mandates?grant=1&agent=…&action=…&risk=…: a grant to start from.
+  // /mandates?grant=1&agent=…&action=…&risk=…: a grant to start from;
+  // try=1 instead, the same terms to try, for anyone of the tenant.
   const [params, setParams] = useSearchParams();
-  const grantStart: GrantStart | undefined =
-    params.get("grant") && params.get("agent") && params.get("action")
+  const linkStart: GrantStart | undefined =
+    (params.get("grant") || params.get("try")) && params.get("agent") && params.get("action")
       ? {
           agentId: params.get("agent")!,
           actions: params.get("action")!.split(","),
@@ -1417,6 +1569,12 @@ export function MandatesPage() {
           replaces: params.get("replaces") ?? undefined,
         }
       : undefined;
+  const tryStart = linkStart && params.get("try") ? linkStart : undefined;
+  const grantStart = linkStart && !tryStart ? linkStart : undefined;
+  // Each dialog ends only its own kind of link: closing the grant dialog
+  // leaves a try link's dialog open.
+  const endTryLink = () => tryStart && setParams(new URLSearchParams(), { replace: true });
+  const endGrantLink = () => grantStart && setParams(new URLSearchParams(), { replace: true });
   const linked = hash.startsWith("#mandate-") ? hash.slice("#mandate-".length) : "";
   const scrolled = React.useRef("");
   React.useEffect(() => {
@@ -1449,9 +1607,13 @@ export function MandatesPage() {
           <input type="checkbox" checked={includeEnded} onChange={(e) => setIncludeEnded(e.target.checked)} /> Show ended
         </label>
         {session.isOwner ? (
-          <GrantDialog onDone={refresh} start={grantStart} onClosed={() => grantStart && setParams(new URLSearchParams(), { replace: true })} />
+          <>
+            {/* A try link opens a try for an owner too, without a second button: the mandate it names may be in force already. */}
+            {tryStart ? <GrantDialog onDone={refresh} tryOnly trigger={false} start={tryStart} onClosed={endTryLink} /> : null}
+            <GrantDialog onDone={refresh} start={grantStart} onClosed={endGrantLink} />
+          </>
         ) : (
-          <GrantDialog onDone={refresh} tryOnly />
+          <GrantDialog onDone={refresh} tryOnly start={tryStart} onClosed={endTryLink} />
         )}
       </PageHeader>
       <div className="max-w-5xl px-6 py-6 lg:px-8">

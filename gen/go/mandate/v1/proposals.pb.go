@@ -2668,6 +2668,10 @@ type GetProposalResponse struct {
 	// For a proposal with a case reference: everything its agent made for
 	// the case, proposals and records of no action, this one included,
 	// newest first, at most 50; more_case_attempts says there were more.
+	// Each is a summary: its id, agent, run, action, kind, risk, title,
+	// status, dry run, edited, decided_at, created_at, case_ref,
+	// earlier_attempt and verdict (without its payload). Its own page has
+	// the rest.
 	CaseAttempts     []*Proposal `protobuf:"bytes,3,rep,name=case_attempts,json=caseAttempts,proto3" json:"case_attempts,omitempty"`
 	MoreCaseAttempts bool        `protobuf:"varint,4,opt,name=more_case_attempts,json=moreCaseAttempts,proto3" json:"more_case_attempts,omitempty"`
 	unknownFields    protoimpl.UnknownFields

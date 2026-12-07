@@ -599,12 +599,11 @@ func (s *Service) Propose(ctx context.Context, input Input) (Proposal, bool, err
 	if err := checkNumbers(input.Payload); err != nil {
 		return Proposal{}, false, err
 	}
-	request, err := newRequest(input.CaseRef, func(caseRef string) ([]byte, error) {
-		return requestHash(input.Action, input.Payload, input.AsOf, caseRef)
-	})
+	hash, err := requestHash(input.Action, input.Payload, input.AsOf)
 	if err != nil {
 		return Proposal{}, false, fault.New(fault.InvalidArgument, "the payload must be a JSON object")
 	}
+	request := request{hash: hash, caseRef: input.CaseRef}
 	// A repeat is answered before anything is checked against the action
 	// as it is today: the action may have been removed or its schema
 	// changed since, and the agent still has to learn that its request was
@@ -2062,26 +2061,13 @@ func (s *Service) repeated(ctx context.Context, agentId uuid.UUID, key string, r
 	return first, found, nil
 }
 
-// request is what an agent asked for, by hash: as it sent it, and, when it
-// names a case, as it would hash without one.
+// request is what an agent asked for: its hash, and the case it names,
+// "" for none. The case is not in the hash, which is what a server older
+// than case references computes too, so that during a deploy a server of
+// either release recognises a repeat made through the other.
 type request struct {
-	hash, caseless []byte
-}
-
-// newRequest hashes a request with hash, and again without its case when
-// it names one.
-func newRequest(caseRef string, hash func(caseRef string) ([]byte, error)) (request, error) {
-	full, err := hash(caseRef)
-	if err != nil {
-		return request{}, err
-	}
-	r := request{hash: full}
-	if caseRef != "" {
-		if r.caseless, err = hash(""); err != nil {
-			return request{}, err
-		}
-	}
-	return r, nil
+	hash    []byte
+	caseRef string
 }
 
 // sameRequest returns the proposal when it was made from this request.
@@ -2090,15 +2076,15 @@ func newRequest(caseRef string, hash func(caseRef string) ([]byte, error)) (requ
 // question. The comparison is with what was asked for, so a repeat is
 // recognised after a person has edited the proposal.
 //
-// A request that names a case is also the request of a proposal made
-// without one, with all else the same: a server older than case references
-// stored it so, as one does during a deploy, and the agent's retry must
-// still get the first answer. Nothing is done twice; the proposal keeps no
-// case. The other way, a proposal made with a case is never the answer to
-// a request without it.
+// The key names the case too: a proposal made with a case is never the
+// answer to a request with another case or none. A request that names a
+// case is the request of a proposal made without one, with all else the
+// same: a server older than case references stored it so, as one does
+// during a deploy, and the agent's retry must still get the first answer.
+// Nothing is done twice; the proposal keeps no case.
 func sameRequest(row repo.MandateProposal, request request) (Proposal, error) {
-	caseless := row.CaseRef == nil && request.caseless != nil && bytes.Equal(row.RequestHash, request.caseless)
-	if !bytes.Equal(row.RequestHash, request.hash) && !caseless {
+	stored := deref(row.CaseRef)
+	if !bytes.Equal(row.RequestHash, request.hash) || (stored != "" && stored != request.caseRef) {
 		return Proposal{}, fault.New(fault.Conflict, fmt.Sprintf(
 			"this idempotency key was already used, at %s, for proposal %s (%s) with another action, payload, as_of or case_ref, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
 			row.CreatedAt.UTC().Format(time.RFC3339), row.Id, row.Action))
@@ -2154,20 +2140,17 @@ func truncate(text string, max int) string {
 
 // requestHash identifies what an agent asked for: the action and the
 // payload as it sent them, whatever the order of the fields or the
-// spacing, the time it asks the facts as of, if any, and the case it
-// answers, if it names one. Numbers keep every digit, so two payloads that
-// differ only far down a long number are two requests. Without a time or a
-// case, the hash is what it was before either was asked for.
-func requestHash(action string, payload json.RawMessage, asOf *time.Time, caseRef string) ([]byte, error) {
+// spacing, and the time it asks the facts as of, if any. Numbers keep
+// every digit, so two payloads that differ only far down a long number are
+// two requests. Without a time, the hash is what it was before one could
+// be asked for. The case is compared beside it (sameRequest).
+func requestHash(action string, payload json.RawMessage, asOf *time.Time) ([]byte, error) {
 	if !json.Valid(payload) {
 		return nil, errors.New("proposals: the payload is not JSON")
 	}
 	fields := map[string]any{"action": action, "payload": payload}
 	if asOf != nil {
 		fields["asOf"] = asOf.UTC().Format(time.RFC3339Nano)
-	}
-	if caseRef != "" {
-		fields["caseRef"] = caseRef
 	}
 	canonical, err := events.Canonical(fields)
 	if err != nil {

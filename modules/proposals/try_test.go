@@ -85,7 +85,7 @@ func (s *TrySuite) each(ctx context.Context, draft mandates.Draft, window pgmand
 	var order []uuid.UUID
 	_, err = s.W.Kernel.Proposals.TryEach(ctx, proposals.TryInput{
 		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, Plan: plan,
-		Since: window.Since, Until: window.Until,
+		Since: window.Since, Until: window.Until, EveryAttempt: window.EveryAttempt,
 	}, func(p proposals.TriedProposal) error {
 		judged[p.Id] = p
 		order = append(order, p.Id)

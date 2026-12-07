@@ -301,3 +301,35 @@ test("A case lists its attempts, and a proposal's page says which was tried agai
   await page.getByRole("button", { name: "show every proposal" }).click();
   await expect(page).not.toHaveURL(/case=/);
 });
+
+// A dry run a mandate would allow says what that rests on, with a link to
+// a try of the mandate, filled in; the try judges the latest attempt at
+// each case, unless asked for every attempt (the large demo's shadow agent
+// is in dry run under TRIAGE-DRY-01, and tries some tickets twice).
+test("A dry run's would allow links to a try, which counts the latest attempt at each case", async ({ page }) => {
+  await page.goto("/inbox?view=history&case=ticket:T-10017");
+  const rows = page.locator("#inbox-panel ul > li > button");
+  await expect(rows).toHaveCount(2);
+  // The first run's attempt, made early, which the mandate would allow.
+  await rows.nth(1).click();
+  await expect(page.locator("main")).toContainText("A dry run spends nothing, so each is judged against what live executions have spent");
+  await page.getByRole("link", { name: "try this mandate against the record" }).click();
+  await expect(page).toHaveURL(/\/mandates\?try=1&agent=[0-9a-f-]{36}&action=tickets\.\*/);
+  const dialog = page.getByRole("dialog", { name: "Try a mandate" });
+  await expect(dialog).toBeVisible();
+  const tryIt = dialog.getByRole("button", { name: "Try against the record" });
+  await tryIt.click();
+  await expect(dialog).toContainText(/earlier attempts? at a case (was|were) set aside/, { timeout: 30_000 });
+  await expect(dialog).toContainText("only its latest attempt at each case in this time is judged");
+
+  // Every attempt: the terms changed, so the figures go until it is tried again.
+  await dialog.getByRole("checkbox", { name: /Judge every attempt/ }).check();
+  await expect(dialog).toContainText("The terms have changed since the last try.");
+  await tryIt.click();
+  await expect(dialog).toContainText("Every attempt at a case is judged.", { timeout: 30_000 });
+  await expect(dialog).not.toContainText("set aside");
+
+  // Closed, the link is spent: the page is the mandates list again.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/mandates$/);
+});

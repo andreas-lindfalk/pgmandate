@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,6 +131,34 @@ func FuzzCondition(f *testing.F) {
 		}
 		if facts == nil && plan.Holds(action, json.RawMessage(payload)) != holds {
 			t.Fatalf("without facts, Holds and HoldsWith differ\n%s on %s", source, payload)
+		}
+		// The terms a try counts are Unmet's comparisons without their
+		// values, each once, and say the same of whether the plan holds;
+		// with nothing forced, evalForced is eval.
+		termsHold, terms := NewTermReader(plan).Unmet(action, json.RawMessage(payload), facts)
+		if termsHold != holds {
+			t.Fatalf("the terms say the plan holds %v, HoldsWith %v\n%s on %s with %s", termsHold, holds, source, payload, factsText)
+		}
+		if d, ok := newSubject(action, json.RawMessage(payload), facts); ok {
+			if !holds && len(terms) == 0 {
+				t.Fatalf("a condition that does not hold names no term\n%s on %s with %s", source, payload, factsText)
+			}
+			lines := plan.UnmetWith(action, json.RawMessage(payload), facts, true)
+			seen := map[string]bool{}
+			for _, term := range terms {
+				if seen[term.Text] {
+					t.Fatalf("a term is named twice: %q\n%s on %s", term.Text, source, payload)
+				}
+				seen[term.Text] = true
+				if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, term.Text) }) {
+					t.Fatalf("a term Unmet does not name: %q, Unmet %q\n%s on %s", term.Text, lines, source, payload)
+				}
+			}
+			next := 0
+			forcedValue, forcedKnown := plan.evalForced(d, false, make([]bool, plan.leaves()), &next)
+			if v, k := plan.eval(d); v != forcedValue || k != forcedKnown || next != plan.leaves() {
+				t.Fatalf("with nothing forced, evalForced differs from eval\n%s on %s", source, payload)
+			}
 		}
 	})
 }

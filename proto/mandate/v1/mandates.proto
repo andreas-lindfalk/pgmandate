@@ -13,6 +13,9 @@ option go_package = "github.com/andreas-lindfalk/pgmandate/gen/go/mandate/v1;man
 
 service MandateService {
   rpc ListMandates(ListMandatesRequest) returns (ListMandatesResponse);
+  // GetMandate reads one mandate, ended or not, as ListMandates lists it:
+  // for a page that names one, such as a dry run's basis.
+  rpc GetMandate(GetMandateRequest) returns (GetMandateResponse);
   rpc GrantMandate(GrantMandateRequest) returns (GrantMandateResponse);
   rpc RevokeMandate(RevokeMandateRequest) returns (RevokeMandateResponse);
   // TryMandate tries a draft mandate against the proposals already made:
@@ -58,6 +61,14 @@ message ListMandatesRequest {
 
 message ListMandatesResponse {
   repeated Mandate mandates = 1;
+}
+
+message GetMandateRequest {
+  string id = 1;
+}
+
+message GetMandateResponse {
+  Mandate mandate = 1;
 }
 
 message GrantMandateRequest {
@@ -117,6 +128,10 @@ message TryMandateRequest {
   google.protobuf.Timestamp until = 7;
   // Optional bounds within rolling windows, as for a grant.
   repeated AtMost at_most = 8;
+  // Judge every proposal. Without it, a proposal the agent made a later
+  // attempt at the same case after, within the window, is not judged but
+  // counted among earlier_attempts.
+  bool every_attempt = 9;
 }
 
 message CheckConditionRequest {
@@ -170,6 +185,8 @@ message TriedProposal {
   optional bool edit_allowed = 13;
   // reason as a sentence for the people who decide; empty when allowed.
   string reason_text = 14;
+  // The case the agent named, empty for none.
+  string case_ref = 15;
 }
 
 message TryMandateResponse {
@@ -191,6 +208,9 @@ message TryMandateResponse {
   repeated TriedProposal passed = 11;
   // Records of no action a person rejected naming an action the draft
   // covers: proposals the agent should have made, which no rule can allow.
+  // The latest attempts at their cases only, unless every_attempt: those
+  // a later attempt set aside are in earlier_missed (through 0.3.1, every
+  // record counted here).
   int64 missed = 12;
   // For actions with a checker: proposals with no facts attested by their
   // first completed check (made before the checker, or the check failed or
@@ -215,4 +235,54 @@ message TryMandateResponse {
   // with one agent named, what other agents had carried out for a key is
   // not counted.
   int64 windowed = 19;
+  // Proposals not judged because the agent made a later attempt at their
+  // case within the window, and how many of them a person rejected or
+  // edited: a case reference is the agent's word, and this keeps what it
+  // set aside in sight. Both 0 with every_attempt.
+  int64 earlier_attempts = 20;
+  int64 earlier_objected = 21;
+  // The comparisons of the condition that stood in the way of the
+  // proposals left with condition_not_met, the most failed first.
+  repeated TryTerm terms = 22;
+  // Of the proposals left with condition_not_met, those where the
+  // service's evaluator named no comparison, counted under the condition
+  // as a whole.
+  int64 condition_whole = 23;
+  // The records of no action in the try's part of the record, latest
+  // attempts only unless every_attempt; missed is the part of them a
+  // person rejected naming an action the draft covers.
+  TryNoActions no_actions = 24;
+  // Records of no action set aside as earlier attempts that a person
+  // rejected naming an action the draft covers: a later attempt at the
+  // case may or may not have corrected them. 0 with every_attempt.
+  int64 earlier_missed = 25;
+}
+
+// A comparison of a draft's condition, as the condition writes it, over
+// the proposals it stood in the way of. Never a value: the proposals'
+// pages hold those.
+message TryTerm {
+  string text = 1;
+  // Proposals it did not hold for.
+  int64 failed = 2;
+  // Of those, proposals that would have met the condition had this
+  // comparison alone held: loosening it is enough.
+  int64 alone = 3;
+  // Of those, proposals where it could not be compared: the field was
+  // missing, or of another type, which is the agent's to correct rather
+  // than a limit to move.
+  int64 unknown = 4;
+  // Of those, proposals a person approved unedited.
+  int64 approved = 5;
+}
+
+message TryNoActions {
+  // Records of no action.
+  int64 records = 1;
+  // Of them, those that considered an action the draft covers, and of
+  // those, how many a person agreed were right not to act and how many a
+  // person rejected.
+  int64 considered = 2;
+  int64 agreed = 3;
+  int64 rejected = 4;
 }

@@ -446,22 +446,32 @@ func (h *proposalHandler) GetProposal(ctx context.Context, req *mandatev1.GetPro
 
 // caseAttempts adds to a proposal's page what its agent made for its case,
 // and marks each that has a later attempt, the proposal itself included.
+// Each attempt is a summary (attemptView), read with one query beside the
+// attempts themselves: the page is read again every few seconds while it
+// is open, and a case may have fifty attempts.
 func (h *proposalHandler) caseAttempts(ctx context.Context, p proposals.Proposal, resp *mandatev1.GetProposalResponse) error {
 	attempts, more, err := h.kernel.Proposals.Attempts(ctx, p.AgentId, p.CaseRef)
 	if err != nil {
 		return err
 	}
-	list := make([]proposals.Proposal, 0, len(attempts))
+	ids := make([]uuid.UUID, 0, len(attempts))
 	for _, a := range attempts {
-		list = append(list, a.Proposal)
+		ids = append(ids, a.Proposal.Id)
 	}
-	views, err := h.enrich(ctx, list)
+	verdicts, err := h.kernel.Proposals.VerdictsOf(ctx, ids)
 	if err != nil {
 		return err
 	}
+	views := make([]*mandatev1.Proposal, 0, len(attempts))
 	found := false
-	for i, a := range attempts {
-		views[i].EarlierAttempt = a.EarlierAttempt
+	for _, a := range attempts {
+		view := attemptView(a.Proposal, resp.Proposal.GetAgentName())
+		if v, ok := verdicts[a.Proposal.Id]; ok {
+			view.Verdict = toVerdict(v)
+			view.Verdict.PayloadJson = ""
+		}
+		view.EarlierAttempt = a.EarlierAttempt
+		views = append(views, view)
 		if a.Proposal.Id == p.Id {
 			resp.Proposal.EarlierAttempt, found = a.EarlierAttempt, true
 		}
@@ -476,6 +486,17 @@ func (h *proposalHandler) caseAttempts(ctx context.Context, p proposals.Proposal
 	}
 	resp.CaseAttempts, resp.MoreCaseAttempts = views, more
 	return nil
+}
+
+// attemptView is what the list of a case's attempts shows of one: what it
+// was, of which run, and what became of it. Its payload, rationale,
+// evidence, delivery and reason to wait are on its own page, not here.
+func attemptView(p proposals.Proposal, agentName string) *mandatev1.Proposal {
+	return &mandatev1.Proposal{
+		Id: p.Id.String(), AgentId: p.AgentId.String(), AgentName: agentName, RunId: p.RunId, Action: p.Action, Kind: p.Kind,
+		Risk: p.ShownRisk(), Title: p.Title, Status: p.ShownStatus(), DryRun: p.DryRun, Edited: p.Edited,
+		DecidedAt: tsText(p.DecidedAt), CreatedAt: tsText(&p.CreatedAt), CaseRef: p.CaseRef,
+	}
 }
 
 func (h *proposalHandler) ApproveProposal(ctx context.Context, req *mandatev1.ApproveProposalRequest) (*mandatev1.ApproveProposalResponse, error) {

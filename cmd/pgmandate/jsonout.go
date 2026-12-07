@@ -60,21 +60,53 @@ type triedJson struct {
 	// Objected are the proposals the draft would have allowed that a
 	// person rejected or edited, and Passed those it would have left that
 	// a person approved unedited: the counts whole, the lists up to -limit.
-	ObjectedCount   int64               `json:"objectedCount"`
-	Objected        []triedProposalJson `json:"objected"`
-	PassedCount     int64               `json:"passedCount"`
-	PassedByReason  map[string]int64    `json:"passedByReason"`
-	Passed          []triedProposalJson `json:"passed"`
-	Missed          int64               `json:"missed"`
-	WithoutFacts    int64               `json:"withoutFacts"`
-	FactsKeyRemoved int64               `json:"factsKeyRemoved"`
-	AsOfJudged      int64               `json:"asOfJudged"`
-	AsOfAllowed     int64               `json:"asOfAllowed"`
-	ReplicaJudged   int64               `json:"replicaJudged"`
-	ReplicaAllowed  int64               `json:"replicaAllowed"`
+	ObjectedCount  int64               `json:"objectedCount"`
+	Objected       []triedProposalJson `json:"objected"`
+	PassedCount    int64               `json:"passedCount"`
+	PassedByReason map[string]int64    `json:"passedByReason"`
+	Passed         []triedProposalJson `json:"passed"`
+	// Missed counts the records of no action a person rejected naming a
+	// covered action, latest attempts only unless -every-attempt; those
+	// set aside are in earlierMissed.
+	Missed          int64 `json:"missed"`
+	WithoutFacts    int64 `json:"withoutFacts"`
+	FactsKeyRemoved int64 `json:"factsKeyRemoved"`
+	AsOfJudged      int64 `json:"asOfJudged"`
+	AsOfAllowed     int64 `json:"asOfAllowed"`
+	ReplicaJudged   int64 `json:"replicaJudged"`
+	ReplicaAllowed  int64 `json:"replicaAllowed"`
 	// Windowed counts the proposals judged against a rolling window, whose
 	// figures differ from an execution's as the plain answer says.
 	Windowed int64 `json:"windowed"`
+	// EarlierAttempts are the proposals set aside because the agent made a
+	// later attempt at their case, and EarlierObjected those of them a
+	// person rejected or edited.
+	EarlierAttempts int64 `json:"earlierAttempts"`
+	EarlierObjected int64 `json:"earlierObjected"`
+	// EarlierMissed are the records of no action set aside that a person
+	// rejected naming an action the draft covers.
+	EarlierMissed int64 `json:"earlierMissed"`
+	// Terms are the comparisons that stood in the way of the condition,
+	// the most failed first, and ConditionWhole the proposals where none
+	// could be named.
+	Terms          []tryTermJson    `json:"terms"`
+	ConditionWhole int64            `json:"conditionWhole"`
+	NoActions      tryNoActionsJson `json:"noActions"`
+}
+
+type tryTermJson struct {
+	Text     string `json:"text"`
+	Failed   int64  `json:"failed"`
+	Alone    int64  `json:"alone"`
+	Unknown  int64  `json:"unknown"`
+	Approved int64  `json:"approved"`
+}
+
+type tryNoActionsJson struct {
+	Records    int64 `json:"records"`
+	Considered int64 `json:"considered"`
+	Agreed     int64 `json:"agreed"`
+	Rejected   int64 `json:"rejected"`
 }
 
 // tryCountsJson counts proposals by what a person said of them.
@@ -89,6 +121,7 @@ type triedProposalJson struct {
 	Id            uuid.UUID `json:"id"`
 	AgentId       uuid.UUID `json:"agentId"`
 	Action        string    `json:"action"`
+	CaseRef       string    `json:"caseRef"`
 	Title         string    `json:"title"`
 	Risk          string    `json:"risk"`
 	Status        string    `json:"status"`
@@ -119,12 +152,16 @@ func tryJson(r proposals.TryResult, limit int) triedJson {
 				break
 			}
 			out = append(out, triedProposalJson{
-				Id: p.Id, AgentId: p.AgentId, Action: p.Action, Title: p.Title, Risk: p.Risk, Status: p.Status, DryRun: p.DryRun,
+				Id: p.Id, AgentId: p.AgentId, Action: p.Action, CaseRef: p.CaseRef, Title: p.Title, Risk: p.Risk, Status: p.Status, DryRun: p.DryRun,
 				ProposedAt: p.ProposedAt.UTC(), Allowed: p.Allowed, Reason: p.Reason, Verdict: p.Verdict, VerdictReason: p.VerdictReason,
 				EditAllowed: p.EditAllowed,
 			})
 		}
 		return out
+	}
+	terms := make([]tryTermJson, 0, len(r.Terms))
+	for _, t := range r.Terms {
+		terms = append(terms, tryTermJson{Text: t.Text, Failed: t.Failed, Alone: t.Alone, Unknown: t.Unknown, Approved: t.Approved})
 	}
 	return triedJson{
 		Judged: r.Judged, Allowed: r.Allowed, Left: r.Left, LeftByReason: counts(r.LeftByReason),
@@ -133,6 +170,11 @@ func tryJson(r proposals.TryResult, limit int) triedJson {
 		PassedCount: r.Passed.Total, PassedByReason: counts(r.PassedByReason), Passed: list(r.Passed),
 		Missed: r.Missed, WithoutFacts: r.WithoutFacts, FactsKeyRemoved: r.FactsKeyRemoved,
 		AsOfJudged: r.AsOfJudged, AsOfAllowed: r.AsOfAllowed, ReplicaJudged: r.ReplicaJudged, ReplicaAllowed: r.ReplicaAllowed,
-		Windowed: r.Windowed,
+		Windowed: r.Windowed, EarlierAttempts: r.EarlierAttempts, EarlierObjected: r.EarlierObjected,
+		EarlierMissed: r.EarlierMissed,
+		Terms:         terms, ConditionWhole: r.ConditionWhole,
+		NoActions: tryNoActionsJson{
+			Records: r.NoActions.Records, Considered: r.NoActions.Considered, Agreed: r.NoActions.Agreed, Rejected: r.NoActions.Rejected,
+		},
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
+	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/testkit"
 	"github.com/andreas-lindfalk/pgmandate/sign"
 )
@@ -132,7 +133,7 @@ func (s *TryRandomSuite) Test_TheTryAgreesWithRealExecutions() {
 	if seed == 1 && cases >= defaultTryCases {
 		for _, name := range []string{"allowed", mandates.SkipConditionUnmet, mandates.SkipRiskAbove, mandates.SkipBudgetSpent,
 			proposals.SkipNotExecutable, proposals.SkipFlagged, proposals.SkipPayloadInvalid, proposals.SkipActionChanged,
-			proposals.SkipFactsMissing, proposals.SkipFactsMismatch} {
+			proposals.SkipFactsMissing, proposals.SkipFactsMismatch, "earlier attempt"} {
 			s.Require().Positive(reached[name], "no case reached %s", name)
 		}
 	}
@@ -207,17 +208,36 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 	}
 	s.define(t, "orders.note", g.risk(true), `{"type":"object"}`, g.r.IntN(5) > 0)
 
+	// Each proposal answers a case, or none, in the first replay or the
+	// second, or in no run; drawn apart, so the rest of a case is what it
+	// was before case references (docs/design-try-second-round.md, 2).
+	c := tryGenerator{rand.New(rand.NewPCG(seed^0xca5e, uint64(i)))} //nolint:gosec // reproducible cases, not secrets
+	type attempt struct{ caseRef, run string }
+	attempts := map[uuid.UUID]attempt{}
 	var made []uuid.UUID
 	var history []string
-	for range 8 + g.r.IntN(8) {
+	n := 8 + g.r.IntN(8)
+	for k := range n {
 		action := g.pick("test.low", "test.medium", "test.high", "test.manual", "orders.refund", "orders.refund", "orders.note")
 		payload := g.payload()
 		rationale := "The order shows it."
 		if g.r.IntN(8) == 0 {
 			rationale = steering
 		}
-		p, _, err := s.W.Kernel.Proposals.Propose(agentCtx, proposals.Input{
+		at := attempt{caseRef: c.pick("", "c1", "c2", "c3", "c4"), run: "r1"}
+		if k >= n/2 {
+			at.run = "r2"
+		}
+		if c.r.IntN(6) == 0 {
+			at.run = ""
+		}
+		proposing := agentCtx
+		if at.run != "" {
+			proposing = actor.WithRun(agentCtx, at.run)
+		}
+		p, _, err := s.W.Kernel.Proposals.Propose(proposing, proposals.Input{
 			Rationale: rationale, IdempotencyKey: uuid.NewString(), Action: action, Title: "Do " + action, Payload: json.RawMessage(payload),
+			CaseRef: at.caseRef,
 		})
 		s.Require().NoError(err, "seed %d case %d: %s %s", seed, i, action, payload)
 		made = append(made, p.Id)
@@ -225,7 +245,19 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 		if checker != nil && action == "orders.refund" {
 			checked = s.attest(f, checker, t, p)
 		}
-		history = append(history, fmt.Sprintf("%s %s %s flags=%v%s", p.Id.String()[:8], action, payload, p.Flags, checked))
+		attempts[p.Id] = at
+		history = append(history, fmt.Sprintf("%s %s %s flags=%v%s case=%q run=%q", p.Id.String()[:8], action, payload, p.Flags, checked, at.caseRef, at.run))
+	}
+	// An earlier attempt, by its definition, from the order made: a later
+	// proposal at its case, of another run, or of any when it has none.
+	earlier := map[uuid.UUID]bool{}
+	for k, id := range made {
+		at := attempts[id]
+		for _, later := range made[k+1:] {
+			if next := attempts[later]; at.caseRef != "" && next.caseRef == at.caseRef && (at.run == "" || next.run != at.run) {
+				earlier[id] = true
+			}
+		}
 	}
 	// The actions change after the proposals were made.
 	if g.r.IntN(3) == 0 {
@@ -267,21 +299,45 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 	plan, err := s.W.Kernel.Mandates.CheckDraft(t.Owner, draft)
 	s.Require().NoError(err, about)
 	judged := map[uuid.UUID]proposals.TriedProposal{}
-	_, err = s.W.Kernel.Proposals.TryEach(t.Owner, proposals.TryInput{
+	aside, err := s.W.Kernel.Proposals.TryEach(t.Owner, proposals.TryInput{
 		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, Plan: plan,
 	}, func(p proposals.TriedProposal) error {
+		s.Require().False(earlier[p.Id], "the try judged %s, an earlier attempt\n%s", p.Id.String()[:8], about)
 		judged[p.Id] = p
+		// The comparisons in the way are named by the service's evaluator,
+		// which must agree with the database's that the condition failed.
+		if p.Reason == mandates.SkipConditionUnmet {
+			s.Require().NotEmpty(p.Unmet, "the database found %s's condition unmet and the service names nothing in its way\n%s", p.Id.String()[:8], about)
+		} else {
+			s.Require().Empty(p.Unmet, about)
+		}
 		return nil
 	})
 	s.Require().NoError(err, about)
+	var covered int64
+	for _, id := range made {
+		p, err := s.W.Kernel.Proposals.Get(t.Owner, id)
+		s.Require().NoError(err)
+		if earlier[id] && mandates.Covers(draft.Actions, p.Action) {
+			covered++
+		}
+	}
+	s.Require().Equal(covered, aside.EarlierAttempts, "the earlier attempts the draft covers are set aside\n%s", about)
+	if covered > 0 {
+		reached["earlier attempt"]++
+	}
 
 	_, err = s.W.Kernel.Mandates.Grant(t.Owner, mandates.Input{
 		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, Condition: draft.Condition,
 		PolicyRef: "P-1", Days: 30,
 	})
 	s.Require().NoError(err, about)
+	// Only the latest attempts are proposed to the mandate, as though the
+	// earlier ones had never been.
 	for _, id := range made {
-		s.Require().NoError(s.W.Kernel.ExecuteProposal(ctx, t.Id, id), about)
+		if !earlier[id] {
+			s.Require().NoError(s.W.Kernel.ExecuteProposal(ctx, t.Id, id), about)
+		}
 	}
 	if now, _ := mandates.Period(time.Now().UTC()); !now.Equal(month) {
 		s.T().Logf("case %d crossed a month's end, and is run again", i)
@@ -297,6 +353,10 @@ func (s *TryRandomSuite) tryCase(g tryGenerator, i int, seed uint64, dryRun bool
 		p, err := s.W.Kernel.Proposals.Get(t.Owner, id)
 		s.Require().NoError(err)
 		tried, ok := judged[id]
+		if earlier[id] {
+			s.Require().False(ok, about)
+			continue
+		}
 		if !ok {
 			// Outside the draft: no mandate covers it, or the gate stopped it
 			// first.

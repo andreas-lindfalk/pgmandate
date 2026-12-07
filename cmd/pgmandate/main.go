@@ -165,10 +165,12 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   combined with && || !. A grant that would allow nothing as written (a pattern that names
                   no action, a risk below every action it covers) is refused with why, unless -anyway.
   pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
-                [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-limit 50] [-json]
+                [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-every-attempt] [-limit 50] [-json]
                   What the mandate would have done to the proposals already made, against what
                   people decided. Nothing is granted or written. -limit caps each list shown.
                   -at-most is the draft's, as for grant; an action's cap per key is counted as it is now.
+                  Where an agent named the case it answered, only its latest attempt at each case in
+                  the window is judged, and the earlier ones are counted apart; -every-attempt judges all.
   pgmandate agent limits -tenant ID -as EMAIL -agent ID -per-minute 30 -per-hour 300
                   How many proposals the agent may make; the database refuses the rest.
   pgmandate notify set -tenant ID -as EMAIL -kind slack|discord < address-file   (or -url https://hooks.slack.com/...)
@@ -198,7 +200,9 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
   pgmandate export -tenant ID [-dry-runs | -all-dry-runs] [-no-actions] [-with-account] [-with-signatures]
                                                                decided proposals as JSON lines (an eval set), with verdicts and
                                                                who wrote each, and the facts checked for each; -dry-runs adds
-                                                               the dry runs a mandate would have allowed or a person judged,
+                                                               the dry runs a mandate would have allowed (would_allow: judged
+                                                               against what live executions spent, so several may share a
+                                                               budget's last place; try counts them in turn) or a person judged,
                                                                -all-dry-runs every dry run, -no-actions the records of no action
                                                                among them, -with-account the agent's rationale and evidence,
                                                                and -with-signatures the bytes each checker signed
@@ -1366,6 +1370,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	verdictPayload := flags.String("payload", "", "for verdict: with -verdict edit, the payload you would have approved, as JSON")
 	sinceText := flags.String("since", "", "for try: only proposals made from this day (2006-01-02, UTC) or time (RFC 3339)")
 	untilText := flags.String("until", "", "for try: only proposals made before this day or time")
+	everyAttempt := flags.Bool("every-attempt", false, "for try: judge every proposal, an earlier attempt at a case too")
 	maxRisk := flags.String("max-risk", mandates.RiskLow, "low or medium")
 	budget := flags.Int64("budget", 0, "executions a mandate may allow per month")
 	policy := flags.String("policy", "", "policy reference")
@@ -1411,7 +1416,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"facts-only", []string{"action define"}}, {"claim-fields", []string{"action define"}}, {"facts-from-record", []string{"action define"}},
 		{"payload", []string{"verdict"}}, {"expected-action", []string{"verdict"}}, {"no-actions", []string{"proposals", "export"}}, {"case", []string{"proposals"}},
 		{"only-proposes", []string{"agent create", "agent mode"}},
-		{"since", []string{"try"}}, {"until", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
+		{"since", []string{"try"}}, {"until", []string{"try"}}, {"every-attempt", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
 		{"json", []string{"actions", "explain", "tenant create", "agent create", "agent token", "sign-in-link", "try"}},
 		{"key-field", []string{"action define"}}, {"per-key", []string{"action define"}}, {"at-most", []string{"grant", "try"}},
 	} {
@@ -1875,7 +1880,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			draft.AgentId = &id
 		}
-		var window pgmandate.TryWindow
+		window := pgmandate.TryWindow{EveryAttempt: *everyAttempt}
 		if window.Since, err = parseWhen(*sinceText, "-since"); err != nil {
 			return err
 		}
@@ -1967,6 +1972,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			if d, ok := delivered[p.Id]; ok {
 				printDelivery(out, d)
 			}
+		}
+		if slices.ContainsFunc(list, func(p proposals.Proposal) bool { return p.Status == proposals.StatusWouldAllow }) {
+			fmt.Fprintln(out, wouldAllowNote)
 		}
 	case "approve", "reject", "dismiss", "verdict":
 		id, err := uuid.Parse(*proposalId)
@@ -2234,9 +2242,68 @@ func printTry(out io.Writer, r proposals.TryResult, limit int) {
 	fmt.Fprintln(out)
 	printTried(out, r.Passed, limit)
 	fmt.Fprintf(out, "proposals the agent should have made: %d (records of no action a person rejected naming an action this covers)\n", r.Missed)
+	printTryTerms(out, r)
+	printTryNoActions(out, r)
+	printTryAttempts(out, r)
 	printTryFacts(out, r)
 	printTryWindows(out, r)
+	printTryBasis(out)
 }
+
+// printTryTerms counts the comparisons that stood in the way of the
+// proposals left with condition_not_met (docs/design-try-second-round.md,
+// 3), when any was.
+func printTryTerms(out io.Writer, r proposals.TryResult) {
+	if len(r.Terms) == 0 && r.ConditionWhole == 0 {
+		return
+	}
+	fmt.Fprintf(out, "in the way of the condition (%d left for condition_not_met): failed, alone enough to loosen, could not compare, a person approved\n",
+		r.LeftByReason[mandates.SkipConditionUnmet])
+	for _, t := range r.Terms {
+		fmt.Fprintf(out, "  %s: %d failed, %d alone, %d unknown, %d approved\n", t.Text, t.Failed, t.Alone, t.Unknown, t.Approved)
+	}
+	if r.ConditionWhole > 0 {
+		fmt.Fprintf(out, "  the condition as a whole: %d, where no single comparison could be named\n", r.ConditionWhole)
+	}
+}
+
+// printTryNoActions says how many records of no action the try's part of
+// the record holds (docs/design-try-second-round.md, 4).
+func printTryNoActions(out io.Writer, r proposals.TryResult) {
+	n := r.NoActions
+	if n.Records == 0 {
+		return
+	}
+	fmt.Fprintf(out, "records of no action: %d, of which %d considered an action this covers: a person agreed with %d and rejected %d. No mandate allows what was never proposed\n",
+		n.Records, n.Considered, n.Agreed, n.Rejected)
+}
+
+// printTryAttempts says what the try set aside as earlier attempts at a
+// case (docs/design-try-second-round.md, 2).
+func printTryAttempts(out io.Writer, r proposals.TryResult) {
+	if r.EarlierAttempts > 0 {
+		fmt.Fprintf(out, "earlier attempts set aside: %d, of which a person rejected or edited %d. The agent tried those cases again later in the window; -every-attempt judges them\n",
+			r.EarlierAttempts, r.EarlierObjected)
+	}
+	if r.EarlierMissed > 0 {
+		fmt.Fprintf(out, "records of no action set aside by a later attempt, which a person rejected naming an action this covers: %d. -every-attempt counts them as proposals the agent should have made\n",
+			r.EarlierMissed)
+	}
+}
+
+// printTryBasis says what every try's figures rest on, as the web app says
+// under every result.
+func printTryBasis(out io.Writer) {
+	fmt.Fprintln(out, "what these figures rest on: each proposal is judged as if this mandate had been granted when it was made, and been the only one,")
+	fmt.Fprintln(out, "  with the actions as they are now. A condition reads the payload as the agent wrote it, so they rest on the agent's claims,")
+	fmt.Fprintln(out, "  except that a claim paired with a fact is judged against the facts checked for the proposal. Dry runs count against the budget")
+	fmt.Fprintln(out, "  as though they had been live. It is not what would have happened, and an approval only shows that nobody objected.")
+}
+
+// wouldAllowNote says what a dry run's would_allow rests on
+// (docs/design-try-second-round.md, 5), as the inbox does on each.
+const wouldAllowNote = "note: a dry run spends nothing, so each would_allow was judged against what live executions had spent: several dry runs can each\n" +
+	"  be allowed the same last place in a budget, an \"at most\" or a cap. pgmandate try counts them in turn."
 
 // printTryWindows says how a try's counts within rolling windows differ
 // from an execution's (docs/design-limits-per-key.md, section 8), when any
@@ -2310,6 +2377,9 @@ func printTried(out io.Writer, list proposals.TryList, limit int) {
 		}
 		if p.DryRun {
 			line += ", dry run"
+		}
+		if p.CaseRef != "" {
+			line += ", case " + p.CaseRef
 		}
 		fmt.Fprintln(out, line)
 	}

@@ -54,6 +54,27 @@ func (h *mandateHandler) ListMandates(ctx context.Context, req *mandatev1.ListMa
 	return resp, nil
 }
 
+func (h *mandateHandler) GetMandate(ctx context.Context, req *mandatev1.GetMandateRequest) (*mandatev1.GetMandateResponse, error) {
+	id, err := parseId(req.GetId(), "mandate id")
+	if err != nil {
+		return nil, err
+	}
+	m, err := h.kernel.Mandates.Get(ctx, id)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	ids := []uuid.UUID{m.Id}
+	spent, err := h.kernel.Mandates.SpentFor(ctx, ids)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	within, err := h.kernel.Mandates.WithinFor(ctx, ids)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.GetMandateResponse{Mandate: toMandate(m, spent[m.Id], within[m.Id])}, nil
+}
+
 func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantMandateRequest) (*mandatev1.GrantMandateResponse, error) {
 	input := mandates.Input{
 		Actions: req.GetActions(), MaxRisk: req.GetMaxRisk(), BudgetCount: req.GetBudgetCount(), PolicyRef: req.GetPolicyRef(),
@@ -106,7 +127,7 @@ func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryManda
 		}
 		draft.AgentId = &id
 	}
-	var window pgmandate.TryWindow
+	window := pgmandate.TryWindow{EveryAttempt: req.GetEveryAttempt()}
 	if req.Since != nil {
 		if !req.GetSince().IsValid() {
 			return nil, fault.ToConnect(fault.New(fault.InvalidArgument, "since is not a valid time"))
@@ -134,8 +155,22 @@ func (h *mandateHandler) TryMandate(ctx context.Context, req *mandatev1.TryManda
 		PassedCount: result.Passed.Total, PassedByReason: toTryReasons(result.PassedByReason), Passed: toTried(result.Passed.Proposals),
 		Missed: result.Missed, WithoutFacts: result.WithoutFacts, FactsKeyRemoved: result.FactsKeyRemoved,
 		AsOfJudged: result.AsOfJudged, AsOfAllowed: result.AsOfAllowed, ReplicaJudged: result.ReplicaJudged, ReplicaAllowed: result.ReplicaAllowed,
-		Windowed: result.Windowed,
+		Windowed: result.Windowed, EarlierAttempts: result.EarlierAttempts, EarlierObjected: result.EarlierObjected,
+		EarlierMissed: result.EarlierMissed,
+		Terms:         toTryTerms(result.Terms), ConditionWhole: result.ConditionWhole,
+		NoActions: &mandatev1.TryNoActions{
+			Records: result.NoActions.Records, Considered: result.NoActions.Considered,
+			Agreed: result.NoActions.Agreed, Rejected: result.NoActions.Rejected,
+		},
 	}, nil
+}
+
+func toTryTerms(terms []proposals.TryTerm) []*mandatev1.TryTerm {
+	out := make([]*mandatev1.TryTerm, 0, len(terms))
+	for _, t := range terms {
+		out = append(out, &mandatev1.TryTerm{Text: t.Text, Failed: t.Failed, Alone: t.Alone, Unknown: t.Unknown, Approved: t.Approved})
+	}
+	return out
 }
 
 // toTryReasons orders the counts by size, then by reason, so the answer
@@ -165,7 +200,7 @@ func toTried(list []proposals.TriedProposal) []*mandatev1.TriedProposal {
 	out := make([]*mandatev1.TriedProposal, 0, len(list))
 	for _, p := range list {
 		out = append(out, &mandatev1.TriedProposal{
-			Id: p.Id.String(), AgentId: p.AgentId.String(), Action: p.Action, Title: p.Title, Risk: p.Risk, Status: p.Status,
+			Id: p.Id.String(), AgentId: p.AgentId.String(), Action: p.Action, CaseRef: p.CaseRef, Title: p.Title, Risk: p.Risk, Status: p.Status,
 			DryRun: p.DryRun, ProposedAt: ts(p.ProposedAt), Allowed: p.Allowed, Reason: p.Reason,
 			Verdict: p.Verdict, VerdictReason: p.VerdictReason, EditAllowed: p.EditAllowed,
 		})

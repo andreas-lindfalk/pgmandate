@@ -1584,6 +1584,10 @@ export type GetProposalResponse = Message<"mandate.v1.GetProposalResponse"> & {
    * For a proposal with a case reference: everything its agent made for
    * the case, proposals and records of no action, this one included,
    * newest first, at most 50; more_case_attempts says there were more.
+   * Each is a summary: its id, agent, run, action, kind, risk, title,
+   * status, dry run, edited, decided_at, created_at, case_ref,
+   * earlier_attempt and verdict (without its payload). Its own page has
+   * the rest.
    *
    * @generated from field: repeated mandate.v1.Proposal case_attempts = 3;
    */

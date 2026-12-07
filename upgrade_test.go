@@ -13,8 +13,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/andreas-lindfalk/pgmandate"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/deliveries"
+	"github.com/andreas-lindfalk/pgmandate/modules/mandates"
 	"github.com/andreas-lindfalk/pgmandate/modules/proposals"
 	"github.com/andreas-lindfalk/pgmandate/pkg/actor"
 	"github.com/andreas-lindfalk/pgmandate/pkg/db"
@@ -233,6 +235,16 @@ func (s *UpgradeSuite) Test_ADatabaseThatVersion010WroteUpgrades() {
 	earlier, err := s.W.Kernel.Proposals.EarlierAttempts(owner, stored)
 	s.Require().NoError(err)
 	s.Require().Empty(earlier)
+	// A try over them judges every proposal, as it did before attempts:
+	// the figures are the same with every attempt and without.
+	everything := mandates.Draft{Actions: []string{"*"}, MaxRisk: mandates.RiskMedium, BudgetCount: 100}
+	latestOnly, err := s.W.Kernel.TryMandate(owner, everything, pgmandate.TryWindow{})
+	s.Require().NoError(err)
+	everyAttempt, err := s.W.Kernel.TryMandate(owner, everything, pgmandate.TryWindow{EveryAttempt: true})
+	s.Require().NoError(err)
+	s.Require().Equal(everyAttempt, latestOnly)
+	s.Require().Positive(latestOnly.Judged)
+	s.Require().Zero(latestOnly.EarlierAttempts)
 
 	// The rows still work. Time passes for the proposal left waiting and the
 	// delivery never sent, and the sweep ends them as it would have.

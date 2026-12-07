@@ -1073,39 +1073,79 @@ func (q *Queries) PayloadAsProposed(ctx context.Context, arg PayloadAsProposedPa
 	return column_1, err
 }
 
-const tryMissed = `-- name: TryMissed :one
-SELECT count(*)::bigint FROM mandate.proposals p
-JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
-WHERE p.kind = 'no_action' AND v.verdict = 'reject' AND v.expected_action IS NOT NULL
-    AND ($1::uuid IS NULL OR p.agent_id = $1::uuid)
-    AND mandate.covers($2::text[], v.expected_action)
-    AND ($3::timestamptz IS NULL OR p.created_at >= $3::timestamptz)
-    AND ($4::timestamptz IS NULL OR p.created_at < $4::timestamptz)
+const tryNoActions = `-- name: TryNoActions :one
+SELECT count(*) FILTER (WHERE NOT r.earlier)::bigint AS records,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered)::bigint AS considered,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered AND r.verdict = 'approve')::bigint AS agreed,
+    count(*) FILTER (WHERE NOT r.earlier AND r.considered AND r.verdict = 'reject')::bigint AS rejected,
+    count(*) FILTER (WHERE NOT r.earlier AND r.missed)::bigint AS missed,
+    count(*) FILTER (WHERE r.earlier AND r.missed)::bigint AS earlier_missed
+FROM (
+    SELECT v.verdict,
+        (p.action <> 'none' AND mandate.covers($1::text[], p.action)) AS considered,
+        (v.verdict = 'reject' AND v.expected_action IS NOT NULL AND mandate.covers($1::text[], v.expected_action)) IS TRUE AS missed,
+        (NOT $2::boolean AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id,
+            $3::timestamptz)) AS earlier
+    FROM mandate.proposals p
+    LEFT JOIN mandate.verdicts v ON v.tenant_id = p.tenant_id AND v.proposal_id = p.id
+    WHERE p.kind = 'no_action'
+        AND ($4::uuid IS NULL OR p.agent_id = $4::uuid)
+        AND ($5::timestamptz IS NULL OR p.created_at >= $5::timestamptz)
+        AND ($3::timestamptz IS NULL OR p.created_at < $3::timestamptz)
+) r
 `
 
-type TryMissedParams struct {
-	AgentId *uuid.UUID
-	Actions []string
-	Since   *time.Time
-	Until   *time.Time
+type TryNoActionsParams struct {
+	Actions      []string
+	EveryAttempt bool
+	Until        *time.Time
+	AgentId      *uuid.UUID
+	Since        *time.Time
 }
 
-// Records of no action, by the agent the draft names (or any), in the
-// window, that a person rejected naming an expected action the draft covers.
-func (q *Queries) TryMissed(ctx context.Context, arg TryMissedParams) (int64, error) {
-	row := q.db.QueryRow(ctx, tryMissed,
-		arg.AgentId,
+type TryNoActionsRow struct {
+	Records       int64
+	Considered    int64
+	Agreed        int64
+	Rejected      int64
+	Missed        int64
+	EarlierMissed int64
+}
+
+// The records of no action by the agent the draft names (or any), in the
+// window, the latest attempts at their cases only unless every attempt is
+// asked for: how many there were; how many considered an action the draft
+// covers, and of them how many a person agreed with and how many a person
+// rejected; and how many a person rejected naming an expected action the
+// draft covers, whatever the agent considered. earlier_missed counts those
+// last among the records set aside as earlier attempts: a later attempt
+// may or may not have corrected them, and an agent could reuse a case to
+// take a miss out of the figures.
+func (q *Queries) TryNoActions(ctx context.Context, arg TryNoActionsParams) (TryNoActionsRow, error) {
+	row := q.db.QueryRow(ctx, tryNoActions,
 		arg.Actions,
-		arg.Since,
+		arg.EveryAttempt,
 		arg.Until,
+		arg.AgentId,
+		arg.Since,
 	)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+	var i TryNoActionsRow
+	err := row.Scan(
+		&i.Records,
+		&i.Considered,
+		&i.Agreed,
+		&i.Rejected,
+		&i.Missed,
+		&i.EarlierMissed,
+	)
+	return i, err
 }
 
 const tryPage = `-- name: TryPage :many
 SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload, p.dry_run, p.status, p.kind, p.created_at, p.as_of,
+    coalesce(p.case_ref, '')::text AS case_ref,
+    (NOT $1::boolean AND mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id,
+        $2::timestamptz))::boolean AS earlier_attempt,
     -- The key, for an action's cap: the field fixed on the proposal, the
     -- key of the payload as proposed, which the draft judges, and the key
     -- of the payload decided, which a person's approval counts under.
@@ -1116,9 +1156,9 @@ SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload,
     coalesce(f.outcome, '')::text AS first_check_outcome, f.facts AS first_check_facts, f.key_id AS first_check_key_id,
     coalesce(f.payload_sha256, '')::text AS first_check_payload_sha256, f.as_of AS first_check_as_of,
     coalesce(f.source, '')::text AS first_check_source,
-    (mandate.risk_rank(p.risk) <= mandate.risk_rank($1::text))::boolean AS risk_allowed,
-    ($2::jsonb IS NULL
-        OR mandate.condition_holds($2::jsonb, p.action, p.proposed_payload,
+    (mandate.risk_rank(p.risk) <= mandate.risk_rank($3::text))::boolean AS risk_allowed,
+    ($4::jsonb IS NULL
+        OR mandate.condition_holds($4::jsonb, p.action, p.proposed_payload,
             -- Facts only for an action that declares them now, as an
             -- execution would read them.
             CASE WHEN f.outcome = 'attested' AND EXISTS (SELECT 1 FROM mandate.actions x
@@ -1126,7 +1166,7 @@ SELECT p.id, p.agent_id, p.action, p.risk, p.title, p.flags, p.proposed_payload,
             THEN f.facts END) IS TRUE)::boolean AS condition_holds,
     (CASE WHEN v.verdict = 'edit' THEN CASE WHEN p.dry_run THEN v.payload ELSE p.payload END END)::jsonb AS approved_payload,
     CASE WHEN v.verdict = 'edit' AND (NOT p.dry_run OR v.payload IS NOT NULL) THEN
-        ($2::jsonb IS NULL OR mandate.condition_holds($2::jsonb, p.action,
+        ($4::jsonb IS NULL OR mandate.condition_holds($4::jsonb, p.action,
             CASE WHEN p.dry_run THEN v.payload ELSE p.payload END) IS TRUE)
     END AS edit_condition_holds
 FROM mandate.proposals p
@@ -1137,25 +1177,26 @@ LEFT JOIN LATERAL (
     ORDER BY a.id::text IS DISTINCT FROM p.execution_basis->'facts'->>'attestationId', a.seq
     LIMIT 1) f ON true
 WHERE p.kind = 'action'
-    AND ($3::uuid IS NULL OR p.agent_id = $3::uuid)
-    AND mandate.covers($4::text[], p.action)
-    AND ($5::timestamptz IS NULL OR p.created_at >= $5::timestamptz)
-    AND ($6::timestamptz IS NULL OR p.created_at < $6::timestamptz)
-    AND (p.created_at, p.id) > ($7::timestamptz, $8::uuid)
+    AND ($5::uuid IS NULL OR p.agent_id = $5::uuid)
+    AND mandate.covers($6::text[], p.action)
+    AND ($7::timestamptz IS NULL OR p.created_at >= $7::timestamptz)
+    AND ($2::timestamptz IS NULL OR p.created_at < $2::timestamptz)
+    AND (p.created_at, p.id) > ($8::timestamptz, $9::uuid)
 ORDER BY p.created_at, p.id
-LIMIT $9
+LIMIT $10
 `
 
 type TryPageParams struct {
-	MaxRisk  string
-	Plan     []byte
-	AgentId  *uuid.UUID
-	Actions  []string
-	Since    *time.Time
-	Until    *time.Time
-	AfterAt  time.Time
-	AfterId  uuid.UUID
-	PageSize int32
+	EveryAttempt bool
+	Until        *time.Time
+	MaxRisk      string
+	Plan         []byte
+	AgentId      *uuid.UUID
+	Actions      []string
+	Since        *time.Time
+	AfterAt      time.Time
+	AfterId      uuid.UUID
+	PageSize     int32
 }
 
 type TryPageRow struct {
@@ -1171,6 +1212,8 @@ type TryPageRow struct {
 	Kind                    string
 	CreatedAt               time.Time
 	AsOf                    *time.Time
+	CaseRef                 string
+	EarlierAttempt          bool
 	KeyField                string
 	ProposedKey             string
 	DecidedKey              string
@@ -1198,15 +1241,19 @@ type TryPageRow struct {
 // it, both NULL when there is none. The facts are those of the check its
 // basis cited, for one a mandate allowed, and otherwise of its first
 // completed check, the one a queued execution follows: one that could not
-// reach the checker completed nothing.
+// reach the checker completed nothing. A proposal the agent made a later
+// attempt at the case after, within the window, is an earlier attempt,
+// which the try sets aside unless every attempt is asked for
+// (docs/design-try-second-round.md, 2).
 func (q *Queries) TryPage(ctx context.Context, arg TryPageParams) ([]TryPageRow, error) {
 	rows, err := q.db.Query(ctx, tryPage,
+		arg.EveryAttempt,
+		arg.Until,
 		arg.MaxRisk,
 		arg.Plan,
 		arg.AgentId,
 		arg.Actions,
 		arg.Since,
-		arg.Until,
 		arg.AfterAt,
 		arg.AfterId,
 		arg.PageSize,
@@ -1231,6 +1278,8 @@ func (q *Queries) TryPage(ctx context.Context, arg TryPageParams) ([]TryPageRow,
 			&i.Kind,
 			&i.CreatedAt,
 			&i.AsOf,
+			&i.CaseRef,
+			&i.EarlierAttempt,
 			&i.KeyField,
 			&i.ProposedKey,
 			&i.DecidedKey,

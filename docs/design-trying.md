@@ -1,6 +1,6 @@
 # Trying a mandate before it is granted
 
-Status: the try is built. Suspending and lifting a mandate wait behind facts a system attests (roadmap item 4); shadow is on the roadmap's menu. The try's second round is [design-try-second-round.md](design-try-second-round.md).
+Status: the try is built, and so is its second round ([design-try-second-round.md](design-try-second-round.md)): the latest attempt at each case, the comparisons that stood in the way, and the records of no action in context. Suspending and lifting a mandate wait behind facts a system attests (roadmap item 4); shadow is on the roadmap's menu.
 
 The roadmap's third item for the dry run ([roadmap.md](roadmap.md#for-the-dry-run)). A person about to grant a mandate sees what it would have done to the proposals already made, and how that compares with what people decided, or said they would have. Nothing is granted and nothing is written.
 
@@ -14,7 +14,8 @@ The second half settles a mandate's states, which the roadmap puts in the same n
 - made by the agent the draft names, or by any agent of the tenant, one revoked since included, since the question is about the rule and not about the agent today (a draft that names a revoked agent is refused, as its grant would be);
 - of an action the draft covers;
 - of the kind *action*, whatever became of it: waiting, decided, executed, withdrawn, expired, or a dry run of any status;
-- optionally only those proposed in a window, `since` and `until`. Without one, the whole record.
+- optionally only those proposed in a window, `since` and `until`. Without one, the whole record;
+- the latest attempt at each case the agent named, within the window: a proposal the agent made a later attempt at the same case after, in another run, is counted apart as an earlier attempt, unless every attempt is asked for ([design-try-second-round.md](design-try-second-round.md), 2).
 
 The rest are not part of the answer. Records of no action are counted apart (below).
 
@@ -52,7 +53,9 @@ For an edit, the try also asks whether the draft would have allowed the payload 
 - **Against the people**, a table: allowed or left, by verdict (approve, edit, reject, none).
 - **Allowed, and a person rejected or edited:** the count, and the proposals, newest first, each with its verdict, reason and, for an edit, whether the payload the person approved would also have been allowed. This is the number a rule is judged by: what it would have let through that a person would not have.
 - **Left to a person, and a person approved unedited:** the count by reason, and the proposals. This is what the rule leaves to people that they pass anyway: where it could be wider.
-- **Proposals the agent should have made:** records of no action, by an agent the draft names, that a person rejected naming an expected action the draft covers. No rule can allow what was never proposed, so these are only counted, beside the rest, to say what the figures above cannot see.
+- **Proposals the agent should have made:** records of no action, by an agent the draft names, that a person rejected naming an expected action the draft covers. No rule can allow what was never proposed, so these are only counted, beside the rest, to say what the figures above cannot see. Beside them, the records of no action in all, those that considered an action the draft covers, and of those, how many a person agreed with and rejected.
+- **What stood in the way of the condition:** per comparison, how many proposals it failed, for how many it alone stood in the way, how many could not compare it, and how many of them a person approved.
+- **Earlier attempts:** how many were set aside, and how many of them a person rejected or edited.
 
 Each list holds at most 200 proposals, and says how many it left out. The counts are always whole.
 
@@ -60,7 +63,7 @@ Each list holds at most 200 proposals, and says how many it left out. The counts
 
 - **Not what would have happened.** An agent that acts under a mandate may propose differently; a mandate already granted might have allowed a proposal first; the action has changed since. The try answers one question: what this draft, alone, would have said to these proposals.
 - **Not proof that a rule is right.** An approval is not evidence that a proposal was correct. Rejections and edits are the signal; an approval only shows that nobody objected.
-- **Not a measure on facts.** A condition reads the payload as the agent wrote it, so the try's figures rest on the agent's claims: a rule that allows a claimed amount of 40 allows it whatever the order holds. For an action with a checker ([design-facts.md](design-facts.md)), a claim paired with a fact is judged against the facts a mandate deciding at the time had: the check its basis cited, for a proposal a mandate allowed, and otherwise its first completed check, the one a queued execution follows. Freshness is not measured, since a past proposal is not judged against today; so a proposal whose execution ran after its facts went stale, or that a host without a queue checked again before executing, may be judged otherwise than it was. A claim that disagrees is left with `facts_mismatch`, a proposal without facts with `facts_missing` and counted apart (`WithoutFacts`), facts signed by a key removed since are judged and counted apart (`FactsKeyRemoved`), and an edit's answer is unknown, since the payload a person approved was never checked. A draft may read `facts.*`, over the facts of that same check, and one that reads a claim on an action held to facts only is refused, as a grant is. The web app says what the figures rest on under every result; the command line and the API do not yet. All three give the counts of proposals without facts, judged on a removed key, and judged on facts as of a time the agent chose.
+- **Not a measure on facts.** A condition reads the payload as the agent wrote it, so the try's figures rest on the agent's claims: a rule that allows a claimed amount of 40 allows it whatever the order holds. For an action with a checker ([design-facts.md](design-facts.md)), a claim paired with a fact is judged against the facts a mandate deciding at the time had: the check its basis cited, for a proposal a mandate allowed, and otherwise its first completed check, the one a queued execution follows. Freshness is not measured, since a past proposal is not judged against today; so a proposal whose execution ran after its facts went stale, or that a host without a queue checked again before executing, may be judged otherwise than it was. A claim that disagrees is left with `facts_mismatch`, a proposal without facts with `facts_missing` and counted apart (`WithoutFacts`), facts signed by a key removed since are judged and counted apart (`FactsKeyRemoved`), and an edit's answer is unknown, since the payload a person approved was never checked. A draft may read `facts.*`, over the facts of that same check, and one that reads a claim on an action held to facts only is refused, as a grant is. The web app says what the figures rest on under every result, and the command line after its figures; the API gives the counts. All three give the counts of proposals without facts, judged on a removed key, and judged on facts as of a time the agent chose.
 - **Not a record.** A try writes nothing and is not logged. The grant that follows it is.
 
 ## Who, and how
@@ -69,7 +72,7 @@ Each list holds at most 200 proposals, and says how many it left out. The counts
 - **The service** checks the draft and reads the record in one read-only transaction at `REPEATABLE READ`, so the check and the pages it reads are one snapshot, in pages of 1,000 in the order proposed. Nothing is held in memory but the counts, the lists and one page. The database answers the coverage, risk and condition of each proposal in the query that reads the page; the service runs the gate and counts the budget.
 - **Bounded.** A try holds a connection and a snapshot while it reads, so one runs at a time per tenant, and at once on a server no more than a quarter of the database pool's connections, at least one and at most four; another is told to try again in a moment. One that takes longer than 75 seconds, under the server's write timeout, is ended, with a message to narrow it to one agent or a window. Building the index on a large table blocks writes to proposals while it is built, once, at the upgrade.
 - **The API:** `MandateService.TryMandate`, with the draft and the window, answering the figures and the lists.
-- **The command line:** `pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N [-condition CEL] [-since DATE] [-until DATE] [-limit N]`, the grant's flags without the policy, the days and the department, which it refuses. `-limit` caps each list it prints.
+- **The command line:** `pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N [-condition CEL] [-at-most 20/1h] [-since DATE] [-until DATE] [-every-attempt] [-limit N] [-json]`, the grant's flags without the policy, the days and the department, which it refuses. `-limit` caps each list it prints; `-every-attempt` judges an earlier attempt at a case too.
 - **The web app:** the grant form gets *Try against the record*, and a reviewer, who grants nothing, gets *Try a mandate* with the same terms and no grant. It shows the figures and the two lists, each proposal linked to its page, and the grant stays one button further. A result is shown only for the terms it was tried with.
 - **One migration, an index** (`0009`): the tenant's proposals in the order made, so a page is a range of the index. Without it, each page of a draft for every agent scanned and sorted all the tenant's proposals: on 100,000 of them, about half a second a page and fifty seconds for the whole record, against about a hundredth of a second a page with it. The functions it calls exist and the application role may call them.
 
@@ -99,6 +102,6 @@ Suspending and lifting change a mandate row, which the database today lets chang
 
 ## Not in this note
 
-- What stood in the way of a condition, per proposal, as the inbox shows for one waiting: the try gives the reason, and the proposal's page the rest.
+- What stood in the way of a condition, per proposal with its values, as the inbox shows for one waiting: the try counts the comparisons, and the proposal's page has the values.
 - Trying several drafts at once, or a draft together with the mandates already granted.
 - Figures per agent, model and version.

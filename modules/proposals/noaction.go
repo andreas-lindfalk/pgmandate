@@ -92,12 +92,11 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 	if err := checkCaseRef(input.CaseRef); err != nil {
 		return Proposal{}, false, err
 	}
-	request, err := newRequest(input.CaseRef, func(caseRef string) ([]byte, error) {
-		return noActionHash(input.Action, input.Reason, caseRef)
-	})
+	hash, err := noActionHash(input.Action, input.Reason)
 	if err != nil {
 		return Proposal{}, false, err
 	}
+	request := request{hash: hash, caseRef: input.CaseRef}
 	if first, found, err := s.repeated(ctx, a.Id, input.IdempotencyKey, request); err != nil || found {
 		return first, false, err
 	}
@@ -227,14 +226,11 @@ func (s *Service) RecordNoAction(ctx context.Context, input NoActionInput) (Prop
 }
 
 // noActionHash identifies a record of no action as its request: the kind,
-// the action considered, the reason, and the case, if it names one. The
-// kind keeps it apart from any proposal of the action it names, whose hash
-// has no kind. Without a case, the hash is what it was before cases.
-func noActionHash(action, reason, caseRef string) ([]byte, error) {
+// the action considered and the reason. The kind keeps it apart from any
+// proposal of the action it names, whose hash has no kind. The case is
+// compared beside it, as for a proposal (sameRequest).
+func noActionHash(action, reason string) ([]byte, error) {
 	fields := map[string]any{"kind": KindNoAction, "action": action, "reason": reason}
-	if caseRef != "" {
-		fields["caseRef"] = caseRef
-	}
 	canonical, err := events.Canonical(fields)
 	if err != nil {
 		return nil, err

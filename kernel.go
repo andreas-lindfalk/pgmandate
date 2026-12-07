@@ -915,6 +915,10 @@ func (k *Kernel) ExportDecisions(ctx context.Context, opts ExportOptions) ([]pro
 // proposals were made: from Since, before Until. Nil leaves an end open.
 type TryWindow struct {
 	Since, Until *time.Time
+	// EveryAttempt judges every proposal in the window. Without it, only
+	// the latest attempt at each case within the window is judged, and the
+	// earlier ones are counted apart (docs/design-try-second-round.md, 2).
+	EveryAttempt bool
 }
 
 // CheckCondition checks a condition as a grant of these actions would, and
@@ -961,7 +965,7 @@ func (k *Kernel) TryMandate(ctx context.Context, draft mandates.Draft, window Tr
 	// schema changed meanwhile is either seen by both or by neither.
 	return k.Proposals.Try(ctx, proposals.TryInput{
 		AgentId: draft.AgentId, Actions: draft.Actions, MaxRisk: draft.MaxRisk, BudgetCount: draft.BudgetCount, AtMost: draft.AtMost,
-		Since: window.Since, Until: window.Until,
+		Since: window.Since, Until: window.Until, EveryAttempt: window.EveryAttempt,
 		Check: func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error) {
 			return k.Mandates.CheckDraftIn(ctx, tx, draft)
 		},

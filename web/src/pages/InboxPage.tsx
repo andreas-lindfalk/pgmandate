@@ -37,6 +37,7 @@ import {
 } from "@/lib/format";
 import { compactJson, rawValueAt, sameJson } from "@/lib/json";
 import { carriedOutText, keyHistoryLink, perKeyText, windowLabel } from "@/lib/limits";
+import { tryLink } from "@/lib/mandates";
 import { agentLabels } from "@/lib/names";
 import { whatRuns } from "@/lib/proposals";
 import { useSession } from "@/lib/session";
@@ -868,6 +869,16 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   const actions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
   const agentList = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.listAgents({}) });
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api.persons.listPersons({}) });
+  // The mandate a dry run would have been allowed under, ended or not, to
+  // try its terms against the record: read only for such a dry run.
+  const basisMandateId = one.data?.proposal?.dryRun ? (one.data.proposal.executionBasis?.mandateId ?? "") : "";
+  const basisRead = useQuery({
+    queryKey: ["mandates", "one", basisMandateId],
+    queryFn: () => api.mandates.getMandate({ id: basisMandateId }),
+    enabled: !!basisMandateId,
+    retry: false,
+  });
+  const basisMandate = basisRead.data?.mandate;
   const session = useSession();
   // The clock, read every 15 seconds: settling opens at a moment the page must notice.
   const now = useNow(15_000);
@@ -1370,6 +1381,22 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
               Its condition held: <code className="font-mono text-[12px]">{p.executionBasis.condition}</code>
             </>
           ) : null}
+          {/* What a dry run's "would allow" rests on (docs/design-try-second-round.md, 5). */}
+          {dry ? (
+            <span className="mt-2 block text-[12.5px]">
+              A dry run spends nothing, so each is judged against what live executions have spent: several dry runs can each be allowed the same last
+              place in a budget, an &ldquo;at most&rdquo; or a cap. A try counts them in turn
+              {basisMandate ? (
+                <>
+                  :{" "}
+                  <Link to={tryLink(basisMandate)} className="font-medium underline underline-offset-2">
+                    try this mandate against the record
+                  </Link>
+                </>
+              ) : null}
+              .
+            </span>
+          ) : null}
         </Card>
       ) : null}
       {noAction && p.verdict ? (
@@ -1667,8 +1694,13 @@ export function InboxPage() {
   const proposals = list.data?.pages.flatMap((page) => page.proposals) ?? [];
   const total = Number(list.data?.pages[0]?.total ?? 0);
   const allActions = useQuery({ queryKey: ["actions", "all"], queryFn: () => api.actions.listActions({ includeRemoved: true }) });
-  const mandateList = useQuery({ queryKey: ["mandates", "all"], queryFn: () => api.mandates.listMandates({ includeEnded: true }), enabled: !!mandateId });
-  const mandate = mandateList.data?.mandates.find((m) => m.id === mandateId);
+  const mandateRead = useQuery({
+    queryKey: ["mandates", "one", mandateId],
+    queryFn: () => api.mandates.getMandate({ id: mandateId }),
+    enabled: !!mandateId,
+    retry: false,
+  });
+  const mandate = mandateRead.data?.mandate;
   // The panel takes focus when the last waiting proposal is decided, so a
   // keyboard user is not left on the page itself.
   const focusPanel = () => window.setTimeout(() => document.getElementById("inbox-panel")?.focus(), 0);

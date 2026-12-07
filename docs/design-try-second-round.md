@@ -1,6 +1,6 @@
 # The try, second round, and tests a mandate carries
 
-Status: proposed, 4 December 2026.
+Status: proposed, 4 December 2026. Steps 1 and 2 are built ([decisions.md](decisions.md#2026-12-04-the-try-counts-the-latest-attempt-at-each-case)); step 3, tests a mandate carries, is next.
 
 Two items of the roadmap's [now](roadmap.md#now) list, in one note because they meet at the same moment, when a person is about to grant a mandate:
 
@@ -36,10 +36,10 @@ An agent may say which case a proposal answers: `case_ref` on `propose` and `rec
 - **It is an id, and may be personal data,** a pseudonymous one. The log names it by digest, as it does the rationale, so erasure (roadmap item 9) treats it as it treats the payload.
 - **Where it shows:**
   - the agent's view of a proposal carries it, and `list_proposals` filters by it, so an agent can read its own earlier attempts at a case;
-  - a proposal's page in the inbox names the case and lists its other attempts, newest first, each with its outcome and verdict, and the inbox filters by it, in the address;
+  - a proposal's page in the inbox names the case and lists its other attempts, newest first, each with its outcome and verdict, and the inbox filters by it, in the address. The attempts are summaries, what tells them apart and what became of them, read in one query, since the page is read again every few seconds while it is open: each one's payload and rationale are on its own page;
   - the export carries `caseRef`, and `earlierAttempt: true` on a proposal with a later attempt at the same case by the same agent, with `latestAttempt`, the id of the agent's newest proposal at the case, which an export narrowed by kind or dry run may not hold.
 
-**An attempt** is the proposals one run of an agent made for one case: the same agent, case reference and run id. A proposal with a case reference and no run id is an attempt of its own, so two such proposals at one case, such as a reply and then a close, make the first an earlier attempt: an agent that names a case gives a run id too, and is told so. Records of no action are attempts too, so a case first proposed and then, under a new prompt, recorded as needing nothing, has the record as its latest attempt.
+**An attempt** is the proposals one run of an agent made for one case: the same agent, case reference and run id. A later run's attempt sets aside an earlier run's whatever the actions, since a different action is often what the second attempt corrected. So a case is one request, not a ticket's whole life: an agent that works one ticket over several requests, a reply today and a close next week, names each as a case of its own (`ticket:48211:2`), and is told so. A proposal with a case reference and no run id is an attempt of its own, so two such proposals at one case, such as a reply and then a close, make the first an earlier attempt: an agent that names a case gives a run id too, and is told so. Records of no action are attempts too, so a case first proposed and then, under a new prompt, recorded as needing nothing, has the record as its latest attempt.
 
 **The latest attempt** at a case is the one with the proposal made last. Two runs that answer one case at the same time, interleaved, are rare; where they happen, each proposal with a proposal of another run after it is earlier, so only the proposals after which no other run's came are kept: some of the run that ended last, those it made after the other run's last.
 
@@ -52,6 +52,7 @@ Cases are per agent. Two agents answering one ticket, such as one that triages a
 - **Every attempt, when asked:** `every_attempt` in the API, `-every-attempt` on the command line, a switch in the web app. Then each proposal is judged, as today.
 - **What was set aside is said, with what people thought of it:** how many earlier attempts, and how many of them a person rejected or edited. The case reference is the agent's word, so an agent could, by reusing one, take a rejected proposal out of the figures; the count of objections set aside keeps that in sight.
 - **The order stays the order made.** The budget, an "at most" and a cap per key still count the proposals judged in the order they were made, as today. A replay of past cases still counts when it was replayed, and the answer still says so (`Windowed`).
+- **What was carried out still counts for its key.** An earlier attempt a person approved or a mandate executed was carried out, so it counts under its action's cap per key, from when it was decided, though the try does not judge it. A live execution of the later attempt counts it too. A proposal the try judges is counted as before: what the draft allowed, and what it left that a person approved.
 
 ### 3. The comparisons that stood in the way, counted
 
@@ -63,6 +64,8 @@ For every proposal the draft would leave with `condition_not_met`, the try names
 | alone | of those, proposals that would have met the condition had this comparison alone held: loosening it is enough |
 | unknown | of those, proposals where it could not be compared: the field was missing, or of another type, which is the agent's to correct rather than a limit to move |
 | approved | of those, proposals a person approved unedited: what the comparison kept from a mandate that people passed anyway |
+
+The comparisons are listed most failed first. One the condition has twice is one term, taken as met everywhere for *alone*.
 
 - **The decision is still the database's.** `condition_holds` says whether the condition held, as today; the terms are named by the service's evaluator, which the differential tests hold to the database's. Should the two ever disagree, the proposal is counted under *the condition as a whole*, not under a term.
 - ***alone* is exact, not a guess from the list.** For `a && b` with both false, neither is alone; for `a || b` with both false, each is. The service evaluates the condition again with that one comparison taken as met.
