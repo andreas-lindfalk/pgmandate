@@ -26,7 +26,9 @@ BEGIN
 END
 $$;
 
-CREATE TRIGGER proposals_case_ref BEFORE INSERT OR UPDATE ON mandate.proposals
+-- On an update only when the statement names the column: one that does not
+-- cannot change it, and a proposal's status changes often.
+CREATE TRIGGER proposals_case_ref BEFORE INSERT OR UPDATE OF case_ref ON mandate.proposals
     FOR EACH ROW EXECUTE FUNCTION mandate.proposals_case_ref();
 
 -- Whether a proposal is an earlier attempt at its case: the same agent made

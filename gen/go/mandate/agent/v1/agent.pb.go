@@ -495,7 +495,8 @@ type ProposeRequest struct {
 	// Required: the name of this one request, 1 to 200 printable ASCII
 	// characters without spaces, used once per agent. The same key again
 	// returns the first proposal; with another action, payload, as_of or
-	// case_ref it is refused.
+	// case_ref it is refused, save that a request naming a case gets back a
+	// proposal made under the key without one, which keeps no case.
 	IdempotencyKey string `protobuf:"bytes,5,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
 	// Required: the agent's account for the person who decides, up to 8000
 	// characters.
@@ -512,7 +513,9 @@ type ProposeRequest struct {
 	// attempt at that case, a retry or a run under a new prompt, while the
 	// idempotency key changes with each. In the form of a run id; empty for
 	// none. Nothing that decides reads it. Part of what the idempotency key
-	// names.
+	// names, save that a proposal made under the key without a case answers
+	// a retry that names one, and keeps no case: a server older than case
+	// references, during a deploy, stores the proposal so.
 	CaseRef       string `protobuf:"bytes,10,opt,name=case_ref,json=caseRef,proto3" json:"case_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

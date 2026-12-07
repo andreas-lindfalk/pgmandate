@@ -31,7 +31,9 @@ func (q *Queries) AgentSettings(ctx context.Context, id uuid.UUID) (AgentSetting
 }
 
 const caseAttempts = `-- name: CaseAttempts :many
-SELECT p.id, p.tenant_id, p.agent_id, p.run_id, p.action, p.risk, p.title, p.payload, p.expires_at, p.deliver_within, p.flags, p.idempotency_key, p.request_hash, p.proposed_payload, p.rationale, p.evidence, p.provenance, p.dry_run, p.status, p.edited, p.decided_by, p.decided_at, p.decision_note, p.execution_basis, p.created_at, p.kind, p.no_action_reason, p.as_of, p.key_field, p.key_value, p.case_ref, mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
+SELECT p.id, p.agent_id, p.run_id, p.action, p.kind, p.risk, p.flags, p.title, p.status, p.dry_run, p.edited,
+    p.decided_at, p.created_at, p.expires_at, p.case_ref,
+    mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
 FROM mandate.proposals p
 WHERE p.agent_id = $1 AND p.case_ref = $2::text
 ORDER BY p.created_at DESC, p.id DESC
@@ -45,13 +47,29 @@ type CaseAttemptsParams struct {
 }
 
 type CaseAttemptsRow struct {
-	MandateProposal MandateProposal
-	EarlierAttempt  bool
+	Id             uuid.UUID
+	AgentId        uuid.UUID
+	RunId          *string
+	Action         string
+	Kind           string
+	Risk           string
+	Flags          []string
+	Title          string
+	Status         string
+	DryRun         bool
+	Edited         bool
+	DecidedAt      *time.Time
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	CaseRef        *string
+	EarlierAttempt bool
 }
 
 // What one agent proposed, or recorded it would not, for one case: newest
 // first, both kinds, each with whether a later attempt at the case exists.
-// proposals_case_idx serves it.
+// proposals_case_idx serves it. A summary of each, what tells them apart
+// and what became of them: a proposal's page reads it every few seconds
+// while open, and each attempt's payload and rationale are on its own page.
 func (q *Queries) CaseAttempts(ctx context.Context, arg CaseAttemptsParams) ([]CaseAttemptsRow, error) {
 	rows, err := q.db.Query(ctx, caseAttempts, arg.AgentId, arg.CaseRef, arg.MaxRows)
 	if err != nil {
@@ -62,37 +80,21 @@ func (q *Queries) CaseAttempts(ctx context.Context, arg CaseAttemptsParams) ([]C
 	for rows.Next() {
 		var i CaseAttemptsRow
 		if err := rows.Scan(
-			&i.MandateProposal.Id,
-			&i.MandateProposal.TenantId,
-			&i.MandateProposal.AgentId,
-			&i.MandateProposal.RunId,
-			&i.MandateProposal.Action,
-			&i.MandateProposal.Risk,
-			&i.MandateProposal.Title,
-			&i.MandateProposal.Payload,
-			&i.MandateProposal.ExpiresAt,
-			&i.MandateProposal.DeliverWithin,
-			&i.MandateProposal.Flags,
-			&i.MandateProposal.IdempotencyKey,
-			&i.MandateProposal.RequestHash,
-			&i.MandateProposal.ProposedPayload,
-			&i.MandateProposal.Rationale,
-			&i.MandateProposal.Evidence,
-			&i.MandateProposal.Provenance,
-			&i.MandateProposal.DryRun,
-			&i.MandateProposal.Status,
-			&i.MandateProposal.Edited,
-			&i.MandateProposal.DecidedBy,
-			&i.MandateProposal.DecidedAt,
-			&i.MandateProposal.DecisionNote,
-			&i.MandateProposal.ExecutionBasis,
-			&i.MandateProposal.CreatedAt,
-			&i.MandateProposal.Kind,
-			&i.MandateProposal.NoActionReason,
-			&i.MandateProposal.AsOf,
-			&i.MandateProposal.KeyField,
-			&i.MandateProposal.KeyValue,
-			&i.MandateProposal.CaseRef,
+			&i.Id,
+			&i.AgentId,
+			&i.RunId,
+			&i.Action,
+			&i.Kind,
+			&i.Risk,
+			&i.Flags,
+			&i.Title,
+			&i.Status,
+			&i.DryRun,
+			&i.Edited,
+			&i.DecidedAt,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.CaseRef,
 			&i.EarlierAttempt,
 		); err != nil {
 			return nil, err

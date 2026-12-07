@@ -1012,7 +1012,8 @@ type Attempt struct {
 
 // Attempts lists what one agent proposed, or recorded it would not, for
 // one case, newest first: at most MaxCaseAttempts, and whether there were
-// more.
+// more. Each is a summary: what tells the attempts apart and what became of
+// them, without payload, rationale, evidence or key.
 func (s *Service) Attempts(ctx context.Context, agentId uuid.UUID, caseRef string) ([]Attempt, bool, error) {
 	if caseRef == "" {
 		return nil, false, fault.New(fault.InvalidArgument, "a case reference is required")
@@ -1031,7 +1032,18 @@ func (s *Service) Attempts(ctx context.Context, agentId uuid.UUID, caseRef strin
 			return err
 		}
 		for _, row := range rows {
-			p := toProposal(row.MandateProposal)
+			p := Proposal{
+				Id: row.Id, AgentId: row.AgentId, RunId: deref(row.RunId), Action: row.Action, Kind: row.Kind, Risk: row.Risk,
+				Flags: slices.Clone(row.Flags), Title: row.Title, Status: row.Status, DryRun: row.DryRun, Edited: row.Edited,
+				CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), created: row.CreatedAt, ExpiresAt: row.ExpiresAt, CaseRef: deref(row.CaseRef),
+			}
+			if p.Flags == nil {
+				p.Flags = []string{}
+			}
+			if row.DecidedAt != nil {
+				at := row.DecidedAt.UTC().Format(time.RFC3339)
+				p.DecidedAt = &at
+			}
 			p.markPastDeadline(now)
 			result = append(result, Attempt{Proposal: p, EarlierAttempt: row.EarlierAttempt})
 		}

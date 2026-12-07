@@ -365,8 +365,12 @@ OFFSET @nth::bigint LIMIT 1;
 -- name: CaseAttempts :many
 -- What one agent proposed, or recorded it would not, for one case: newest
 -- first, both kinds, each with whether a later attempt at the case exists.
--- proposals_case_idx serves it.
-SELECT sqlc.embed(p), mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
+-- proposals_case_idx serves it. A summary of each, what tells them apart
+-- and what became of them: a proposal's page reads it every few seconds
+-- while open, and each attempt's payload and rationale are on its own page.
+SELECT p.id, p.agent_id, p.run_id, p.action, p.kind, p.risk, p.flags, p.title, p.status, p.dry_run, p.edited,
+    p.decided_at, p.created_at, p.expires_at, p.case_ref,
+    mandate.has_later_attempt(p.tenant_id, p.agent_id, p.case_ref, p.run_id, p.created_at, p.id, NULL)::boolean AS earlier_attempt
 FROM mandate.proposals p
 WHERE p.agent_id = @agent_id AND p.case_ref = @case_ref::text
 ORDER BY p.created_at DESC, p.id DESC

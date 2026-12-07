@@ -218,6 +218,12 @@ func (s *CaseSuite) Test_TheDatabaseHoldsTheCaseReference() {
 			s.Require().ErrorContains(s.exec(ctx, change.statement, change.id), "case reference never changes", "refused by its own rule")
 		}
 	}
+	// The rule is asked only when a statement names the column, which is
+	// the only way to change it: not at every change of a proposal's status.
+	var definition string
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(context.Background(),
+		`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'proposals_case_ref'`).Scan(&definition))
+	s.Require().Contains(definition, "BEFORE INSERT OR UPDATE OF case_ref ON mandate.proposals")
 	// What may change still does: a decision keeps the case.
 	_, err := s.W.Kernel.Proposals.Reject(t.Owner, named.Id, "No.")
 	s.Require().NoError(err)
@@ -318,6 +324,44 @@ func (s *CaseSuite) Test_InterleavedRunsKeepTheProposalsAfterWhichNoOtherRunCame
 	s.Require().NoError(err)
 	s.Require().Equal([]uuid.UUID{a3.Id, a2.Id, b1.Id, a1.Id}, attemptIds(attempts))
 	s.Require().Equal([]bool{false, false, true, true}, earlierFlags(attempts))
+}
+
+// The attempts at a case are summaries, read with the columns that tell
+// them apart and say what became of them: a proposal's page reads them
+// every few seconds while it is open, and each one's own page has the rest.
+func (s *CaseSuite) Test_TheAttemptsAtACaseAreSummaries() {
+	t := s.W.NewTenant(s.T(), "Acme")
+	first := s.propose(actor.WithRun(t.Agent, "run-1"), caseInput("run-1:1", "test.manual", "X"))
+	_, err := s.W.Kernel.Proposals.Approve(t.Reviewer, first.Id, proposals.Decision{
+		Payload: json.RawMessage(`{"order":"O-2"}`), Reason: "wrong_amount",
+	})
+	s.Require().NoError(err)
+	second := s.propose(actor.WithRun(t.Agent, "run-2"), caseInput("run-2:1", "test.manual", "X"))
+
+	attempts, _, err := s.W.Kernel.Proposals.Attempts(t.Owner, t.AgentId, "X")
+	s.Require().NoError(err)
+	s.Require().Equal([]uuid.UUID{second.Id, first.Id}, attemptIds(attempts))
+	for _, a := range attempts {
+		s.Require().Empty(a.Proposal.Payload, "the payload is on its own page")
+		s.Require().Empty(a.Proposal.ProposedPayload)
+		s.Require().Empty(a.Proposal.Rationale)
+		s.Require().Empty(a.Proposal.IdempotencyKey)
+		s.Require().Equal("X", a.Proposal.CaseRef)
+		s.Require().Equal("test.manual", a.Proposal.Action)
+		s.Require().Equal(proposals.KindAction, a.Proposal.Kind)
+		s.Require().NotNil(a.Proposal.Flags)
+		s.Require().False(a.Proposal.PastDeadline)
+	}
+	decided := attempts[1].Proposal
+	s.Require().Equal("run-1", decided.RunId)
+	s.Require().Equal(proposals.StatusApproved, decided.Status)
+	s.Require().True(decided.Edited, "what became of it")
+	s.Require().NotNil(decided.DecidedAt)
+	s.Require().Equal(first.CreatedAt, decided.CreatedAt)
+	waiting := attempts[0].Proposal
+	s.Require().Equal(proposals.StatusPending, waiting.Status)
+	s.Require().Nil(waiting.DecidedAt)
+	s.Require().Equal(second.ExpiresAt, waiting.ExpiresAt, "so one past its deadline shows as expired")
 }
 
 // The database's own answer, with the end of a window: a later attempt
