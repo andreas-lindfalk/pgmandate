@@ -246,6 +246,23 @@ func (s *UpgradeSuite) Test_ADatabaseThatVersion010WroteUpgrades() {
 	s.Require().Positive(latestOnly.Judged)
 	s.Require().Zero(latestOnly.EarlierAttempts)
 
+	// The mandates 0.1.0 granted carry no examples, and read as such: none
+	// is marked, and the overview has nothing to say of them.
+	var withExamples int
+	s.Require().NoError(s.W.Pg.Owner.QueryRow(ctx, `SELECT count(*) FROM mandate.mandates WHERE examples <> '[]'`).Scan(&withExamples))
+	s.Require().Zero(withExamples)
+	granted, err := s.W.Kernel.Mandates.List(owner, true)
+	s.Require().NoError(err)
+	s.Require().NotEmpty(granted)
+	for _, m := range granted {
+		s.Require().Empty(m.Examples, m.PolicyRef)
+	}
+	judged, err := s.W.Kernel.JudgeExamples(owner, granted)
+	s.Require().NoError(err)
+	for id, results := range judged {
+		s.Require().Empty(results, id)
+	}
+
 	// The rows still work. Time passes for the proposal left waiting and the
 	// delivery never sent, and the sweep ends them as it would have.
 	s.backdate(`UPDATE mandate.proposals SET expires_at = now() - interval '1 second' WHERE id = $1`, v010Waiting)

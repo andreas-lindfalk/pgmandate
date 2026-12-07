@@ -134,8 +134,159 @@ type Mandate struct {
 	// Until is the last day it holds, as a date.
 	Until Date `yaml:"until"`
 	// Anyway grants a mandate that would allow nothing as it is written,
-	// as the grant's own "anyway" does.
+	// as the grant's own "anyway" does. It never grants past an example.
 	Anyway bool `yaml:"anyway,omitempty"`
+	// Examples are payloads it must allow and payloads that must wait for
+	// a person (docs/design-try-second-round.md, 6). They are not among
+	// its terms: changed, they are set on the mandate in force, which keeps
+	// its budget.
+	Examples []Example `yaml:"examples,omitempty"`
+}
+
+// Example is one example a mandate carries. Its ids are made up: an
+// example is an owner's text, shown to every person of the tenant.
+type Example struct {
+	Name string `yaml:"name"`
+	// Action may be left out when the mandate covers one action.
+	Action  string `yaml:"action,omitempty"`
+	Payload Object `yaml:"payload"`
+	// Facts are taken as attested now, for an action that declares facts.
+	Facts  Object `yaml:"facts,omitempty"`
+	Expect string `yaml:"expect"`
+	// Because is, for a wait, the reason it must wait for; left out, any.
+	Because string `yaml:"because,omitempty"`
+}
+
+// Object is a JSON object as the file writes it, in YAML or in JSON, read
+// as a schema is: text that looks like a date stays text, and a whole
+// number keeps every digit.
+type Object struct{ Value any }
+
+func (o *Object) UnmarshalYAML(node *yaml.Node) error {
+	value, err := plain(node)
+	o.Value = value
+	return err
+}
+
+func (o Object) MarshalYAML() (any, error) { return o.Value, nil }
+
+func (o Object) IsZero() bool { return o.Value == nil }
+
+// example is the example as the services take it; nil facts for none.
+func (e Example) example() (mandates.Example, error) {
+	payload, err := json.Marshal(e.Payload.Value)
+	if err != nil {
+		return mandates.Example{}, fmt.Errorf("the example %q: its payload is not JSON (%w)", e.Name, err)
+	}
+	out := mandates.Example{Name: e.Name, Action: e.Action, Payload: payload, Expect: e.Expect, Because: e.Because}
+	if !e.Facts.IsZero() {
+		if out.Facts, err = json.Marshal(e.Facts.Value); err != nil {
+			return mandates.Example{}, fmt.Errorf("the example %q: its facts are not JSON (%w)", e.Name, err)
+		}
+	}
+	return out, nil
+}
+
+// examples are a file's examples as the services take them.
+func examples(list []Example) ([]mandates.Example, error) {
+	if len(list) == 0 {
+		return nil, nil
+	}
+	out := make([]mandates.Example, 0, len(list))
+	for _, e := range list {
+		converted, err := e.example()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, converted)
+	}
+	return out, nil
+}
+
+// exampleOf is a stored example as a file writes it: its action left out
+// when it is the one action the mandate covers.
+func exampleOf(e mandates.Example, covers []string) (Example, error) {
+	out := Example{Name: e.Name, Action: e.Action, Expect: e.Expect, Because: e.Because}
+	if len(covers) == 1 && covers[0] == e.Action {
+		out.Action = ""
+	}
+	var err error
+	if out.Payload.Value, err = yamlOf(e.Payload); err != nil {
+		return Example{}, fmt.Errorf("the example %q: its payload: %w", e.Name, err)
+	}
+	if out.Facts.Value, err = yamlOf(e.Facts); err != nil {
+		return Example{}, fmt.Errorf("the example %q: its facts: %w", e.Name, err)
+	}
+	return out, nil
+}
+
+// MarshalExample writes a stored example as an entry of a list of examples
+// in YAML, as a file says it: its action left out when it is the one
+// action the mandate covers.
+func MarshalExample(e mandates.Example, covers []string) ([]byte, error) {
+	written, err := exampleOf(e, covers)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	encoder := yaml.NewEncoder(&out)
+	encoder.SetIndent(2)
+	if err := encoder.Encode([]Example{written}); err != nil {
+		return nil, err
+	}
+	if err := encoder.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// ReadExamples reads a file of examples, as grant -examples and examples
+// -f take them: a list in YAML or JSON, each as a mandate of a setup file
+// writes it. An empty list is none.
+func ReadExamples(path string) ([]mandates.Example, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // the person names the file
+	if err != nil {
+		return nil, fmt.Errorf("the examples file: %w", err)
+	}
+	list, err := ParseExamples(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return list, nil
+}
+
+// ParseExamples reads a list of examples from YAML, which JSON is too, as
+// strictly as a setup file is read.
+func ParseExamples(raw []byte) ([]mandates.Example, error) {
+	var list []Example
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&list); errors.Is(err, io.EOF) {
+		return nil, errors.New("the file is empty: a list of examples, and [] for none")
+	} else if err != nil {
+		return nil, fmt.Errorf("not a list of examples: %s", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	var more any
+	if err := decoder.Decode(&more); !errors.Is(err, io.EOF) {
+		return nil, errors.New("one list a file: a second document follows the first")
+	}
+	var tree yaml.Node
+	if err := yaml.Unmarshal(raw, &tree); err != nil {
+		return nil, fmt.Errorf("not a list of examples: %s", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	if err := tagged(&tree, ""); err != nil {
+		return nil, err
+	}
+	if len(tree.Content) == 1 && tree.Content[0].Kind == yaml.SequenceNode {
+		if err := strictExamples("examples", tree.Content[0], 1); err != nil {
+			return nil, err
+		}
+	}
+	out, err := examples(list)
+	if out == nil && err == nil {
+		out = []mandates.Example{}
+	}
+	return out, err
 }
 
 // AtMost is one "at most" of a mandate: a count within a rolling window.
@@ -516,6 +667,12 @@ func strict(node *yaml.Node, depth int) error {
 			if key.Value == "schema" && depth > 0 {
 				continue
 			}
+			if key.Value == "examples" && depth > 0 && value.Kind == yaml.SequenceNode {
+				if err := strictExamples(key.Value, value, depth+1); err != nil {
+					return err
+				}
+				continue
+			}
 			// In plain digits: YAML also reads 0x10 and 1_000 as whole
 			// numbers, and a budget should not need working out.
 			if integerKeys[key.Value] && value.Kind == yaml.ScalarNode && !digits.MatchString(value.Value) {
@@ -533,6 +690,34 @@ func strict(node *yaml.Node, depth int) error {
 						return fmt.Errorf("line %d: an entry of %s is there with nothing in it: give it a value, or leave the line out", item.Line, key.Value)
 					}
 				}
+			}
+			if err := strict(value, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// strictExamples is strict for a list of examples: each entry's own keys
+// are held to it, and what its payload and its facts hold is theirs, as a
+// schema's is: a null there, or a field named count, is a value like any
+// other.
+func strictExamples(key string, list *yaml.Node, depth int) error {
+	for _, item := range list.Content {
+		if item.Kind == yaml.ScalarNode && (item.ShortTag() == "!!null" || strings.TrimSpace(item.Value) == "") {
+			return fmt.Errorf("line %d: an entry of %s is there with nothing in it: give it a value, or leave the line out", item.Line, key)
+		}
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		for i := 0; i+1 < len(item.Content); i += 2 {
+			name, value := item.Content[i], item.Content[i+1]
+			if value.Kind == yaml.ScalarNode && (value.ShortTag() == "!!null" || strings.TrimSpace(value.Value) == "") {
+				return fmt.Errorf("line %d: %s is there with nothing after it: give it a value, or leave the line out", name.Line, name.Value)
+			}
+			if name.Value == "payload" || name.Value == "facts" {
+				continue
 			}
 			if err := strict(value, depth+1); err != nil {
 				return err

@@ -140,6 +140,7 @@ func New(pool *pgxpool.Pool, opts Options) *Kernel {
 		return k.Deliveries.Enqueue(ctx, tx, proposal, action.Webhook.Url, action.Webhook.Audience)
 	})
 	k.Actions.SetOnMoved(k.Deliveries.Retarget)
+	k.Actions.SetOnDefined(k.onActionDefined)
 	k.Facts = facts.New(pool, opts.Queue, facts.Options{AllowPrivate: opts.AllowPrivateConnectors, Signer: opts.Signer})
 	k.Facts.SetOnChecked(k.afterCheck)
 	k.Proposals.SetFacts(k.Facts)

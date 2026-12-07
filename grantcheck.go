@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
@@ -22,6 +23,11 @@ import (
 type GrantCheck struct {
 	Problems []string
 	Notes    []string
+	// Examples are the grant's examples as judged, and Failing those that
+	// do not hold, as sentences: a failing example refuses the grant, and
+	// anyway does not reach it (docs/design-try-second-round.md, 6).
+	Examples []ExampleResult
+	Failing  []string
 }
 
 // CheckGrant looks at a grant against the actions and the agent as they
@@ -109,6 +115,22 @@ func (k *Kernel) CheckGrantOver(ctx context.Context, input mandates.Input, defin
 			blocked = append(blocked, fmt.Sprintf("%s (%s)", a.Key, whyNot(autonomy, a.Risk, input.MaxRisk)))
 		}
 	}
+	// The examples, under the draft alone, against the actions given. One
+	// an agent could not propose is refused as the grant would refuse it.
+	if len(input.Examples) > 0 {
+		examples, err := mandates.CheckExamples(input.Actions, input.Examples)
+		if err != nil {
+			return check, err
+		}
+		lookup := k.lookupOver(definitions)
+		if err := checkGiven(examples, lookup); err != nil {
+			return check, err
+		}
+		if check.Examples, err = judgeExamples(draft, examples, lookup); err != nil {
+			return check, err
+		}
+		check.Failing = failing(check.Examples)
+	}
 	if len(unconnected) > 0 {
 		check.Notes = append(check.Notes, strings.Join(unconnected, ", ")+" is not connected yet: the mandate judges its dry runs now, and allows it once it is connected")
 	}
@@ -169,10 +191,26 @@ func (k *Kernel) GrantChecked(ctx context.Context, input mandates.Input, anyway 
 	if err != nil {
 		return Mandate{}, nil, err
 	}
+	// A failing example first, and whatever anyway says: the owner wrote
+	// it to say what they meant.
+	if len(check.Failing) > 0 {
+		return Mandate{}, nil, errExamplesFail(check.Failing)
+	}
 	if len(check.Problems) > 0 && !anyway {
 		return Mandate{}, nil, fault.New(fault.FailedPrecondition, "this mandate would not do what it seems to: "+strings.Join(check.Problems, "; ")+". Grant it anyway if that is what you mean")
 	}
-	m, err := k.Mandates.Grant(ctx, input)
+	// The examples are judged again in the grant's transaction, with the
+	// actions they name locked, so no change of one passes between.
+	draft, _, err := mandates.DraftExamples(mandates.Draft{
+		AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition, AtMost: input.AtMost,
+	}, input.Examples)
+	if err != nil {
+		return Mandate{}, nil, err
+	}
+	m, err := k.Mandates.GrantWith(ctx, input, func(ctx context.Context, tx pgx.Tx, examples []mandates.Example) error {
+		_, err := k.holdExamples(ctx, tx, draft, examples)
+		return err
+	})
 	if err != nil {
 		return Mandate{}, nil, err
 	}

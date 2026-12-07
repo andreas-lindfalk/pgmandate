@@ -13,7 +13,7 @@ import (
 // The schema's level is the newest migration's number, every migration
 // keeps it so, and a server refuses a database older than itself.
 func TestTheSchemasLevel(t *testing.T) {
-	require.Equal(t, 25, schema.Level(), "the newest migration this binary carries; bump mandate.schema_level() with every migration")
+	require.Equal(t, 26, schema.Level(), "the newest migration this binary carries; bump mandate.schema_level() with every migration")
 	ctx := context.Background()
 	pg, err := testkit.StartPostgres(ctx)
 	require.NoError(t, err)
@@ -28,27 +28,27 @@ func TestTheSchemasLevel(t *testing.T) {
 	require.NoError(t, err)
 	_, err = schema.CheckLevel(ctx, pg.App)
 	require.ErrorIs(t, err, schema.ErrSchemaOlder)
-	require.ErrorContains(t, err, "it is older than 13 (no schema level recorded) and this server needs 25; run pgmandate migrate before this version serves")
+	require.ErrorContains(t, err, "it is older than 13 (no schema level recorded) and this server needs 26; run pgmandate migrate before this version serves")
 	read, err := schema.ReadLevel(ctx, pg.App)
 	require.NoError(t, err)
 	require.Equal(t, schema.LevelUnrecorded, read)
 
 	// One a migration behind.
-	_, err = pg.Owner.Exec(ctx, `CREATE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 24';
+	_, err = pg.Owner.Exec(ctx, `CREATE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 25';
 		GRANT EXECUTE ON FUNCTION mandate.schema_level() TO mandate_app`)
 	require.NoError(t, err)
 	_, err = schema.CheckLevel(ctx, pg.App)
-	require.ErrorContains(t, err, "it is at 24 and this server needs 25")
+	require.ErrorContains(t, err, "it is at 25 and this server needs 26")
 
 	// A newer one is accepted: a server one version older keeps working.
-	_, err = pg.Owner.Exec(ctx, `CREATE OR REPLACE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 26'`)
+	_, err = pg.Owner.Exec(ctx, `CREATE OR REPLACE FUNCTION mandate.schema_level() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 27'`)
 	require.NoError(t, err)
 	level, err = schema.CheckLevel(ctx, pg.App)
 	require.NoError(t, err)
-	require.Equal(t, 26, level)
+	require.Equal(t, 27, level)
 	read, err = schema.ReadLevel(ctx, pg.App)
 	require.NoError(t, err)
-	require.Equal(t, 26, read)
+	require.Equal(t, 27, read)
 }
 
 // What migrate says it did, in one line.

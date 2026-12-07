@@ -27,6 +27,80 @@ service MandateService {
   // of the actions it would cover, while a person writes it. Any person of
   // the tenant may; nothing is read from the record and nothing is written.
   rpc CheckCondition(CheckConditionRequest) returns (CheckConditionResponse);
+  // CheckExamples judges a draft's examples against the actions as they
+  // are now, as a grant would, while a person writes them: each as an
+  // execution would judge a proposal of its payload under the draft alone
+  // (docs/design-try-second-round.md, 6). An example whose payload does not
+  // fit its action is refused. Any person of the tenant may; nothing is
+  // written.
+  rpc CheckExamples(CheckExamplesRequest) returns (CheckExamplesResponse);
+  // SetMandateExamples changes the examples of a mandate in force, in
+  // place, as an owner. The new set must hold; the mandate's budget and
+  // its "at most" keep counting.
+  rpc SetMandateExamples(SetMandateExamplesRequest) returns (SetMandateExamplesResponse);
+}
+
+// An example a mandate carries: a payload it must allow, or one that must
+// wait for a person.
+message MandateExample {
+  // What it shows, such as "a cent over"; unique within the mandate.
+  string name = 1;
+  // The action it proposes; may be left out when the mandate covers one
+  // action by its key.
+  string action = 2;
+  // The payload, a JSON object.
+  string payload_json = 3;
+  // For an action that declares facts: the facts it is judged against,
+  // taken as attested now, a JSON object; empty for none.
+  string facts_json = 4;
+  // allow or wait.
+  string expect = 5;
+  // For a wait, optionally the reason it must wait for, a skip reason as
+  // an execution writes it, such as condition_not_met; empty for any.
+  string because = 6;
+}
+
+// An example as judged against the actions.
+message ExampleResult {
+  string name = 1;
+  string action = 2;
+  // Whether it does what it expects.
+  bool holds = 3;
+  // False for an action that is builtin code the server does not have: it
+  // is not judged, and holds.
+  bool judged = 4;
+  // Why it would wait for a person; empty when it would be allowed.
+  string reason = 5;
+  // reason as a sentence for the people who decide.
+  string reason_text = 6;
+  // For condition_not_met, the comparisons that stood in the way, each
+  // with the value it found.
+  repeated string unmet = 7;
+  // What it expects and what it would do, as a sentence.
+  string text = 8;
+}
+
+message CheckExamplesRequest {
+  // The draft's terms, as for a grant: empty agent_id is every agent.
+  string agent_id = 1;
+  repeated string actions = 2;
+  string max_risk = 3;
+  string condition = 4;
+  repeated MandateExample examples = 5;
+}
+
+message CheckExamplesResponse {
+  repeated ExampleResult results = 1;
+}
+
+message SetMandateExamplesRequest {
+  string id = 1;
+  // The whole new set; none removes them all.
+  repeated MandateExample examples = 2;
+}
+
+message SetMandateExamplesResponse {
+  Mandate mandate = 1;
 }
 
 message Mandate {
@@ -53,6 +127,11 @@ message Mandate {
   // order granted, and how many it has allowed within each window now.
   repeated AtMost at_most = 15;
   repeated int64 spent_within = 16;
+  // The examples it carries, and, while it is in force, each as judged
+  // against the actions now, in the same order: one that no longer holds
+  // was made so by an action defined since that became stricter.
+  repeated MandateExample examples = 17;
+  repeated ExampleResult example_results = 18;
 }
 
 message ListMandatesRequest {
@@ -98,6 +177,10 @@ message GrantMandateRequest {
   // within a rolling window, such as 20 in an hour, or a total over its
   // life. Counted as the budget is, the mandate's own.
   repeated AtMost at_most = 11;
+  // Optional, up to 20: payloads it must allow and payloads that must
+  // wait, judged before the grant. One that does not hold refuses the
+  // grant with FailedPrecondition, and anyway does not reach it.
+  repeated MandateExample examples = 12;
 }
 
 message GrantMandateResponse {

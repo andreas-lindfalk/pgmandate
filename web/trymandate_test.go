@@ -28,7 +28,7 @@ func TestADraftMandateIsTriedBeforeItIsGranted(t *testing.T) {
 	require.Contains(t, dialog, "const canTry = loaded && !!agentId && patterns.length > 0 && budgetValid && atMostValid;", "a try needs only the terms that decide")
 	// A fraction would throw in BigInt in the click handler, with no message.
 	require.Contains(t, dialog, "const budgetValid = Number.isInteger(Number(budget)) && Number(budget) > 0;")
-	require.Contains(t, dialog, "const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && atMostValid && accountable && stalePicked.length === 0;", "an action that can no longer be granted is removed first")
+	require.Contains(t, dialog, "const ready = loaded && !!agentId && patterns.length > 0 && !!policy.trim() && budgetValid && daysValid && atMostValid && accountable && stalePicked.length === 0 && examplesComplete;", "an action that can no longer be granted is removed first, and every example is complete")
 	require.Contains(t, dialog, "const tryTerms = [agentId, patterns.join(\",\"), maxRisk, budget, condition.trim(), atMostTerms, since, until, everyAttempt].join(\"|\");",
 		"figures are for the “at most” and the attempts they were tried with")
 	// Days are UTC days, as the budget's months are and as the command line

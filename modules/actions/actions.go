@@ -165,8 +165,21 @@ type Input struct {
 }
 
 type Service struct {
-	pool    *pgxpool.Pool
-	onMoved OnMoved
+	pool      *pgxpool.Pool
+	onMoved   OnMoved
+	onDefined OnDefined
+}
+
+// OnDefined runs in the transaction that defines an action, created or
+// changed, once its row is written and while the transaction holds it. The
+// kernel judges there the examples of the mandates that cover it, against
+// the action as it now is (docs/design-try-second-round.md, 6); an error
+// refuses the definition.
+type OnDefined func(ctx context.Context, tx pgx.Tx, actionKey string) error
+
+// SetOnDefined connects what a definition must pass before it is made.
+func (s *Service) SetOnDefined(onDefined OnDefined) {
+	s.onDefined = onDefined
 }
 
 // OnMoved runs in the transaction that moves a webhook action to a new
@@ -386,6 +399,11 @@ func (s *Service) Define(ctx context.Context, input Input) (Action, error) {
 			return err
 		}
 		result = toAction(row)
+		if s.onDefined != nil {
+			if err := s.onDefined(ctx, tx, input.Key); err != nil {
+				return err
+			}
+		}
 		// A new audience means the receiver of the old one must get nothing
 		// more: deliveries still waiting, and never sent, move along.
 		if !created && result.ConnectorKind == ConnectorWebhook && s.onMoved != nil &&

@@ -42,6 +42,7 @@ import (
 	"github.com/andreas-lindfalk/pgmandate"
 	"github.com/andreas-lindfalk/pgmandate/api"
 	"github.com/andreas-lindfalk/pgmandate/examples/webhook"
+	"github.com/andreas-lindfalk/pgmandate/internal/setup"
 	"github.com/andreas-lindfalk/pgmandate/modules/actions"
 	"github.com/andreas-lindfalk/pgmandate/modules/agents"
 	"github.com/andreas-lindfalk/pgmandate/modules/auth"
@@ -156,7 +157,7 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   action's cap per key; which mandates cover it, with their budget left this month and
                   each "at most".
   pgmandate grant -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N -policy REF
-                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-at-most 20/1h] [-anyway]
+                  [-days 90] [-department D] [-condition 'payload.amount <= 500'] [-at-most 20/1h] [-anyway] [-examples FILE]
                   -budget is how many executions it may allow per month. -at-most bounds them within a
                   rolling window too, as a count and a window (1m to 366d): 20/1h is at most 20 in any
                   hour. Up to three, repeated or comma separated. Without -agent the mandate
@@ -164,6 +165,14 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   facts.* for an action with a checker: fields compared with literals (== != < <= > >= in),
                   combined with && || !. A grant that would allow nothing as written (a pattern that names
                   no action, a risk below every action it covers) is refused with why, unless -anyway.
+                  -examples names a file of examples the mandate carries, a YAML or JSON list as a setup
+                  file writes them: payloads it must allow, and payloads that must wait for a person,
+                  each judged as an execution would judge it under this mandate alone. One that does not
+                  hold refuses the grant, and -anyway does not pass it. Use made-up ids in them.
+  pgmandate examples -tenant ID -mandate ID [-as EMAIL -f FILE]
+                  Without -f, the mandate's examples as a file, each with whether it holds against the
+                  actions as they are now. With -f, as an owner, sets them in place: the mandate stays,
+                  and its budget and "at most" keep counting. The new set must hold; [] removes them.
   pgmandate try -tenant ID -as EMAIL [-agent ID] -actions a.b,c.* [-max-risk low|medium] -budget N
                 [-condition CEL] [-at-most 20/1h] [-since 2006-01-02] [-until 2006-01-02] [-every-attempt] [-limit 50] [-json]
                   What the mandate would have done to the proposals already made, against what
@@ -179,7 +188,8 @@ Where a command takes -as, -tenant may be left out: it is then the one tenant th
                   agent, why it waits and a link, nothing the agent wrote. notify remove turns it off.
   pgmandate revoke -tenant ID -as EMAIL -mandate ID
   pgmandate mandates -tenant ID [-all]                         each mandate, with what it has allowed this month and
-                                                               within each "at most" now
+                                                               within each "at most" now, and its examples that no
+                                                               longer hold
   pgmandate proposals -tenant ID [-status pending|approved|rejected|executed|withdrawn|expired|would_allow|dismissed] [-limit 50] [-no-actions]
                     [-case REF]                                -no-actions lists the records of no action instead;
                                                                -case only what was made for one case
@@ -499,7 +509,7 @@ func run(ctx context.Context, command string, args []string, out io.Writer) erro
 			return fmt.Errorf("%s needs a subcommand", command)
 		}
 		return admin(ctx, cfg, command+" "+args[0], args[1:], out)
-	case "grant", "try", "revoke", "mandates", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
+	case "grant", "try", "revoke", "mandates", "examples", "proposals", "approve", "reject", "dismiss", "verdict", "redeliver", "sign-in-link", "settle", "people", "events", "verify", "export", "export-chain", "actions", "explain":
 		return admin(ctx, cfg, command, args, out)
 	case "plan", "apply", "setup":
 		return setupCommand(ctx, cfg, command, args, out)
@@ -1387,7 +1397,9 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	perKeyFlag := flags.String("per-key", "", "for action define: the cap per key, a count and a window such as 1/90d; left out, it is kept, and empty removes it")
 	var atMostTexts []string
 	flags.Func("at-most", "for grant and try: at most so many executions within a rolling window, such as 20/1h; up to three, repeated or comma separated", collect(&atMostTexts))
-	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to")
+	anyway := flags.Bool("anyway", false, "for grant: grant even when it would not allow what it seems to; never past an example")
+	examplesFile := flags.String("examples", "", "for grant: a file of examples the mandate carries, a YAML or JSON list")
+	setFile := flags.String("f", "", "for examples: a file of examples to set on the mandate, a YAML or JSON list; [] removes them")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpOr(err, command, flags, out)
@@ -1419,6 +1431,7 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		{"since", []string{"try"}}, {"until", []string{"try"}}, {"every-attempt", []string{"try"}}, {"policy", []string{"grant"}}, {"anyway", []string{"grant"}},
 		{"json", []string{"actions", "explain", "tenant create", "agent create", "agent token", "sign-in-link", "try"}},
 		{"key-field", []string{"action define"}}, {"per-key", []string{"action define"}}, {"at-most", []string{"grant", "try"}},
+		{"examples", []string{"grant"}}, {"f", []string{"examples"}},
 	} {
 		if given[only.flag] && !slices.Contains(only.commands, command) {
 			return fmt.Errorf("%s: -%s is for %s", command, only.flag, listed(only.commands))
@@ -1429,6 +1442,18 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 	atMost, err := parseAtMost(atMostTexts)
 	if err != nil {
 		return fmt.Errorf("%s: -at-most: %w", command, err)
+	}
+	// So is a file of examples that does not read.
+	var examples []mandates.Example
+	switch {
+	case given["examples"]:
+		if examples, err = setup.ReadExamples(*examplesFile); err != nil {
+			return fmt.Errorf("%s: -examples: %w", command, err)
+		}
+	case given["f"]:
+		if examples, err = setup.ReadExamples(*setFile); err != nil {
+			return fmt.Errorf("%s: -f: %w", command, err)
+		}
 	}
 
 	pool, err := openApp(ctx, cfg)
@@ -1745,6 +1770,15 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 				fmt.Fprintf(out, "note: %s\n", note)
 			}
 		}
+		// Made stricter, it is defined all the same, and says which
+		// mandates now carry an example that no longer holds.
+		notHoldingNow, err := kernel.ExamplesNoLongerHolding(scoped, defined.Key)
+		if err != nil {
+			fmt.Fprintf(out, "note: defined; the examples over it could not be judged now: %v\n", err)
+		}
+		for _, note := range notHoldingNow {
+			fmt.Fprintf(out, "note: %s\n", oneLine(note))
+		}
 		if defined.ConnectorAudience != "" {
 			fmt.Fprintf(out, "audience %s\n\nConfigure the receiver with this audience and the tenant id: it accepts nothing else. It verifies every delivery with the keys at %s/.well-known/pgmandate-keys.\n",
 				defined.ConnectorAudience, strings.TrimSuffix(cfg.publicUrl, "/"))
@@ -1855,6 +1889,22 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 			}
 			input.AgentId = &id
 		}
+		input.Examples = examples
+		if len(examples) > 0 {
+			// The grant's own refusals first, then the examples, each on a
+			// line of its own: one that does not hold refuses the grant,
+			// whatever -anyway says.
+			if err := kernel.Mandates.Validate(scoped, input); err != nil {
+				return err
+			}
+			results, err := kernel.CheckExamples(scoped, draftOf(input), examples)
+			if err != nil {
+				return err
+			}
+			if notHolding(out, results) {
+				return errors.New("grant: nothing was granted. Change the condition or the example: -anyway does not grant past an example")
+			}
+		}
 		m, notes, err := kernel.GrantChecked(scoped, input, *anyway)
 		if err != nil {
 			return err
@@ -1862,6 +1912,11 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		// Just granted: it has allowed nothing yet, in the month or in any
 		// of its windows.
 		printMandate(out, m, 0, make([]int64, len(m.AtMost)))
+		judged, err := kernel.JudgeExamples(scoped, []mandates.Mandate{m})
+		if err != nil {
+			fmt.Fprintf(out, "note: granted; its examples could not be judged again now: %v\n", err)
+		}
+		printExampleMarks(out, judged[m.Id])
 		for _, note := range notes {
 			fmt.Fprintf(out, "note: %s\n", note)
 		}
@@ -1921,8 +1976,46 @@ func admin(ctx context.Context, cfg config, command string, args []string, out i
 		if err != nil {
 			return err
 		}
+		judged, err := kernel.JudgeExamples(scoped, list)
+		if err != nil {
+			return err
+		}
 		for _, m := range list {
 			printMandate(out, m, spent[m.Id], within[m.Id])
+			printExampleMarks(out, judged[m.Id])
+		}
+	case "examples":
+		id, err := uuid.Parse(*mandateId)
+		if err != nil {
+			return errors.New("examples: -mandate must be a mandate id")
+		}
+		m, err := kernel.Mandates.Get(scoped, id)
+		if err != nil {
+			return err
+		}
+		if !given["f"] {
+			judged, err := kernel.JudgeExamples(scoped, []mandates.Mandate{m})
+			if err != nil {
+				return err
+			}
+			return printExamples(out, m, judged[m.Id])
+		}
+		if *as == "" {
+			return errors.New("examples -f needs -as, the email of an owner: an owner sets a mandate's examples")
+		}
+		// Judged first, to say each that does not hold on a line of its
+		// own; the set judges them again with the actions locked.
+		draft := mandates.Draft{AgentId: m.AgentId, Actions: m.Actions, MaxRisk: m.MaxRisk, BudgetCount: m.BudgetCount, Condition: m.Condition, AtMost: m.AtMost}
+		if results, err := kernel.CheckExamples(scoped, draft, examples); err == nil && notHolding(out, results) {
+			return errors.New("examples: they were not set. Change the example, or grant a mandate with another condition")
+		}
+		m, results, err := kernel.SetMandateExamples(scoped, id, examples)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "mandate %s carries %s; it stays in force, and its budget and \"at most\" keep counting\n", m.Id, plural(int64(len(m.Examples)), "1 example", fmt.Sprintf("%d examples", len(m.Examples))))
+		for _, r := range results {
+			fmt.Fprintf(out, "  %s  %s\n", map[bool]string{true: "holds", false: "not judged"}[r.Judged], oneLine(r.String()))
 		}
 	case "proposals":
 		list, err := kernel.Proposals.List(scoped, proposals.Filter{Status: *status, Limit: *limit, NoActions: *noActions, CaseRef: *caseRef})
@@ -2417,6 +2510,84 @@ func printMandate(out io.Writer, m mandates.Mandate, spent int64, within []int64
 		}
 		fmt.Fprintf(out, "  at most %d within %s, %d now\n", a.Count, mandates.FormatWindow(a.Window()), now)
 	}
+}
+
+// draftOf is a grant's terms as a draft its examples are judged under.
+func draftOf(input mandates.Input) mandates.Draft {
+	return mandates.Draft{AgentId: input.AgentId, Actions: input.Actions, MaxRisk: input.MaxRisk, BudgetCount: input.BudgetCount, Condition: input.Condition, AtMost: input.AtMost}
+}
+
+// notHolding prints the examples that do not hold, each on a line of its
+// own, and says whether there were any.
+func notHolding(out io.Writer, results []pgmandate.ExampleResult) bool {
+	var lines []string
+	for _, r := range results {
+		if !r.Holds() {
+			lines = append(lines, oneLine(r.String()))
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	fmt.Fprintf(out, "%s:\n", plural(int64(len(lines)), "An example does not hold", fmt.Sprintf("%d examples do not hold", len(lines))))
+	for _, line := range lines {
+		fmt.Fprintf(out, "  %s\n", line)
+	}
+	return true
+}
+
+// printExampleMarks says, under a mandate, how many examples it carries,
+// and marks each that no longer holds against the actions as they are now.
+// A mandate not in force has none judged, and says nothing of them.
+func printExampleMarks(out io.Writer, results []pgmandate.ExampleResult) {
+	if len(results) == 0 {
+		return
+	}
+	failing := 0
+	for _, r := range results {
+		if !r.Holds() {
+			failing++
+			fmt.Fprintf(out, "  ! an example no longer holds: %s\n", oneLine(r.String()))
+		}
+	}
+	if failing == 0 {
+		fmt.Fprintf(out, "  %s, each holds\n", plural(int64(len(results)), "1 example", fmt.Sprintf("%d examples", len(results))))
+	}
+}
+
+// printExamples prints a mandate's examples as a file examples -f takes,
+// each under a comment that says whether it holds.
+func printExamples(out io.Writer, m mandates.Mandate, results []pgmandate.ExampleResult) error {
+	fmt.Fprintf(out, "# The examples of mandate %s (%s); pgmandate examples -f sets them.\n", m.Id, oneLine(m.PolicyRef))
+	if len(m.Examples) == 0 {
+		fmt.Fprintln(out, "# It carries none.\n[]")
+		return nil
+	}
+	if len(results) != len(m.Examples) {
+		fmt.Fprintln(out, "# Not judged: the mandate is no longer in force.")
+	}
+	for i, e := range m.Examples {
+		if i < len(results) {
+			state := "holds"
+			if !results[i].Holds() {
+				state = "does not hold"
+			}
+			fmt.Fprintf(out, "# %s: %s\n", state, oneLine(results[i].String()))
+		}
+		written, err := setup.MarshalExample(e, m.Actions)
+		if err != nil {
+			return err
+		}
+		if _, err := out.Write(written); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oneLine is a text on one line, for a line of the output or a comment.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func printAction(out io.Writer, e actions.Action) {

@@ -70,6 +70,9 @@ type Mandate struct {
 	// AtMost bounds its executions within windows other than the month, in
 	// the order granted; none for most mandates.
 	AtMost []AtMost
+	// Examples are the payloads it must allow and must leave to a person
+	// (docs/design-try-second-round.md, 6); none for most mandates.
+	Examples []Example
 	// plan is the condition compiled, as stored with the mandate.
 	plan Plan
 }
@@ -100,6 +103,9 @@ type Input struct {
 	// Replaces optionally names a mandate in force that the grant replaces:
 	// it is revoked in the grant's transaction.
 	Replaces *uuid.UUID
+	// Examples are payloads it must allow and payloads that must wait, up
+	// to MaxExamples; the kernel judges them before the grant.
+	Examples []Example
 }
 
 type Service struct {
@@ -122,6 +128,19 @@ func (s *Service) SetBuiltin(builtin func() map[string]json.RawMessage) {
 // Grant creates a mandate in the tenant in scope. Only an owner may, which
 // the database enforces.
 func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
+	return s.GrantWith(ctx, input, nil)
+}
+
+// Hold is run in a transaction that writes a mandate's examples, before
+// the mandate is locked or written: the kernel locks the actions the
+// examples name there, in the order locks are taken, and judges them as
+// those actions are, so no change of an action commits between the
+// judgement and the write. Nil holds nothing.
+type Hold func(ctx context.Context, tx pgx.Tx, examples []Example) error
+
+// GrantWith is Grant with hold run first in its transaction, over the
+// grant's examples as they are stored.
+func (s *Service) GrantWith(ctx context.Context, input Input, hold Hold) (Mandate, error) {
 	tenantId, ok := actor.TenantFrom(ctx)
 	if !ok {
 		return Mandate{}, fault.New(fault.InvalidArgument, "no tenant in scope")
@@ -142,10 +161,19 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 	if err != nil {
 		return Mandate{}, err
 	}
+	examplesStored, err := examplesJson(input.Examples)
+	if err != nil {
+		return Mandate{}, err
+	}
 	id := uuid.New()
 	var result Mandate
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := repo.New(tx)
+		if hold != nil {
+			if err := hold(ctx, tx, input.Examples); err != nil {
+				return err
+			}
+		}
 		// The mandate it replaces is locked before anything is written to
 		// the log: an execution under it holds its row and then takes the
 		// log, and a grant that took them the other way round could
@@ -168,7 +196,7 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 			// Days of 24 hours: a daylight saving change never makes 366
 			// days an hour longer than the database's check allows.
 			Lasts:     pgtype.Interval{Microseconds: (time.Duration(input.Days) * 24 * time.Hour).Microseconds(), Valid: true},
-			Condition: condition, ConditionPlan: planJson, AtMost: atMostJson,
+			Condition: condition, ConditionPlan: planJson, AtMost: atMostJson, Examples: examplesStored,
 		}); err != nil {
 			return err
 		}
@@ -184,6 +212,13 @@ func (s *Service) Grant(ctx context.Context, input Input) (Mandate, error) {
 		}
 		if len(atMost) > 0 {
 			granted["atMost"] = atMost
+		}
+		// The examples by digest: an owner's text, which may name ids.
+		if len(input.Examples) > 0 {
+			granted["examples"] = len(input.Examples)
+			if granted["examplesSha256"], err = events.Digest(json.RawMessage(examplesStored)); err != nil {
+				return err
+			}
 		}
 		if input.Replaces != nil {
 			granted["replaces"] = *input.Replaces
@@ -220,7 +255,114 @@ func (input Input) validate() (Input, Draft, Plan, []byte, error) {
 		return input, draft, Plan{}, nil, fault.New(fault.InvalidArgument, "a mandate holds for 1 to 366 days")
 	}
 	plan, planJson, err := draft.compile()
-	return input, draft, plan, planJson, err
+	if err != nil {
+		return input, draft, plan, planJson, err
+	}
+	examples, err := CheckExamples(input.Actions, input.Examples)
+	if err != nil {
+		return input, draft, plan, planJson, err
+	}
+	input.Examples = examples
+	return input, draft, plan, planJson, nil
+}
+
+// Checked is the input as a grant stores it, after its own checks: its
+// texts trimmed and its examples each naming their action. It reads
+// nothing; the kernel judges the examples on it.
+func (input Input) Checked() (Input, error) {
+	checked, _, _, _, err := input.validate()
+	return checked, err
+}
+
+// errNoLongerInForce refuses examples for a mandate revoked or run out.
+var errNoLongerInForce = fault.New(fault.FailedPrecondition, "the mandate is no longer in force: its examples are kept as they were")
+
+// SetExamples changes the examples of a mandate in force, in place: they
+// never widen what it allows, so its budget and its "at most" keep
+// counting. Only an owner may, which the database enforces. hold is run
+// first, as for GrantWith, over the examples as they are stored, and with
+// the mandate as it is.
+func (s *Service) SetExamples(ctx context.Context, id uuid.UUID, examples []Example, hold func(ctx context.Context, tx pgx.Tx, m Mandate, examples []Example) error) (Mandate, error) {
+	var result Mandate
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := db.RequireOwner(ctx, tx); err != nil {
+			return err
+		}
+		q := repo.New(tx)
+		row, err := q.GetMandate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fault.New(fault.NotFound, "mandate not found")
+		} else if err != nil {
+			return err
+		}
+		m := toMandate(row)
+		// Said before the examples are judged, so that one that would not
+		// hold is not what a revoked mandate is refused for. The update
+		// below is what holds it, by the database's clock.
+		if m.RevokedAt != nil || !m.ValidUntil.After(time.Now()) {
+			return errNoLongerInForce
+		}
+		checked, err := CheckExamples(m.Actions, examples)
+		if err != nil {
+			return err
+		}
+		stored, err := examplesJson(checked)
+		if err != nil {
+			return err
+		}
+		// The actions first, then the mandate: the order locks are taken in.
+		if hold != nil {
+			if err := hold(ctx, tx, m, checked); err != nil {
+				return err
+			}
+		}
+		if _, err := q.LockMandate(ctx, id); err != nil {
+			return err
+		}
+		changed, err := q.SetExamples(ctx, repo.SetExamplesParams{Id: id, Examples: stored})
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			return errNoLongerInForce
+		}
+		row, err = q.GetMandate(ctx, id)
+		if err != nil {
+			return err
+		}
+		result = toMandate(row)
+		digest, err := events.Digest(json.RawMessage(stored))
+		if err != nil {
+			return err
+		}
+		_, err = events.Append(ctx, tx, events.Event{Type: "mandate.examples_set", SubjectId: id, Payload: map[string]any{
+			"examples": len(checked), "examplesSha256": digest,
+		}})
+		return err
+	})
+	return result, fault.FromDb(err)
+}
+
+// LockActionsIn locks to share, in the caller's transaction, the tenant's
+// definitions of the actions given, as an execution locks its action: a
+// change of one waits for the transaction. Before any mandate is locked.
+func (s *Service) LockActionsIn(ctx context.Context, tx pgx.Tx, keys []string) error {
+	return repo.New(tx).LockActionsToShare(ctx, keys)
+}
+
+// LiveCoveringIn reads and locks to share, in the caller's transaction,
+// the mandates in force, for any agent, that cover the action: those whose
+// examples a change of the action is judged against. After the action.
+func (s *Service) LiveCoveringIn(ctx context.Context, tx pgx.Tx, action string) ([]Mandate, error) {
+	rows, err := repo.New(tx).LockLiveCovering(ctx, action)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Mandate, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toMandate(row))
+	}
+	return out, nil
 }
 
 // Validate checks a grant as Grant does, against the tables and the
@@ -970,6 +1112,12 @@ func toMandate(row repo.MandateMandate) Mandate {
 	if err := json.Unmarshal(row.AtMost, &m.AtMost); err != nil {
 		slog.Error("a mandate's at most does not read", "mandate", row.Id, "error", err)
 		m.AtMost = []AtMost{{Count: 0, WindowSeconds: int64(MaxWindow / time.Second)}}
+	}
+	// Examples never widen what a mandate allows: one that does not read
+	// is said, and left without them.
+	if err := json.Unmarshal(row.Examples, &m.Examples); err != nil {
+		slog.Error("a mandate's examples do not read", "mandate", row.Id, "error", err)
+		m.Examples = nil
 	}
 	if row.Condition != nil {
 		m.Condition = *row.Condition

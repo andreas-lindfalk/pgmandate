@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"time"
 
@@ -168,6 +169,15 @@ func (h *actionHandler) DefineAction(ctx context.Context, req *mandatev1.DefineA
 	if had {
 		resp.Notes = actions.KeyChangeNotes(before, e)
 	}
+	// A definition that made the action stricter is made, and says which
+	// mandates now carry an example that no longer holds.
+	// The definition is made: a read that fails after it is logged, not
+	// returned as a failure of the definition.
+	notHolding, err := h.kernel.ExamplesNoLongerHolding(ctx, e.Key)
+	if err != nil {
+		slog.WarnContext(ctx, "the examples over an action just defined could not be judged", "action", e.Key, "err", err)
+	}
+	resp.Notes = append(resp.Notes, notHolding...)
 	return resp, nil
 }
 

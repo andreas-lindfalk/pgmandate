@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mandate/v1/proposals.proto.
  */
 export const file_mandate_v1_proposals: GenFile = /*@__PURE__*/
-  fileDesc("ChptYW5kYXRlL3YxL3Byb3Bvc2Fscy5wcm90bxIKbWFuZGF0ZS52MSJ4ChJHZXRPdmVydmlld1JlcXVlc3QSKQoFc2luY2UYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKBXVudGlsGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRkYXlzGAMgASgFIqIDChNHZXRPdmVydmlld1Jlc3BvbnNlEikKBXNpbmNlGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKAoHYWN0aW9ucxgDIAMoCzIXLm1hbmRhdGUudjEuT3ZlcnZpZXdSb3cSJwoGYWdlbnRzGAQgAygLMhcubWFuZGF0ZS52MS5PdmVydmlld1JvdxIqCgd3YWl0aW5nGAUgAygLMhkubWFuZGF0ZS52MS5XYWl0aW5nRmFtaWx5EhUKDXdhaXRpbmdfdG90YWwYBiABKAMSKAoJYXR0ZW50aW9uGAcgAygLMhUubWFuZGF0ZS52MS5BdHRlbnRpb24SJgoHYnVkZ2V0cxgIIAMoCzIVLm1hbmRhdGUudjEuQnVkZ2V0VXNlEhcKD2F0dGVudGlvbl90b3RhbBgJIAEoAxI0ChBhdHRlbnRpb25fZ3JvdXBzGAogAygLMhoubWFuZGF0ZS52MS5BdHRlbnRpb25Hcm91cCLVAQoOQXR0ZW50aW9uR3JvdXASDAoEa2luZBgBIAEoCRIRCgluZXh0X3N0ZXAYAiABKAkSDgoGYWN0aW9uGAMgASgJEgwKBGhvc3QYBCABKAkSDQoFY291bnQYBSABKAMSDQoFcmVhZHkYBiABKAMSKgoGb2xkZXN0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZuZXdlc3QYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRldGFpbBgJIAEoCSLtAQoLT3ZlcnZpZXdSb3cSCwoDa2V5GAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvcG9zZWQYAyABKAMSEQoJYXV0b21hdGljGAQgASgDEhAKCGFwcHJvdmVkGAUgASgDEhAKCHJlamVjdGVkGAYgASgDEg8KB3dhaXRpbmcYByABKAMSDQoFZW5kZWQYCCABKAMSEAoIZHJ5X3J1bnMYCSABKAMSGQoRZmFpbGVkX2RlbGl2ZXJpZXMYCiABKAMSLQoJbGFzdF9zZWVuGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI9Cg1XYWl0aW5nRmFtaWx5Eg4KBmZhbWlseRgBIAEoCRINCgVsYWJlbBgCIAEoCRINCgVjb3VudBgDIAEoAyLrAQoJQXR0ZW50aW9uEhMKC3Byb3Bvc2FsX2lkGAEgASgJEg0KBWFnZW50GAIgASgJEg4KBmFjdGlvbhgDIAEoCRINCgV0aXRsZRgEIAEoCRIMCgRraW5kGAUgASgJEgwKBHRleHQYBiABKAkSJgoCYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCW5leHRfc3RlcBgJIAEoCRIpCgV1bnRpbBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEaG9zdBgLIAEoCUoECAcQCFIFc3R1Y2siegoJQnVkZ2V0VXNlEhIKCm1hbmRhdGVfaWQYASABKAkSEgoKcG9saWN5X3JlZhgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIPCgdhY3Rpb25zGAQgAygJEgwKBHVzZWQYBSABKAMSFAoMYnVkZ2V0X2NvdW50GAYgASgDItMBCg5FeGVjdXRpb25CYXNpcxISCgptYW5kYXRlX2lkGAEgASgJEhIKCnBvbGljeV9yZWYYAiABKAkSEAoIbWF4X3Jpc2sYAyABKAkSIwoHYnVkZ2V0cxgEIAMoCzISLm1hbmRhdGUudjEuQnVkZ2V0EhEKCWNvbmRpdGlvbhgHIAEoCRIlCgVmYWN0cxgIIAEoCzIWLm1hbmRhdGUudjEuQmFzaXNGYWN0cxIoCgdwZXJfa2V5GAkgASgLMhcubWFuZGF0ZS52MS5QZXJLZXlCYXNpcyJSCgtQZXJLZXlCYXNpcxINCgVmaWVsZBgBIAEoCRINCgVsaW1pdBgCIAEoAxIWCg53aW5kb3dfc2Vjb25kcxgDIAEoAxINCgVzcGVudBgEIAEoAyKPAQoJUGVyS2V5VXNlEg0KBWZpZWxkGAEgASgJEhAKCGtleV9qc29uGAIgASgJEh8KA2NhcBgDIAEoCzISLm1hbmRhdGUudjEuQXRNb3N0EhMKC2NhcnJpZWRfb3V0GAQgASgDEisKB3Jvb21fYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIq8BCgpCYXNpc0ZhY3RzEhYKDmF0dGVzdGF0aW9uX2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIOCgZrZXlfaWQYAyABKAkSLgoKY2hlY2tlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDgoGc291cmNlGAUgASgJEikKBWFzX29mGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJMCgZCdWRnZXQSDAoEa2luZBgBIAEoCRINCgVsaW1pdBgCIAEoAxINCgVzcGVudBgDIAEoAxIWCg53aW5kb3dfc2Vjb25kcxgEIAEoAyKMAwoIRGVsaXZlcnkSCgoCaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEhAKCGF0dGVtcHRzGAMgASgFEgsKA3VybBgEIAEoCRISCgpsYXN0X2Vycm9yGAUgASgJEi8KC2ZpbmlzaGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBItCglub3RfYWZ0ZXIYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC3Jlc3VsdF9qc29uGAggASgJEhQKDG1heF9hdHRlbXB0cxgJIAEoBRIXCg9hdHRlbXB0c191bnNlbnQYCiABKAUSEAoIYXVkaWVuY2UYCyABKAkSNQoRc2VuZF9hZ2Fpbl9iZWZvcmUYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDHNldHRsZV9hZnRlchgNIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKc2V0dGxlZF9ieRgOIAEoCSIxChVTZXR0bGVEZWxpdmVyeVJlcXVlc3QSCgoCaWQYASABKAkSDAoEZG9uZRgCIAEoCCJAChZTZXR0bGVEZWxpdmVyeVJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbCImChhSZWRlbGl2ZXJQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkiQwoZUmVkZWxpdmVyUHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwilggKCFByb3Bvc2FsEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhIKCmFnZW50X25hbWUYAyABKAkSDgoGcnVuX2lkGAQgASgJEg4KBmFjdGlvbhgFIAEoCRIMCgRyaXNrGAYgASgJEg0KBXRpdGxlGAcgASgJEhQKDHBheWxvYWRfanNvbhgIIAEoCRIuCgpleHBpcmVzX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVmbGFncxgKIAMoCRIOCgZzdGF0dXMYCyABKAkSDgoGZWRpdGVkGAwgASgIEhIKCmRlY2lkZWRfYnkYDSABKAkSLgoKZGVjaWRlZF9hdBgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNZGVjaXNpb25fbm90ZRgPIAEoCRIuCgpjcmVhdGVkX2F0GBAgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIzCg9leGVjdXRpb25fYmFzaXMYESABKAsyGi5tYW5kYXRlLnYxLkV4ZWN1dGlvbkJhc2lzEhMKC3NraXBfcmVhc29uGBIgASgJEhMKC3NraXBfZmFtaWx5GCEgASgJEhEKCXNraXBfdGV4dBgiIAEoCRImCghkZWxpdmVyeRgTIAEoCzIULm1hbmRhdGUudjEuRGVsaXZlcnkSHQoVcHJvcG9zZWRfcGF5bG9hZF9qc29uGBQgASgJEhUKDWFwcHJvdmFsX3Jpc2sYFSABKAkSEQoJcmF0aW9uYWxlGBYgASgJEiYKCGV2aWRlbmNlGBcgAygLMhQubWFuZGF0ZS52MS5FdmlkZW5jZRIqCgpwcm92ZW5hbmNlGBggASgLMhYubWFuZGF0ZS52MS5Qcm92ZW5hbmNlEhgKEHVubWV0X2NvbmRpdGlvbnMYGSADKAkSDwoHZHJ5X3J1bhgaIAEoCBImCgZmaWVsZHMYGyADKAsyFi5tYW5kYXRlLnYxLlNob3duRmllbGQSJAoHdmVyZGljdBgcIAEoCzITLm1hbmRhdGUudjEuVmVyZGljdBIMCgRraW5kGB0gASgJEhgKEG5vX2FjdGlvbl9yZWFzb24YHiABKAkSKQoFYXNfb2YYHyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCWtleV9maWVsZBgjIAEoCRIQCghrZXlfanNvbhgkIAEoCRImCgdwZXJfa2V5GCUgASgLMhUubWFuZGF0ZS52MS5QZXJLZXlVc2USIAoFZmFjdHMYICABKAsyES5tYW5kYXRlLnYxLkZhY3RzEhAKCGNhc2VfcmVmGCYgASgJEhcKD2VhcmxpZXJfYXR0ZW1wdBgnIAEoCCLUAgoFRmFjdHMSDwoHb3V0Y29tZRgBIAEoCRIPCgdmYWlsdXJlGAIgASgJEhQKDGZhaWx1cmVfdGV4dBgDIAEoCRIUCgxyZWZ1c2FsX2pzb24YBCABKAkSEwoLdmFsdWVzX2pzb24YBSABKAkSDgoGc2hhMjU2GAYgASgJEg4KBmtleV9pZBgHIAEoCRIuCgpjaGVja2VkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZzb3VyY2UYCSABKAkSKQoFYXNfb2YYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKC2Rpc2FncmVlaW5nGAsgAygLMhQubWFuZGF0ZS52MS5GYWN0UGFpchINCgVzdGFsZRgMIAEoCBITCgtrZXlfcmVtb3ZlZBgNIAEoCBIOCgZjaGVja3MYDiABKAUiRgoKU2hvd25GaWVsZBIMCgRwYXRoGAEgASgJEg0KBWxhYmVsGAIgASgJEg0KBXZhbHVlGAMgASgJEgwKBGxpbmsYBCABKAkiqwEKB1ZlcmRpY3QSDwoHdmVyZGljdBgBIAEoCRIOCgZyZWFzb24YAiABKAkSDAoEbm90ZRgDIAEoCRISCgpkZWNpZGVkX2J5GAQgASgJEi4KCmRlY2lkZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDHBheWxvYWRfanNvbhgGIAEoCRIXCg9leHBlY3RlZF9hY3Rpb24YByABKAkiOAoIRXZpZGVuY2USDgoGc291cmNlGAEgASgJEgsKA3JlZhgCIAEoCRIPCgdzdW1tYXJ5GAMgASgJIloKClByb3ZlbmFuY2USDgoGY2xpZW50GAEgASgJEhYKDmNsaWVudF92ZXJzaW9uGAIgASgJEg0KBW1vZGVsGAMgASgJEhUKDWFnZW50X3ZlcnNpb24YBCABKAki7wIKFExpc3RQcm9wb3NhbHNSZXF1ZXN0Eg4KBnN0YXR1cxgBIAEoCRINCgVsaW1pdBgCIAEoBRIUCgxvbGRlc3RfZmlyc3QYAyABKAgSFAoHZHJ5X3J1bhgEIAEoCEgAiAEBEhIKCm5vX2FjdGlvbnMYBSABKAgSEAoIYWdlbnRfaWQYBiABKAkSDgoGYWN0aW9uGAcgASgJEhIKCnBhZ2VfdG9rZW4YCCABKAkSDgoGc2VhcmNoGAkgASgJEhIKCm1hbmRhdGVfaWQYCiABKAkSKQoFc2luY2UYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhAKCG5vX3RvdGFsGAwgASgIEhAKCGRlbGl2ZXJ5GA0gASgJEhIKCmRlY2lkZWRfYnkYDiABKAkSDQoFY2hlY2sYDyABKAkSDgoGZmFtaWx5GBAgASgJEhAKCGNhc2VfcmVmGBEgASgJQgoKCF9kcnlfcnVuImgKFUxpc3RQcm9wb3NhbHNSZXNwb25zZRInCglwcm9wb3NhbHMYASADKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsEg0KBXRvdGFsGAIgASgDEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCSIgChJHZXRQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkiqgEKE0dldFByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsEiIKB2hpc3RvcnkYAiADKAsyES5tYW5kYXRlLnYxLkV2ZW50EisKDWNhc2VfYXR0ZW1wdHMYAyADKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsEhoKEm1vcmVfY2FzZV9hdHRlbXB0cxgEIAEoCCJ4ChZBcHByb3ZlUHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhQKDHBheWxvYWRfanNvbhgDIAEoCRIPCgdjb25maXJtGAQgASgIEgwKBG5vdGUYBSABKAkSDgoGcmVhc29uGAYgASgJIkEKF0FwcHJvdmVQcm9wb3NhbFJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbCJBChVSZWplY3RQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbm90ZRgCIAEoCRIOCgZyZWFzb24YAyABKAkiQAoWUmVqZWN0UHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiMgoWRGlzbWlzc1Byb3Bvc2FsUmVxdWVzdBIKCgJpZBgBIAEoCRIMCgRub3RlGAIgASgJIkEKF0Rpc21pc3NQcm9wb3NhbFJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbCKAAQoUUmVjb3JkVmVyZGljdFJlcXVlc3QSCgoCaWQYASABKAkSDwoHdmVyZGljdBgCIAEoCRIOCgZyZWFzb24YAyABKAkSDAoEbm90ZRgEIAEoCRIUCgxwYXlsb2FkX2pzb24YBSABKAkSFwoPZXhwZWN0ZWRfYWN0aW9uGAYgASgJIj8KFVJlY29yZFZlcmRpY3RSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwyqQYKD1Byb3Bvc2FsU2VydmljZRJUCg1MaXN0UHJvcG9zYWxzEiAubWFuZGF0ZS52MS5MaXN0UHJvcG9zYWxzUmVxdWVzdBohLm1hbmRhdGUudjEuTGlzdFByb3Bvc2Fsc1Jlc3BvbnNlEk4KC0dldFByb3Bvc2FsEh4ubWFuZGF0ZS52MS5HZXRQcm9wb3NhbFJlcXVlc3QaHy5tYW5kYXRlLnYxLkdldFByb3Bvc2FsUmVzcG9uc2USWgoPQXBwcm92ZVByb3Bvc2FsEiIubWFuZGF0ZS52MS5BcHByb3ZlUHJvcG9zYWxSZXF1ZXN0GiMubWFuZGF0ZS52MS5BcHByb3ZlUHJvcG9zYWxSZXNwb25zZRJXCg5SZWplY3RQcm9wb3NhbBIhLm1hbmRhdGUudjEuUmVqZWN0UHJvcG9zYWxSZXF1ZXN0GiIubWFuZGF0ZS52MS5SZWplY3RQcm9wb3NhbFJlc3BvbnNlEloKD0Rpc21pc3NQcm9wb3NhbBIiLm1hbmRhdGUudjEuRGlzbWlzc1Byb3Bvc2FsUmVxdWVzdBojLm1hbmRhdGUudjEuRGlzbWlzc1Byb3Bvc2FsUmVzcG9uc2USVAoNUmVjb3JkVmVyZGljdBIgLm1hbmRhdGUudjEuUmVjb3JkVmVyZGljdFJlcXVlc3QaIS5tYW5kYXRlLnYxLlJlY29yZFZlcmRpY3RSZXNwb25zZRJgChFSZWRlbGl2ZXJQcm9wb3NhbBIkLm1hbmRhdGUudjEuUmVkZWxpdmVyUHJvcG9zYWxSZXF1ZXN0GiUubWFuZGF0ZS52MS5SZWRlbGl2ZXJQcm9wb3NhbFJlc3BvbnNlElcKDlNldHRsZURlbGl2ZXJ5EiEubWFuZGF0ZS52MS5TZXR0bGVEZWxpdmVyeVJlcXVlc3QaIi5tYW5kYXRlLnYxLlNldHRsZURlbGl2ZXJ5UmVzcG9uc2USTgoLR2V0T3ZlcnZpZXcSHi5tYW5kYXRlLnYxLkdldE92ZXJ2aWV3UmVxdWVzdBofLm1hbmRhdGUudjEuR2V0T3ZlcnZpZXdSZXNwb25zZUJDWkFnaXRodWIuY29tL2FuZHJlYXMtbGluZGZhbGsvcGdtYW5kYXRlL2dlbi9nby9tYW5kYXRlL3YxO21hbmRhdGV2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_mandate_v1_actions, file_mandate_v1_evidence]);
+  fileDesc("ChptYW5kYXRlL3YxL3Byb3Bvc2Fscy5wcm90bxIKbWFuZGF0ZS52MSJ4ChJHZXRPdmVydmlld1JlcXVlc3QSKQoFc2luY2UYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEikKBXVudGlsGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRkYXlzGAMgASgFIuADChNHZXRPdmVydmlld1Jlc3BvbnNlEikKBXNpbmNlGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgV1bnRpbBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKAoHYWN0aW9ucxgDIAMoCzIXLm1hbmRhdGUudjEuT3ZlcnZpZXdSb3cSJwoGYWdlbnRzGAQgAygLMhcubWFuZGF0ZS52MS5PdmVydmlld1JvdxIqCgd3YWl0aW5nGAUgAygLMhkubWFuZGF0ZS52MS5XYWl0aW5nRmFtaWx5EhUKDXdhaXRpbmdfdG90YWwYBiABKAMSKAoJYXR0ZW50aW9uGAcgAygLMhUubWFuZGF0ZS52MS5BdHRlbnRpb24SJgoHYnVkZ2V0cxgIIAMoCzIVLm1hbmRhdGUudjEuQnVkZ2V0VXNlEhcKD2F0dGVudGlvbl90b3RhbBgJIAEoAxI0ChBhdHRlbnRpb25fZ3JvdXBzGAogAygLMhoubWFuZGF0ZS52MS5BdHRlbnRpb25Hcm91cBI8ChRleGFtcGxlc19ub3RfaG9sZGluZxgLIAMoCzIeLm1hbmRhdGUudjEuRXhhbXBsZXNOb3RIb2xkaW5nIk4KEkV4YW1wbGVzTm90SG9sZGluZxISCgptYW5kYXRlX2lkGAEgASgJEhIKCnBvbGljeV9yZWYYAiABKAkSEAoIZXhhbXBsZXMYAyADKAki1QEKDkF0dGVudGlvbkdyb3VwEgwKBGtpbmQYASABKAkSEQoJbmV4dF9zdGVwGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIMCgRob3N0GAQgASgJEg0KBWNvdW50GAUgASgDEg0KBXJlYWR5GAYgASgDEioKBm9sZGVzdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoGbmV3ZXN0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZkZXRhaWwYCSABKAki7QEKC092ZXJ2aWV3Um93EgsKA2tleRgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHByb3Bvc2VkGAMgASgDEhEKCWF1dG9tYXRpYxgEIAEoAxIQCghhcHByb3ZlZBgFIAEoAxIQCghyZWplY3RlZBgGIAEoAxIPCgd3YWl0aW5nGAcgASgDEg0KBWVuZGVkGAggASgDEhAKCGRyeV9ydW5zGAkgASgDEhkKEWZhaWxlZF9kZWxpdmVyaWVzGAogASgDEi0KCWxhc3Rfc2VlbhgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiPQoNV2FpdGluZ0ZhbWlseRIOCgZmYW1pbHkYASABKAkSDQoFbGFiZWwYAiABKAkSDQoFY291bnQYAyABKAMi6wEKCUF0dGVudGlvbhITCgtwcm9wb3NhbF9pZBgBIAEoCRINCgVhZ2VudBgCIAEoCRIOCgZhY3Rpb24YAyABKAkSDQoFdGl0bGUYBCABKAkSDAoEa2luZBgFIAEoCRIMCgR0ZXh0GAYgASgJEiYKAmF0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgluZXh0X3N0ZXAYCSABKAkSKQoFdW50aWwYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBGhvc3QYCyABKAlKBAgHEAhSBXN0dWNrInoKCUJ1ZGdldFVzZRISCgptYW5kYXRlX2lkGAEgASgJEhIKCnBvbGljeV9yZWYYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSDwoHYWN0aW9ucxgEIAMoCRIMCgR1c2VkGAUgASgDEhQKDGJ1ZGdldF9jb3VudBgGIAEoAyLTAQoORXhlY3V0aW9uQmFzaXMSEgoKbWFuZGF0ZV9pZBgBIAEoCRISCgpwb2xpY3lfcmVmGAIgASgJEhAKCG1heF9yaXNrGAMgASgJEiMKB2J1ZGdldHMYBCADKAsyEi5tYW5kYXRlLnYxLkJ1ZGdldBIRCgljb25kaXRpb24YByABKAkSJQoFZmFjdHMYCCABKAsyFi5tYW5kYXRlLnYxLkJhc2lzRmFjdHMSKAoHcGVyX2tleRgJIAEoCzIXLm1hbmRhdGUudjEuUGVyS2V5QmFzaXMiUgoLUGVyS2V5QmFzaXMSDQoFZmllbGQYASABKAkSDQoFbGltaXQYAiABKAMSFgoOd2luZG93X3NlY29uZHMYAyABKAMSDQoFc3BlbnQYBCABKAMijwEKCVBlcktleVVzZRINCgVmaWVsZBgBIAEoCRIQCghrZXlfanNvbhgCIAEoCRIfCgNjYXAYAyABKAsyEi5tYW5kYXRlLnYxLkF0TW9zdBITCgtjYXJyaWVkX291dBgEIAEoAxIrCgdyb29tX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKvAQoKQmFzaXNGYWN0cxIWCg5hdHRlc3RhdGlvbl9pZBgBIAEoCRIOCgZzaGEyNTYYAiABKAkSDgoGa2V5X2lkGAMgASgJEi4KCmNoZWNrZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnNvdXJjZRgFIAEoCRIpCgVhc19vZhgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiTAoGQnVkZ2V0EgwKBGtpbmQYASABKAkSDQoFbGltaXQYAiABKAMSDQoFc3BlbnQYAyABKAMSFgoOd2luZG93X3NlY29uZHMYBCABKAMijAMKCERlbGl2ZXJ5EgoKAmlkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIQCghhdHRlbXB0cxgDIAEoBRILCgN1cmwYBCABKAkSEgoKbGFzdF9lcnJvchgFIAEoCRIvCgtmaW5pc2hlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbm90X2FmdGVyGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtyZXN1bHRfanNvbhgIIAEoCRIUCgxtYXhfYXR0ZW1wdHMYCSABKAUSFwoPYXR0ZW1wdHNfdW5zZW50GAogASgFEhAKCGF1ZGllbmNlGAsgASgJEjUKEXNlbmRfYWdhaW5fYmVmb3JlGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxzZXR0bGVfYWZ0ZXIYDSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNldHRsZWRfYnkYDiABKAkiMQoVU2V0dGxlRGVsaXZlcnlSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBGRvbmUYAiABKAgiQAoWU2V0dGxlRGVsaXZlcnlSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiJgoYUmVkZWxpdmVyUHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJIkMKGVJlZGVsaXZlclByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsIpYICghQcm9wb3NhbBIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRISCgphZ2VudF9uYW1lGAMgASgJEg4KBnJ1bl9pZBgEIAEoCRIOCgZhY3Rpb24YBSABKAkSDAoEcmlzaxgGIAEoCRINCgV0aXRsZRgHIAEoCRIUCgxwYXlsb2FkX2pzb24YCCABKAkSLgoKZXhwaXJlc19hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZmxhZ3MYCiADKAkSDgoGc3RhdHVzGAsgASgJEg4KBmVkaXRlZBgMIAEoCBISCgpkZWNpZGVkX2J5GA0gASgJEi4KCmRlY2lkZWRfYXQYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhUKDWRlY2lzaW9uX25vdGUYDyABKAkSLgoKY3JlYXRlZF9hdBgQIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoPZXhlY3V0aW9uX2Jhc2lzGBEgASgLMhoubWFuZGF0ZS52MS5FeGVjdXRpb25CYXNpcxITCgtza2lwX3JlYXNvbhgSIAEoCRITCgtza2lwX2ZhbWlseRghIAEoCRIRCglza2lwX3RleHQYIiABKAkSJgoIZGVsaXZlcnkYEyABKAsyFC5tYW5kYXRlLnYxLkRlbGl2ZXJ5Eh0KFXByb3Bvc2VkX3BheWxvYWRfanNvbhgUIAEoCRIVCg1hcHByb3ZhbF9yaXNrGBUgASgJEhEKCXJhdGlvbmFsZRgWIAEoCRImCghldmlkZW5jZRgXIAMoCzIULm1hbmRhdGUudjEuRXZpZGVuY2USKgoKcHJvdmVuYW5jZRgYIAEoCzIWLm1hbmRhdGUudjEuUHJvdmVuYW5jZRIYChB1bm1ldF9jb25kaXRpb25zGBkgAygJEg8KB2RyeV9ydW4YGiABKAgSJgoGZmllbGRzGBsgAygLMhYubWFuZGF0ZS52MS5TaG93bkZpZWxkEiQKB3ZlcmRpY3QYHCABKAsyEy5tYW5kYXRlLnYxLlZlcmRpY3QSDAoEa2luZBgdIAEoCRIYChBub19hY3Rpb25fcmVhc29uGB4gASgJEikKBWFzX29mGB8gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglrZXlfZmllbGQYIyABKAkSEAoIa2V5X2pzb24YJCABKAkSJgoHcGVyX2tleRglIAEoCzIVLm1hbmRhdGUudjEuUGVyS2V5VXNlEiAKBWZhY3RzGCAgASgLMhEubWFuZGF0ZS52MS5GYWN0cxIQCghjYXNlX3JlZhgmIAEoCRIXCg9lYXJsaWVyX2F0dGVtcHQYJyABKAgi1AIKBUZhY3RzEg8KB291dGNvbWUYASABKAkSDwoHZmFpbHVyZRgCIAEoCRIUCgxmYWlsdXJlX3RleHQYAyABKAkSFAoMcmVmdXNhbF9qc29uGAQgASgJEhMKC3ZhbHVlc19qc29uGAUgASgJEg4KBnNoYTI1NhgGIAEoCRIOCgZrZXlfaWQYByABKAkSLgoKY2hlY2tlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDgoGc291cmNlGAkgASgJEikKBWFzX29mGAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIpCgtkaXNhZ3JlZWluZxgLIAMoCzIULm1hbmRhdGUudjEuRmFjdFBhaXISDQoFc3RhbGUYDCABKAgSEwoLa2V5X3JlbW92ZWQYDSABKAgSDgoGY2hlY2tzGA4gASgFIkYKClNob3duRmllbGQSDAoEcGF0aBgBIAEoCRINCgVsYWJlbBgCIAEoCRINCgV2YWx1ZRgDIAEoCRIMCgRsaW5rGAQgASgJIqsBCgdWZXJkaWN0Eg8KB3ZlcmRpY3QYASABKAkSDgoGcmVhc29uGAIgASgJEgwKBG5vdGUYAyABKAkSEgoKZGVjaWRlZF9ieRgEIAEoCRIuCgpkZWNpZGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxwYXlsb2FkX2pzb24YBiABKAkSFwoPZXhwZWN0ZWRfYWN0aW9uGAcgASgJIjgKCEV2aWRlbmNlEg4KBnNvdXJjZRgBIAEoCRILCgNyZWYYAiABKAkSDwoHc3VtbWFyeRgDIAEoCSJaCgpQcm92ZW5hbmNlEg4KBmNsaWVudBgBIAEoCRIWCg5jbGllbnRfdmVyc2lvbhgCIAEoCRINCgVtb2RlbBgDIAEoCRIVCg1hZ2VudF92ZXJzaW9uGAQgASgJIu8CChRMaXN0UHJvcG9zYWxzUmVxdWVzdBIOCgZzdGF0dXMYASABKAkSDQoFbGltaXQYAiABKAUSFAoMb2xkZXN0X2ZpcnN0GAMgASgIEhQKB2RyeV9ydW4YBCABKAhIAIgBARISCgpub19hY3Rpb25zGAUgASgIEhAKCGFnZW50X2lkGAYgASgJEg4KBmFjdGlvbhgHIAEoCRISCgpwYWdlX3Rva2VuGAggASgJEg4KBnNlYXJjaBgJIAEoCRISCgptYW5kYXRlX2lkGAogASgJEikKBXNpbmNlGAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghub190b3RhbBgMIAEoCBIQCghkZWxpdmVyeRgNIAEoCRISCgpkZWNpZGVkX2J5GA4gASgJEg0KBWNoZWNrGA8gASgJEg4KBmZhbWlseRgQIAEoCRIQCghjYXNlX3JlZhgRIAEoCUIKCghfZHJ5X3J1biJoChVMaXN0UHJvcG9zYWxzUmVzcG9uc2USJwoJcHJvcG9zYWxzGAEgAygLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbBINCgV0b3RhbBgCIAEoAxIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkiIAoSR2V0UHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJIqoBChNHZXRQcm9wb3NhbFJlc3BvbnNlEiYKCHByb3Bvc2FsGAEgASgLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbBIiCgdoaXN0b3J5GAIgAygLMhEubWFuZGF0ZS52MS5FdmVudBIrCg1jYXNlX2F0dGVtcHRzGAMgAygLMhQubWFuZGF0ZS52MS5Qcm9wb3NhbBIaChJtb3JlX2Nhc2VfYXR0ZW1wdHMYBCABKAgieAoWQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxwYXlsb2FkX2pzb24YAyABKAkSDwoHY29uZmlybRgEIAEoCBIMCgRub3RlGAUgASgJEg4KBnJlYXNvbhgGIAEoCSJBChdBcHByb3ZlUHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwiQQoVUmVqZWN0UHJvcG9zYWxSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5vdGUYAiABKAkSDgoGcmVhc29uGAMgASgJIkAKFlJlamVjdFByb3Bvc2FsUmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsIjIKFkRpc21pc3NQcm9wb3NhbFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbm90ZRgCIAEoCSJBChdEaXNtaXNzUHJvcG9zYWxSZXNwb25zZRImCghwcm9wb3NhbBgBIAEoCzIULm1hbmRhdGUudjEuUHJvcG9zYWwigAEKFFJlY29yZFZlcmRpY3RSZXF1ZXN0EgoKAmlkGAEgASgJEg8KB3ZlcmRpY3QYAiABKAkSDgoGcmVhc29uGAMgASgJEgwKBG5vdGUYBCABKAkSFAoMcGF5bG9hZF9qc29uGAUgASgJEhcKD2V4cGVjdGVkX2FjdGlvbhgGIAEoCSI/ChVSZWNvcmRWZXJkaWN0UmVzcG9uc2USJgoIcHJvcG9zYWwYASABKAsyFC5tYW5kYXRlLnYxLlByb3Bvc2FsMqkGCg9Qcm9wb3NhbFNlcnZpY2USVAoNTGlzdFByb3Bvc2FscxIgLm1hbmRhdGUudjEuTGlzdFByb3Bvc2Fsc1JlcXVlc3QaIS5tYW5kYXRlLnYxLkxpc3RQcm9wb3NhbHNSZXNwb25zZRJOCgtHZXRQcm9wb3NhbBIeLm1hbmRhdGUudjEuR2V0UHJvcG9zYWxSZXF1ZXN0Gh8ubWFuZGF0ZS52MS5HZXRQcm9wb3NhbFJlc3BvbnNlEloKD0FwcHJvdmVQcm9wb3NhbBIiLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVxdWVzdBojLm1hbmRhdGUudjEuQXBwcm92ZVByb3Bvc2FsUmVzcG9uc2USVwoOUmVqZWN0UHJvcG9zYWwSIS5tYW5kYXRlLnYxLlJlamVjdFByb3Bvc2FsUmVxdWVzdBoiLm1hbmRhdGUudjEuUmVqZWN0UHJvcG9zYWxSZXNwb25zZRJaCg9EaXNtaXNzUHJvcG9zYWwSIi5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlcXVlc3QaIy5tYW5kYXRlLnYxLkRpc21pc3NQcm9wb3NhbFJlc3BvbnNlElQKDVJlY29yZFZlcmRpY3QSIC5tYW5kYXRlLnYxLlJlY29yZFZlcmRpY3RSZXF1ZXN0GiEubWFuZGF0ZS52MS5SZWNvcmRWZXJkaWN0UmVzcG9uc2USYAoRUmVkZWxpdmVyUHJvcG9zYWwSJC5tYW5kYXRlLnYxLlJlZGVsaXZlclByb3Bvc2FsUmVxdWVzdBolLm1hbmRhdGUudjEuUmVkZWxpdmVyUHJvcG9zYWxSZXNwb25zZRJXCg5TZXR0bGVEZWxpdmVyeRIhLm1hbmRhdGUudjEuU2V0dGxlRGVsaXZlcnlSZXF1ZXN0GiIubWFuZGF0ZS52MS5TZXR0bGVEZWxpdmVyeVJlc3BvbnNlEk4KC0dldE92ZXJ2aWV3Eh4ubWFuZGF0ZS52MS5HZXRPdmVydmlld1JlcXVlc3QaHy5tYW5kYXRlLnYxLkdldE92ZXJ2aWV3UmVzcG9uc2VCQ1pBZ2l0aHViLmNvbS9hbmRyZWFzLWxpbmRmYWxrL3BnbWFuZGF0ZS9nZW4vZ28vbWFuZGF0ZS92MTttYW5kYXRldjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_mandate_v1_actions, file_mandate_v1_evidence]);
 
 /**
  * @generated from message mandate.v1.GetOverviewRequest
@@ -112,6 +112,14 @@ export type GetOverviewResponse = Message<"mandate.v1.GetOverviewResponse"> & {
    * @generated from field: repeated mandate.v1.AttentionGroup attention_groups = 10;
    */
   attentionGroups: AttentionGroup[];
+
+  /**
+   * The mandates in force with an example that no longer holds against
+   * the actions as they are now.
+   *
+   * @generated from field: repeated mandate.v1.ExamplesNotHolding examples_not_holding = 11;
+   */
+  examplesNotHolding: ExamplesNotHolding[];
 };
 
 /**
@@ -120,6 +128,37 @@ export type GetOverviewResponse = Message<"mandate.v1.GetOverviewResponse"> & {
  */
 export const GetOverviewResponseSchema: GenMessage<GetOverviewResponse> = /*@__PURE__*/
   messageDesc(file_mandate_v1_proposals, 1);
+
+/**
+ * A mandate in force with examples that no longer hold.
+ *
+ * @generated from message mandate.v1.ExamplesNotHolding
+ */
+export type ExamplesNotHolding = Message<"mandate.v1.ExamplesNotHolding"> & {
+  /**
+   * @generated from field: string mandate_id = 1;
+   */
+  mandateId: string;
+
+  /**
+   * @generated from field: string policy_ref = 2;
+   */
+  policyRef: string;
+
+  /**
+   * The examples that no longer hold, as sentences.
+   *
+   * @generated from field: repeated string examples = 3;
+   */
+  examples: string[];
+};
+
+/**
+ * Describes the message mandate.v1.ExamplesNotHolding.
+ * Use `create(ExamplesNotHoldingSchema)` to create a new message.
+ */
+export const ExamplesNotHoldingSchema: GenMessage<ExamplesNotHolding> = /*@__PURE__*/
+  messageDesc(file_mandate_v1_proposals, 2);
 
 /**
  * What needs attention of one kind, next step, action and receiver host:
@@ -193,7 +232,7 @@ export type AttentionGroup = Message<"mandate.v1.AttentionGroup"> & {
  * Use `create(AttentionGroupSchema)` to create a new message.
  */
 export const AttentionGroupSchema: GenMessage<AttentionGroup> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 2);
+  messageDesc(file_mandate_v1_proposals, 3);
 
 /**
  * What one action, or one agent, did in the window: live proposals by what
@@ -269,7 +308,7 @@ export type OverviewRow = Message<"mandate.v1.OverviewRow"> & {
  * Use `create(OverviewRowSchema)` to create a new message.
  */
 export const OverviewRowSchema: GenMessage<OverviewRow> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 3);
+  messageDesc(file_mandate_v1_proposals, 4);
 
 /**
  * @generated from message mandate.v1.WaitingFamily
@@ -299,7 +338,7 @@ export type WaitingFamily = Message<"mandate.v1.WaitingFamily"> & {
  * Use `create(WaitingFamilySchema)` to create a new message.
  */
 export const WaitingFamilySchema: GenMessage<WaitingFamily> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 4);
+  messageDesc(file_mandate_v1_proposals, 5);
 
 /**
  * A delivery a person must act on for it to end.
@@ -369,7 +408,7 @@ export type Attention = Message<"mandate.v1.Attention"> & {
  * Use `create(AttentionSchema)` to create a new message.
  */
 export const AttentionSchema: GenMessage<Attention> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 5);
+  messageDesc(file_mandate_v1_proposals, 6);
 
 /**
  * A mandate in force that has used 80% or more of its month's budget.
@@ -415,7 +454,7 @@ export type BudgetUse = Message<"mandate.v1.BudgetUse"> & {
  * Use `create(BudgetUseSchema)` to create a new message.
  */
 export const BudgetUseSchema: GenMessage<BudgetUse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 6);
+  messageDesc(file_mandate_v1_proposals, 7);
 
 /**
  * @generated from message mandate.v1.ExecutionBasis
@@ -472,7 +511,7 @@ export type ExecutionBasis = Message<"mandate.v1.ExecutionBasis"> & {
  * Use `create(ExecutionBasisSchema)` to create a new message.
  */
 export const ExecutionBasisSchema: GenMessage<ExecutionBasis> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 7);
+  messageDesc(file_mandate_v1_proposals, 8);
 
 /**
  * An action's cap per key as an execution saw it. It names the key's
@@ -510,7 +549,7 @@ export type PerKeyBasis = Message<"mandate.v1.PerKeyBasis"> & {
  * Use `create(PerKeyBasisSchema)` to create a new message.
  */
 export const PerKeyBasisSchema: GenMessage<PerKeyBasis> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 8);
+  messageDesc(file_mandate_v1_proposals, 9);
 
 /**
  * What was carried out for a waiting proposal's key, for the person who
@@ -557,7 +596,7 @@ export type PerKeyUse = Message<"mandate.v1.PerKeyUse"> & {
  * Use `create(PerKeyUseSchema)` to create a new message.
  */
 export const PerKeyUseSchema: GenMessage<PerKeyUse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 9);
+  messageDesc(file_mandate_v1_proposals, 10);
 
 /**
  * The facts an execution rested on: the check that attested them, their
@@ -603,7 +642,7 @@ export type BasisFacts = Message<"mandate.v1.BasisFacts"> & {
  * Use `create(BasisFactsSchema)` to create a new message.
  */
 export const BasisFactsSchema: GenMessage<BasisFacts> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 10);
+  messageDesc(file_mandate_v1_proposals, 11);
 
 /**
  * @generated from message mandate.v1.Budget
@@ -640,7 +679,7 @@ export type Budget = Message<"mandate.v1.Budget"> & {
  * Use `create(BudgetSchema)` to create a new message.
  */
 export const BudgetSchema: GenMessage<Budget> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 11);
+  messageDesc(file_mandate_v1_proposals, 12);
 
 /**
  * @generated from message mandate.v1.Delivery
@@ -739,7 +778,7 @@ export type Delivery = Message<"mandate.v1.Delivery"> & {
  * Use `create(DeliverySchema)` to create a new message.
  */
 export const DeliverySchema: GenMessage<Delivery> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 12);
+  messageDesc(file_mandate_v1_proposals, 13);
 
 /**
  * @generated from message mandate.v1.SettleDeliveryRequest
@@ -765,7 +804,7 @@ export type SettleDeliveryRequest = Message<"mandate.v1.SettleDeliveryRequest"> 
  * Use `create(SettleDeliveryRequestSchema)` to create a new message.
  */
 export const SettleDeliveryRequestSchema: GenMessage<SettleDeliveryRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 13);
+  messageDesc(file_mandate_v1_proposals, 14);
 
 /**
  * @generated from message mandate.v1.SettleDeliveryResponse
@@ -782,7 +821,7 @@ export type SettleDeliveryResponse = Message<"mandate.v1.SettleDeliveryResponse"
  * Use `create(SettleDeliveryResponseSchema)` to create a new message.
  */
 export const SettleDeliveryResponseSchema: GenMessage<SettleDeliveryResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 14);
+  messageDesc(file_mandate_v1_proposals, 15);
 
 /**
  * @generated from message mandate.v1.RedeliverProposalRequest
@@ -799,7 +838,7 @@ export type RedeliverProposalRequest = Message<"mandate.v1.RedeliverProposalRequ
  * Use `create(RedeliverProposalRequestSchema)` to create a new message.
  */
 export const RedeliverProposalRequestSchema: GenMessage<RedeliverProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 15);
+  messageDesc(file_mandate_v1_proposals, 16);
 
 /**
  * @generated from message mandate.v1.RedeliverProposalResponse
@@ -816,7 +855,7 @@ export type RedeliverProposalResponse = Message<"mandate.v1.RedeliverProposalRes
  * Use `create(RedeliverProposalResponseSchema)` to create a new message.
  */
 export const RedeliverProposalResponseSchema: GenMessage<RedeliverProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 16);
+  messageDesc(file_mandate_v1_proposals, 17);
 
 /**
  * @generated from message mandate.v1.Proposal
@@ -1097,7 +1136,7 @@ export type Proposal = Message<"mandate.v1.Proposal"> & {
  * Use `create(ProposalSchema)` to create a new message.
  */
 export const ProposalSchema: GenMessage<Proposal> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 17);
+  messageDesc(file_mandate_v1_proposals, 18);
 
 /**
  * A proposal's facts, as a reviewer sees them beside its claims.
@@ -1205,7 +1244,7 @@ export type Facts = Message<"mandate.v1.Facts"> & {
  * Use `create(FactsSchema)` to create a new message.
  */
 export const FactsSchema: GenMessage<Facts> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 18);
+  messageDesc(file_mandate_v1_proposals, 19);
 
 /**
  * A field of the action, as it reads on this proposal.
@@ -1244,7 +1283,7 @@ export type ShownField = Message<"mandate.v1.ShownField"> & {
  * Use `create(ShownFieldSchema)` to create a new message.
  */
 export const ShownFieldSchema: GenMessage<ShownField> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 19);
+  messageDesc(file_mandate_v1_proposals, 20);
 
 /**
  * A person's view of a proposal, never changed.
@@ -1308,7 +1347,7 @@ export type Verdict = Message<"mandate.v1.Verdict"> & {
  * Use `create(VerdictSchema)` to create a new message.
  */
 export const VerdictSchema: GenMessage<Verdict> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 20);
+  messageDesc(file_mandate_v1_proposals, 21);
 
 /**
  * One thing the agent says it looked at. A claim for a person to check.
@@ -1337,7 +1376,7 @@ export type Evidence = Message<"mandate.v1.Evidence"> & {
  * Use `create(EvidenceSchema)` to create a new message.
  */
 export const EvidenceSchema: GenMessage<Evidence> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 21);
+  messageDesc(file_mandate_v1_proposals, 22);
 
 /**
  * Who wrote a proposal: the MCP client as it introduced itself, and the
@@ -1372,7 +1411,7 @@ export type Provenance = Message<"mandate.v1.Provenance"> & {
  * Use `create(ProvenanceSchema)` to create a new message.
  */
 export const ProvenanceSchema: GenMessage<Provenance> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 22);
+  messageDesc(file_mandate_v1_proposals, 23);
 
 /**
  * @generated from message mandate.v1.ListProposalsRequest
@@ -1515,7 +1554,7 @@ export type ListProposalsRequest = Message<"mandate.v1.ListProposalsRequest"> & 
  * Use `create(ListProposalsRequestSchema)` to create a new message.
  */
 export const ListProposalsRequestSchema: GenMessage<ListProposalsRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 23);
+  messageDesc(file_mandate_v1_proposals, 24);
 
 /**
  * @generated from message mandate.v1.ListProposalsResponse
@@ -1547,7 +1586,7 @@ export type ListProposalsResponse = Message<"mandate.v1.ListProposalsResponse"> 
  * Use `create(ListProposalsResponseSchema)` to create a new message.
  */
 export const ListProposalsResponseSchema: GenMessage<ListProposalsResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 24);
+  messageDesc(file_mandate_v1_proposals, 25);
 
 /**
  * @generated from message mandate.v1.GetProposalRequest
@@ -1564,7 +1603,7 @@ export type GetProposalRequest = Message<"mandate.v1.GetProposalRequest"> & {
  * Use `create(GetProposalRequestSchema)` to create a new message.
  */
 export const GetProposalRequestSchema: GenMessage<GetProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 25);
+  messageDesc(file_mandate_v1_proposals, 26);
 
 /**
  * @generated from message mandate.v1.GetProposalResponse
@@ -1604,7 +1643,7 @@ export type GetProposalResponse = Message<"mandate.v1.GetProposalResponse"> & {
  * Use `create(GetProposalResponseSchema)` to create a new message.
  */
 export const GetProposalResponseSchema: GenMessage<GetProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 26);
+  messageDesc(file_mandate_v1_proposals, 27);
 
 /**
  * @generated from message mandate.v1.ApproveProposalRequest
@@ -1650,7 +1689,7 @@ export type ApproveProposalRequest = Message<"mandate.v1.ApproveProposalRequest"
  * Use `create(ApproveProposalRequestSchema)` to create a new message.
  */
 export const ApproveProposalRequestSchema: GenMessage<ApproveProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 27);
+  messageDesc(file_mandate_v1_proposals, 28);
 
 /**
  * @generated from message mandate.v1.ApproveProposalResponse
@@ -1667,7 +1706,7 @@ export type ApproveProposalResponse = Message<"mandate.v1.ApproveProposalRespons
  * Use `create(ApproveProposalResponseSchema)` to create a new message.
  */
 export const ApproveProposalResponseSchema: GenMessage<ApproveProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 28);
+  messageDesc(file_mandate_v1_proposals, 29);
 
 /**
  * @generated from message mandate.v1.RejectProposalRequest
@@ -1696,7 +1735,7 @@ export type RejectProposalRequest = Message<"mandate.v1.RejectProposalRequest"> 
  * Use `create(RejectProposalRequestSchema)` to create a new message.
  */
 export const RejectProposalRequestSchema: GenMessage<RejectProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 29);
+  messageDesc(file_mandate_v1_proposals, 30);
 
 /**
  * @generated from message mandate.v1.RejectProposalResponse
@@ -1713,7 +1752,7 @@ export type RejectProposalResponse = Message<"mandate.v1.RejectProposalResponse"
  * Use `create(RejectProposalResponseSchema)` to create a new message.
  */
 export const RejectProposalResponseSchema: GenMessage<RejectProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 30);
+  messageDesc(file_mandate_v1_proposals, 31);
 
 /**
  * @generated from message mandate.v1.DismissProposalRequest
@@ -1735,7 +1774,7 @@ export type DismissProposalRequest = Message<"mandate.v1.DismissProposalRequest"
  * Use `create(DismissProposalRequestSchema)` to create a new message.
  */
 export const DismissProposalRequestSchema: GenMessage<DismissProposalRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 31);
+  messageDesc(file_mandate_v1_proposals, 32);
 
 /**
  * @generated from message mandate.v1.DismissProposalResponse
@@ -1752,7 +1791,7 @@ export type DismissProposalResponse = Message<"mandate.v1.DismissProposalRespons
  * Use `create(DismissProposalResponseSchema)` to create a new message.
  */
 export const DismissProposalResponseSchema: GenMessage<DismissProposalResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 32);
+  messageDesc(file_mandate_v1_proposals, 33);
 
 /**
  * @generated from message mandate.v1.RecordVerdictRequest
@@ -1806,7 +1845,7 @@ export type RecordVerdictRequest = Message<"mandate.v1.RecordVerdictRequest"> & 
  * Use `create(RecordVerdictRequestSchema)` to create a new message.
  */
 export const RecordVerdictRequestSchema: GenMessage<RecordVerdictRequest> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 33);
+  messageDesc(file_mandate_v1_proposals, 34);
 
 /**
  * @generated from message mandate.v1.RecordVerdictResponse
@@ -1823,7 +1862,7 @@ export type RecordVerdictResponse = Message<"mandate.v1.RecordVerdictResponse"> 
  * Use `create(RecordVerdictResponseSchema)` to create a new message.
  */
 export const RecordVerdictResponseSchema: GenMessage<RecordVerdictResponse> = /*@__PURE__*/
-  messageDesc(file_mandate_v1_proposals, 34);
+  messageDesc(file_mandate_v1_proposals, 35);
 
 /**
  * @generated from service mandate.v1.ProposalService

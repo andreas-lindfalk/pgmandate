@@ -27,6 +27,7 @@ export const eventGroups: { value: string; label: string; types: string[] }[] = 
     types: [
       "mandate.granted",
       "mandate.revoked",
+      "mandate.examples_set",
       "action.defined",
       "action.changed",
       "action.removed",

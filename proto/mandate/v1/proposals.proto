@@ -65,6 +65,17 @@ message GetOverviewResponse {
   // what a person must follow up, and what went wrong in the window with
   // nothing left to do in pgmandate.
   repeated AttentionGroup attention_groups = 10;
+  // The mandates in force with an example that no longer holds against
+  // the actions as they are now.
+  repeated ExamplesNotHolding examples_not_holding = 11;
+}
+
+// A mandate in force with examples that no longer hold.
+message ExamplesNotHolding {
+  string mandate_id = 1;
+  string policy_ref = 2;
+  // The examples that no longer hold, as sentences.
+  repeated string examples = 3;
 }
 
 // What needs attention of one kind, next step, action and receiver host:

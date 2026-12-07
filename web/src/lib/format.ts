@@ -106,6 +106,7 @@ export const eventLabel: Record<string, string> = {
   "action.removed": "Action removed",
   "mandate.granted": "Mandate granted",
   "mandate.revoked": "Mandate revoked",
+  "mandate.examples_set": "Mandate's examples changed",
   "proposal.created": "Proposal made",
   "proposal.approved": "Approved by a person",
   "proposal.rejected": "Rejected by a person",

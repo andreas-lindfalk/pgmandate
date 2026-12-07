@@ -34,6 +34,17 @@ type Overview struct {
 	// window with nothing left to do in pgmandate.
 	Groups  []AttentionGroup
 	Budgets []BudgetUse
+	// ExamplesNotHolding are the mandates in force with an example that no
+	// longer holds against the actions as they are now
+	// (docs/design-try-second-round.md, 6).
+	ExamplesNotHolding []ExamplesNotHolding
+}
+
+// ExamplesNotHolding is a mandate in force with examples that no longer
+// hold, as judged now.
+type ExamplesNotHolding struct {
+	Mandate  Mandate
+	Examples []ExampleResult
 }
 
 // AttentionGroup is what needs attention of one kind, next step, action and
@@ -228,6 +239,23 @@ func (k *Kernel) Overview(ctx context.Context, since, until time.Time) (Overview
 	for _, m := range inForce {
 		if m.BudgetCount > 0 && float64(spent[m.Id]) >= nearlySpent*float64(m.BudgetCount) {
 			out.Budgets = append(out.Budgets, BudgetUse{Mandate: m, Used: spent[m.Id]})
+		}
+	}
+	// Examples an action defined since, made stricter, no longer holds.
+	judged, err := k.JudgeExamples(ctx, inForce)
+	if err != nil {
+		return out, err
+	}
+	out.ExamplesNotHolding = []ExamplesNotHolding{}
+	for _, m := range inForce {
+		var notHolding []ExampleResult
+		for _, r := range judged[m.Id] {
+			if !r.Holds() {
+				notHolding = append(notHolding, r)
+			}
+		}
+		if len(notHolding) > 0 {
+			out.ExamplesNotHolding = append(out.ExamplesNotHolding, ExamplesNotHolding{Mandate: m, Examples: notHolding})
 		}
 	}
 

@@ -2,6 +2,21 @@
 
 Newest first. A decision that changes the rules also changes `AGENTS.md`. A decision that changes what pgmandate is also changes [scope.md](scope.md).
 
+## 2026-12-07: tests a mandate carries
+
+Built as the third and last part of [design-try-second-round.md](design-try-second-round.md#6-tests-a-mandate-carries) sets out, with `0026`.
+
+- **An example is judged with the execution's code, in its order:** the gate (`WhyNotCandidate`, the payload as the schema keeps it, the risk the action assesses, the steering-text tripwire over the payload's strings), the facts as attested now by a key the action trusts and from the system of record, then the mandate alone: it covers the action, at that risk, and its condition holds. A seeded test (`examples_random_test.go`) proposes each generated example's payload under a mandate of the same terms, has the checker attest the example's facts, executes it, and requires the reason the execution records, reason for reason; and requires that the database keeps an example saying what happened and that the service refuses one saying the opposite.
+- **What an agent could not propose, an owner cannot give:** a payload off the action's schema, facts for an action that declares none, and facts off its facts schema are refused when given, as invalid, whatever the example expects. A wait may name the reason it waits for only from the reasons an example can meet (`mandates.ExampleReasons`); the budget, an "at most", a cap and a connection are counts and plumbing, not the rule.
+- **A builtin action whose code this process does not have,** an embedded host's when the binary serves its tenant, is not judged here. Such an example counts as holding and says it was not judged, rather than failing every grant made from the command line or the web app of a server without the host's code.
+- **Judged as they are typed** through a call of their own, `CheckExamples`, open to any person of the tenant as a try is; the grant form and `plan` judge the same way. A failing example refuses the grant with *failed precondition*, and *grant anyway* does not pass it.
+- **Changed in place** by an owner, through `SetMandateExamples`, on a mandate in force: the database's guard lets an owner change the examples column and nothing else with it, and only while the mandate is not revoked. Setting the examples a mandate has is allowed, so a file applied again goes through, and is logged as any change (`mandate.examples_set`, with the count and a digest). A revoked mandate keeps its examples and is not judged.
+- **The race between examples and a definition** is closed by the lock order: a grant or a change of examples locks the actions its examples name, `FOR SHARE`, before the mandate; a definition holds its action's row and then locks the mandates in force over its key, `FOR SHARE`. The first definition of an action has no row to lock, and [threat-model.md](threat-model.md) says what that leaves.
+- **An example that no longer holds is worked out when read,** on the mandate, in the list, on the overview and in the answer to the definition that made it so, and never stored, as the design note said.
+- **The database bounds the examples' size at 128 KiB of its own text** where the service holds the compact JSON to 64 KiB: `jsonb` writes its text with spaces the compact form has not, so the database's bound is a limit on what reaches the table, not the same figure computed twice.
+- **Agents never see examples:** the agent contract's view of a mandate names its fields, and examples are not among them.
+- **The model test sets a mandate's examples beside its steps,** drawn from a generator of their own, so every sequence is the one it was without them; that it passes unchanged is the claim that examples never change what a mandate allows.
+
 ## 2026-12-04: the try counts the latest attempt at each case
 
 Built as the second part of [design-try-second-round.md](design-try-second-round.md) sets out. No migration: `mandate.has_later_attempt` from `0023` answers the try's question with the try's end.

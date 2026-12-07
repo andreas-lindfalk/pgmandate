@@ -1,6 +1,6 @@
 # The try, second round, and tests a mandate carries
 
-Status: proposed, 4 December 2026. Steps 1 and 2 are built ([decisions.md](decisions.md#2026-12-04-the-try-counts-the-latest-attempt-at-each-case)); step 3, tests a mandate carries, is next.
+Status: built, 7 December 2026 ([decisions.md](decisions.md#2026-12-07-tests-a-mandate-carries)).
 
 Two items of the roadmap's [now](roadmap.md#now) list, in one note because they meet at the same moment, when a person is about to grant a mandate:
 

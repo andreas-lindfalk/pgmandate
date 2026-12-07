@@ -152,6 +152,7 @@ type MandateMandate struct {
 	ConditionPlan []byte
 	CreatedAt     time.Time
 	AtMost        []byte
+	Examples      []byte
 }
 
 type MandateNotifier struct {

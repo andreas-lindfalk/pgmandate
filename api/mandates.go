@@ -3,6 +3,9 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -20,14 +23,59 @@ type mandateHandler struct{ *Handler }
 var _ mandatev1connect.MandateServiceHandler = (*mandateHandler)(nil)
 
 // toMandate is a mandate with what it has allowed: spent this month, and
-// within each of its "at most" windows now, in their order.
-func toMandate(m mandates.Mandate, spent int64, within []int64) *mandatev1.Mandate {
+// within each of its "at most" windows now, in their order; with its
+// examples, and, while it is in force, each as judged now.
+func toMandate(m mandates.Mandate, spent int64, within []int64, judged []pgmandate.ExampleResult) *mandatev1.Mandate {
 	return &mandatev1.Mandate{
 		Id: m.Id.String(), AgentId: idText(m.AgentId), Actions: m.Actions, MaxRisk: m.MaxRisk, BudgetCount: m.BudgetCount, SpentCount: spent,
 		PolicyRef: m.PolicyRef, Department: m.Department, GrantedBy: idText(m.GrantedBy), ValidFrom: ts(m.ValidFrom), ValidUntil: ts(m.ValidUntil),
 		RevokedAt: tsPtr(m.RevokedAt), RevokedBy: idText(m.RevokedBy), Condition: m.Condition,
 		AtMost: toAtMosts(m.AtMost), SpentWithin: within,
+		Examples: toExamples(m.Examples), ExampleResults: toExampleResults(judged),
 	}
+}
+
+func toExamples(list []mandates.Example) []*mandatev1.MandateExample {
+	out := make([]*mandatev1.MandateExample, 0, len(list))
+	for _, e := range list {
+		out = append(out, &mandatev1.MandateExample{
+			Name: e.Name, Action: e.Action, PayloadJson: string(e.Payload), FactsJson: string(e.Facts), Expect: e.Expect, Because: e.Because,
+		})
+	}
+	return out
+}
+
+func fromExamples(list []*mandatev1.MandateExample) ([]mandates.Example, error) {
+	out := make([]mandates.Example, 0, len(list))
+	for i, e := range list {
+		example := mandates.Example{Name: e.GetName(), Action: e.GetAction(), Expect: e.GetExpect(), Because: e.GetBecause()}
+		if !json.Valid([]byte(e.GetPayloadJson())) {
+			return nil, fault.ToConnect(fault.New(fault.InvalidArgument, fmt.Sprintf("example %d: the payload is not JSON", i+1)))
+		}
+		example.Payload = json.RawMessage(e.GetPayloadJson())
+		if e.GetFactsJson() != "" {
+			if !json.Valid([]byte(e.GetFactsJson())) {
+				return nil, fault.ToConnect(fault.New(fault.InvalidArgument, fmt.Sprintf("example %d: the facts are not JSON", i+1)))
+			}
+			example.Facts = json.RawMessage(e.GetFactsJson())
+		}
+		out = append(out, example)
+	}
+	return out, nil
+}
+
+func toExampleResults(list []pgmandate.ExampleResult) []*mandatev1.ExampleResult {
+	out := make([]*mandatev1.ExampleResult, 0, len(list))
+	for _, r := range list {
+		result := &mandatev1.ExampleResult{
+			Name: r.Example.Name, Action: r.Example.Action, Holds: r.Holds(), Judged: r.Judged, Reason: r.Reason, Unmet: r.Unmet, Text: r.String(),
+		}
+		if r.Reason != "" {
+			result.ReasonText = proposals.ReasonFor(r.Reason, "").Person
+		}
+		out = append(out, result)
+	}
+	return out
 }
 
 func (h *mandateHandler) ListMandates(ctx context.Context, req *mandatev1.ListMandatesRequest) (*mandatev1.ListMandatesResponse, error) {
@@ -47,9 +95,13 @@ func (h *mandateHandler) ListMandates(ctx context.Context, req *mandatev1.ListMa
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
+	judged, err := h.kernel.JudgeExamples(ctx, list)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
 	resp := &mandatev1.ListMandatesResponse{}
 	for _, m := range list {
-		resp.Mandates = append(resp.Mandates, toMandate(m, spent[m.Id], within[m.Id]))
+		resp.Mandates = append(resp.Mandates, toMandate(m, spent[m.Id], within[m.Id], judged[m.Id]))
 	}
 	return resp, nil
 }
@@ -72,7 +124,11 @@ func (h *mandateHandler) GetMandate(ctx context.Context, req *mandatev1.GetManda
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
-	return &mandatev1.GetMandateResponse{Mandate: toMandate(m, spent[m.Id], within[m.Id])}, nil
+	judged, err := h.kernel.JudgeExamples(ctx, []mandates.Mandate{m})
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.GetMandateResponse{Mandate: toMandate(m, spent[m.Id], within[m.Id], judged[m.Id])}, nil
 }
 
 func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantMandateRequest) (*mandatev1.GrantMandateResponse, error) {
@@ -81,6 +137,11 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 		Days: int(req.GetDays()), Department: req.GetDepartment(), Condition: req.GetCondition(),
 		AtMost: fromAtMosts(req.GetAtMost()),
 	}
+	examples, err := fromExamples(req.GetExamples())
+	if err != nil {
+		return nil, err
+	}
+	input.Examples = examples
 	if req.GetAgentId() != "" {
 		id, err := parseId(req.GetAgentId(), "agent id")
 		if err != nil {
@@ -99,9 +160,61 @@ func (h *mandateHandler) GrantMandate(ctx context.Context, req *mandatev1.GrantM
 	if err != nil {
 		return nil, fault.ToConnect(err)
 	}
+	// The grant is made: a read that fails after it must not say it was
+	// not, or a person grants it again. Its examples were judged under the
+	// grant's locks, and are judged again on the next read.
+	judged, err := h.kernel.JudgeExamples(ctx, []mandates.Mandate{m})
+	if err != nil {
+		slog.WarnContext(ctx, "the examples of a mandate just granted could not be judged again", "mandate", m.Id, "err", err)
+	}
 	// A mandate just granted has allowed nothing: none this month, and none
 	// within any of its windows.
-	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0, make([]int64, len(m.AtMost))), Notes: notes}, nil
+	return &mandatev1.GrantMandateResponse{Mandate: toMandate(m, 0, make([]int64, len(m.AtMost)), judged[m.Id]), Notes: notes}, nil
+}
+
+func (h *mandateHandler) CheckExamples(ctx context.Context, req *mandatev1.CheckExamplesRequest) (*mandatev1.CheckExamplesResponse, error) {
+	draft := mandates.Draft{Actions: req.GetActions(), MaxRisk: req.GetMaxRisk(), BudgetCount: 1, Condition: req.GetCondition()}
+	if req.GetAgentId() != "" {
+		id, err := parseId(req.GetAgentId(), "agent id")
+		if err != nil {
+			return nil, err
+		}
+		draft.AgentId = &id
+	}
+	examples, err := fromExamples(req.GetExamples())
+	if err != nil {
+		return nil, err
+	}
+	results, err := h.kernel.CheckExamples(ctx, draft, examples)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.CheckExamplesResponse{Results: toExampleResults(results)}, nil
+}
+
+func (h *mandateHandler) SetMandateExamples(ctx context.Context, req *mandatev1.SetMandateExamplesRequest) (*mandatev1.SetMandateExamplesResponse, error) {
+	id, err := parseId(req.GetId(), "mandate id")
+	if err != nil {
+		return nil, err
+	}
+	examples, err := fromExamples(req.GetExamples())
+	if err != nil {
+		return nil, err
+	}
+	m, results, err := h.kernel.SetMandateExamples(ctx, id, examples)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	ids := []uuid.UUID{m.Id}
+	spent, err := h.kernel.Mandates.SpentFor(ctx, ids)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	within, err := h.kernel.Mandates.WithinFor(ctx, ids)
+	if err != nil {
+		return nil, fault.ToConnect(err)
+	}
+	return &mandatev1.SetMandateExamplesResponse{Mandate: toMandate(m, spent[m.Id], within[m.Id], results)}, nil
 }
 
 func (h *mandateHandler) RevokeMandate(ctx context.Context, req *mandatev1.RevokeMandateRequest) (*mandatev1.RevokeMandateResponse, error) {

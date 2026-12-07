@@ -672,5 +672,12 @@ func (h *proposalHandler) GetOverview(ctx context.Context, req *mandatev1.GetOve
 			Used: b.Used, BudgetCount: b.Mandate.BudgetCount,
 		})
 	}
+	for _, n := range o.ExamplesNotHolding {
+		row := &mandatev1.ExamplesNotHolding{MandateId: n.Mandate.Id.String(), PolicyRef: n.Mandate.PolicyRef}
+		for _, r := range n.Examples {
+			row.Examples = append(row.Examples, r.String())
+		}
+		resp.ExamplesNotHolding = append(resp.ExamplesNotHolding, row)
+	}
 	return resp, nil
 }

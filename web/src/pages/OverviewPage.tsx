@@ -217,7 +217,10 @@ function NeedsAttention({ o, inWindow }: { o: GetOverviewResponse; inWindow: str
       .filter((a) => a.nextStep === g.nextStep && a.action === g.action && a.host === g.host && a.until)
       .map((a) => toDate(a.until)!)
       .sort((x, y) => x.getTime() - y.getTime())[0];
-  if (toDo.length === 0 && wentWrong.length === 0 && checks.length === 0 && waiting.length === 0 && expiring.length === 0) return null;
+  // Mandates in force with an example that no longer holds: an action
+  // they cover became stricter since (docs/design-try-second-round.md, 6).
+  const notHolding = o.examplesNotHolding;
+  if (toDo.length === 0 && wentWrong.length === 0 && checks.length === 0 && waiting.length === 0 && expiring.length === 0 && notHolding.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="attention-heading">
       <h2 id="attention-heading" className="font-serif text-xl">
@@ -361,6 +364,42 @@ function NeedsAttention({ o, inWindow }: { o: GetOverviewResponse; inWindow: str
           </details>
         ) : null}
       </Card>
+      {notHolding.length > 0 ? (
+        <Card>
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
+            <span className="label-mono text-[11px] text-muted">Examples that no longer hold · {notHolding.length}</span>
+            <Link to="/mandates" className="ml-auto inline-flex min-h-10 items-center text-[13px] font-medium underline underline-offset-2 sm:min-h-0">
+              Open Mandates
+            </Link>
+          </div>
+          <ul>
+            {notHolding.map((n) => (
+              <li key={n.mandateId} className="flex flex-col gap-1 border-t border-border px-4 py-3 text-[13px] first:border-t-0 sm:px-5">
+                <span>
+                  <Link
+                    to={`/mandates#mandate-${n.mandateId}`}
+                    className="inline-flex min-h-10 items-center font-medium underline decoration-border-strong underline-offset-2 hover:decoration-current sm:min-h-0"
+                  >
+                    {n.policyRef}
+                  </Link>{" "}
+                  has {n.examples.length === 1 ? "an example that no longer holds" : `${n.examples.length} examples that no longer hold`}.
+                </span>
+                <ul className="flex flex-col gap-0.5 text-[12.5px] text-muted">
+                  {n.examples.map((e) => (
+                    <li key={e} className="[overflow-wrap:anywhere]">
+                      {asSentence(e)}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-border px-4 py-2.5 text-[12.5px] text-muted sm:px-5">
+            An action these mandates cover was defined again since, and is stricter now than when the examples were written: most often, a payload
+            an example says must be allowed now waits for a person. Change the example or the mandate, or define the action as it was.
+          </p>
+        </Card>
+      ) : null}
       {expiring.map((r) => (
         <p key={r.key} className="text-[13px] text-warning-ink">
           <span className="font-mono">{r.key}</span>: {String(r.ended)} of {String(r.proposed)} proposed in the window expired or were withdrawn, so nobody
@@ -382,6 +421,11 @@ function NeedsAttention({ o, inWindow }: { o: GetOverviewResponse; inWindow: str
       ) : null}
     </section>
   );
+}
+
+/** The server's line about an example, as a sentence of its own. */
+function asSentence(text: string) {
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : text;
 }
 
 /** Whether a group's deliveries failed because the receiver could not be reached at all. */
