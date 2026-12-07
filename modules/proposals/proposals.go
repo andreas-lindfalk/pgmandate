@@ -2098,7 +2098,7 @@ func sameRequest(row repo.MandateProposal, request request) (Proposal, error) {
 	stored := deref(row.CaseRef)
 	if !bytes.Equal(row.RequestHash, request.hash) || (stored != "" && stored != request.caseRef) {
 		return Proposal{}, fault.New(fault.Conflict, fmt.Sprintf(
-			"this idempotency key was already used, at %s, for proposal %s (%s) with another action, payload, as_of or case_ref, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
+			"this idempotency key was already used, at %s, for proposal %s (%s) with another action, payload, as_of or case_ref, another reason not to act, or as the other of a proposal and a record of no action. If you meant to retry that request, read it with get_proposal and its proposal_id instead of proposing again; if this is a new request, use a new key that includes your run id",
 			row.CreatedAt.UTC().Format(time.RFC3339), row.Id, row.Action))
 	}
 	return toProposal(row), nil
